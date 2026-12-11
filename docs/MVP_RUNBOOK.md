@@ -2,7 +2,7 @@
 
 This is the supported trusted-local operating procedure. Release acceptance is
 tracked separately in [release validation](MVP_RELEASE_VALIDATION.md) and the
-[development plan](../DEVELOPMENT_PLAN.md).
+[product spec](PRODUCT_DIRECTION_SPEC.md).
 
 ## Supported topology
 

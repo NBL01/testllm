@@ -1,0 +1,436 @@
+# Product Direction Spec: Standalone LLM Tester
+
+Status: **proposed**, 2026-12-11. Evidence base:
+[LLM tester integration reference](integration-research/reports/LLM%20tester%20integration%20reference.md)
+(the "report"). Work already shipped is marked **done** with its commit.
+
+## 1. Purpose and decisions
+
+The product is a **standalone tester that a client runs inside their own network** to
+test, and curate tests for, their own LLM systems: local models for specific tasks, RAG
+pipelines, agents and internal HTTP APIs, often in proprietary or air-gapped
+environments. We do not provide or host models. Local Ollama is a development stand-in.
+
+The hardest problem is **integration with the client's existing system**. The report shows
+that integration breadth is cheap (three adapter shapes cover nearly everything) and that
+what no surveyed tool offers is a trustworthy comparison on small task-specific suites.
+The question a client brings is **"which LLM or configuration should I use for my task?"**
+The jobs, oracles and statistics are the evidence behind that answer.
+
+| # | Decision | Why | Ceiling and upgrade path |
+| --- | --- | --- | --- |
+| D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: a reverse proxy with SSO in front (report: Defer). |
+| D2 | **Trust boundary stays:** endpoint base URLs, API keys, CA paths and request templates come from server-side config (env or config file), never from UI request payloads. The UI selects targets by id. | Stops the UI from redirecting a key or making the server call arbitrary hosts. Every HTTP target must keep this property. | None. Not simplified away. |
+| D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
+| D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
+| D5 | The **CLI gate** is the CI integration: exit codes 0 to 5, `run.json`, JUnit that fails only on gate violations. | Across CI systems the exit code is the only reliable gate. No surveyed tool gates on a statistical test. | More CI recipes only as docs. |
+| D6 | **Traces come in as files (OTLP-JSON import) before any live receiver.** | OTel GenAI conventions are still Development status. File import needs no new dependency and works air-gapped. | Same parser can later back a JSON `/v1/traces` endpoint. |
+| D7 | **One Python wheel with the static Next.js UI bundled**, served by one FastAPI process. Offline wheelhouse with hashes. No telemetry, no CDN assets, no outbound calls except configured endpoints. | Competitors need 4 to 8 services or a SaaS control plane. Air-gapped buyers can follow only a single wheel. | Single-file binaries and containers are P2 or Defer. |
+| D8 | Statistics unit is the **case, not the attempt**. Verdicts have three outcomes: `improved`/`regressed`, `within_noise`, and `inconclusive` (underpowered). | Wilson over attempts under-covers (87.9% in own simulation). A 30-case suite can only detect differences of about 20 points. | Clustered SE and alpha spending only if clients ask. |
+| D9 | **"Which LLM to use"** is a recommendation over the client's candidate targets on their own dataset, from per-case statistics, computed on read and never stored. It may say "no clear winner". | Our data: all four small-model comparisons were not significant. A recommender that names a winner there is wrong. | Cost becomes a criterion once token and cost reporting exists. |
+| D10 | A **first-run guide** derives progress from existing data. | No progress table to keep in sync. | Stored state only if steps stop being derivable. |
+| D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Ponytail: columns stay in `storage/db.py` as nullable and unwritten, so old databases open and old data stays readable. Drop them in a later migration. |
+| D12 | `model_version` is a **free-form label the user sets per job** (start at 0.01, small bumps for small changes, bigger jumps for bigger ones). Comparing different versions of the same model is allowed; that is the regression use case. Done in 5d1f655. | Version identity from servers is weak (no server returns a weight digest). | A server-reported fingerprint (WS1) is stored beside the label, never instead of it. |
+| D13 | DuckDB with one worker stays. | Enough for a single client machine. Repositories are the only code that touches it. | Concurrent users means a different product (see D1). |
+
+**Done**
+
+| Item | Commit |
+| --- | --- |
+| Per-case pass-rate interval (t-interval over per-case fractions when k >= 2, Wilson fallback) | bd3ace5 |
+| Comparison test renamed "exact sign test" (same p-values) | bd3ace5 |
+| Per-attempt seeds sent to Ollama and OpenAI-compatible (`seed + attempt_index - 1`) | bd3ace5 |
+| User-set `model_version` label on jobs and runs; different versions are comparable | 5d1f655 |
+
+## 2. Layers and module map
+
+Clean architecture here is one rule: **source dependencies point inward**.
+
+| Layer | Packages | May import | Must not import |
+| --- | --- | --- | --- |
+| Domain (pure) | `models`, `oracles`, `analytics` | stdlib, pydantic, other domain packages | `storage`, `api`, `runner`, `workflow`, `fastapi`, `duckdb`, `pandas`, `httpx` |
+| Application | `workflow` | domain, outbound modules | `api`, `fastapi` |
+| Inbound adapters | `api` (FastAPI), `cli` | application, domain | `storage`, `runner` (target state) |
+| Outbound adapters | `storage` (DuckDB), `runner` (targets), `reporting`, `ingestion` (files, traces) | domain | `api`, `workflow` |
+
+**Ports are functions until a second implementation exists.** `runner/llm_client.py`
+already is the target port (mock, Ollama, OpenAI-compatible); the HTTP and Python targets
+are further implementations of it.
+
+**Where the code stands (checked 2026-12-11):**
+
+- Domain is clean. `models`, `oracles` and `analytics` import only each other.
+- `api/internal.py` holds domain logic (`_eligibility`, `_case_changes`, `sign_test_exact`)
+  and loads data itself. Fixed in WS3.
+- `api/routes.py` imports `storage` and `runner`; `workflow` imports `reporting`;
+  `reporting` and `datasets` import `storage`. These are allowlisted, not part of this work.
+- `tests/test_architecture.py` does not exist yet. Created in WS3.
+
+**One runnable check:** `tests/test_architecture.py` parses imports with `ast` (no new
+dependency), enforces the table above, and holds the known violations as explicit
+`(importer, imported)` pairs. A new violation fails the test. Removing a violation means
+deleting its allowlist line.
+
+**Module map (new or moved files only):**
+
+```
+pyproject.toml                         # WS0: hatch build, force-include of the UI bundle, console script
+src/llm_reliability_analytics/
+  analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, permutation, holm, MDE (pure)
+  analytics/recommendation.py          # WS6: recommend() (pure)
+  models/target.py                     # WS1: TargetResult (output, error, contexts, tool_calls, token_usage, latency_ms, finish_reason, session_id, raw, metadata)
+  models/config.py                     # WS2: RunConfig, TargetConfig (pydantic; also source of the JSON Schema)
+  runner/http_target.py                # WS1: HTTP template target
+  runner/python_target.py              # WS1: module:function target (P2)
+  config.py                            # WS2: YAML loader, env-name secret resolution
+  cli/run.py                           # WS4: llmrel run (gate)
+  ingestion/otlp_json.py               # WS7: OTLP-JSON mapper (P2)
+  api/static_ui.py                     # WS0: serve the bundled UI
+client-app/app/FirstRunGuide.tsx       # WS6
+```
+
+## 3. Workstreams
+
+Each acceptance criterion must be checked by a runnable test or command.
+
+### WS0: Packaging blockers (P0)
+
+Without these nothing installs or runs in a locked-down network (report: "four concrete
+packaging blockers"). Verified against the code on 2026-12-11.
+
+| Blocker | Current state | Fix |
+| --- | --- | --- |
+| Static export | `client-app/next.config.mjs` defines `redirects()`; `app/jobs/[jobId]` is a dynamic route | Delete `redirects()`; serve `/` to `/jobs/` from a FastAPI path operation; move the detail page to `/jobs/detail?id=...` with `useSearchParams()` inside `<Suspense>`; set `output: 'export'` and `trailingSlash: true` |
+| `apiClient` fallback | `client-app/lib/apiClient.ts` line 3 uses `\|\|`, so an empty base URL falls back to `localhost:8000` | Use `??` so an empty variable means same-origin |
+| Serving | FastAPI serves no UI; CORS middleware exists for the two-process dev setup | `api/static_ui.py`: a `StaticFiles` subclass that returns `index.html` on 404 for GET (the report could not confirm `app.frontend()` on the current `fastapi>=0.110` pin). Path operations win over the static mount |
+| Lockfile | `requirements.lock` has 0 `sha256` lines and says "Resolved ... Python 3.14.10", while CI targets 3.12 | Regenerate on 3.12 with hashes (`uv pip compile requirements.txt --python-version 3.12 --generate-hashes`) |
+| No `pyproject.toml` | Install is `pip install -r` plus an npm build | Add `pyproject.toml` with hatch `force-include` of `client-app/out` (it fails the build when the path is missing; `artifacts` would silently ship a UI-less wheel) and a `llmrel` console script |
+| Egress and TLS | Plain `httpx.Client` calls | Default bind `127.0.0.1`. Pass a `truststore` SSL context to the `httpx.Client` calls so corporate roots work. `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` already work through httpx. Do **not** add a `verify=False` switch |
+
+**Acceptance:**
+- TestClient: `GET /jobs/` returns HTML, `GET /jobs/detail/` returns HTML, `/health`
+  returns JSON, and a missing asset returns 404, not `index.html`.
+- `grep -R "cdn\|googleapis\|posthog\|analytics" client-app/out` finds no external host;
+  the repo contains no telemetry code.
+- `pip wheel .` fails if `client-app/out` is absent; the built wheel contains `index.html`.
+- `pip install --require-hashes -r requirements.lock` succeeds in a clean Python 3.12 venv.
+- Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
+  two processes still works.
+
+### WS1: Target adapters and model fingerprint (P1, seed part done)
+
+**Normalized result (`models/target.py`).** `output`, `error`, `contexts[]`,
+`tool_calls[]`, `token_usage`, `latency_ms`, `finish_reason`, `session_id`, `raw`,
+`metadata`. Store the raw body, because shape mismatches are the top failure in every tool
+the report examined. The existing `LLMGeneration` in `runner/llm_client.py` is extended
+rather than replaced.
+
+**Targets** are defined in the server-side config (WS2) and selected by id.
+
+| Target | Shape | Notes |
+| --- | --- | --- |
+| `openai_compatible` (exists) | `messages` including system prompt, per-target base-URL **env name**, `seed`, `top_p`, `max_tokens` sent explicitly | Drop the single global `LLM_RELIABILITY_OPENAI_BASE_URL` once targets exist. Strip `reasoning_content` before scoring. |
+| `http` (new, P1) | URL, method, headers, body template with `{{prompt}}` slot; extraction by a small JSONPath subset for `output`, `contexts`, `tool_calls`; bearer, API-key header, basic auth from env names; CA bundle path and mTLS paths; timeout; retry only on 429, network errors and 502/503/504 with backoff; `validate_status` (default 2xx only); per-target concurrency semaphore | **No user-supplied code is executed on the server.** A shape mismatch error names the expected shape and quotes a snippet of the received body. Falsy values (`0`, `""`) are kept, not dropped. Secrets are referenced by env-var name and never persisted resolved. |
+| `python` (P2) | `module:function(prompt, options, context) -> dict` returning the normalized fields | Runs in the tester's process. Document that it is trusted local code from the client's own config. |
+
+Ponytail: JSONPath subset (dotted keys and array indices). Ceiling: filters and
+expressions. Upgrade path: a JSONPath library only when a client's response shape needs it.
+
+**Fingerprint.** The "model identity" of a run is the user's `model_version` label (D12)
+plus what the server can tell us. Probe `/v1/models` `owned_by` to guess the server kind,
+then the native endpoint: Ollama `/api/tags` (`digest`, `quantization_level`), vLLM
+`/version` and `/v1/models` `root`, llama.cpp `/props`, NIM `/v1/metadata`. Store
+`{server_kind, server_version, model_as_sent, response_model, digest, quantization,
+context_len}` on the run, marked **weak** when only `/v1/models` is reachable. Probe
+failures are recorded, never fatal.
+
+**Acceptance:**
+- A fake local HTTP server test runs a job through the `http` target with a body template
+  and extraction, and records contexts and the raw body.
+- Tests: a response shape mismatch gives the "expected ... received ..." error; a
+  `0` output is kept; 401 and 500 fail without retry on 401 and with bounded retry on 503;
+  the base URL and key are never read from a request payload.
+- `GET /targets` (or the existing `/models` route extended) lists target ids and kinds and
+  never returns a key or a URL with credentials.
+- A "test connection" action shows the raw response beside the extracted fields.
+- The fingerprint is stored with `weak=true` when only `/v1/models` answered.
+- Done already: per-attempt seed on Ollama and OpenAI-compatible (bd3ace5). Remaining
+  gap: `run_job` still hard-codes `seed = 42` (`workflow/evaluation_jobs.py` line 325);
+  make it a config value, default 42. The `http` target forwards the seed only if its
+  template contains a `{{seed}}` slot.
+- Known engine caveat to document: seed is not a determinism guarantee on batching
+  servers (vLLM and llama.cpp differ in their defaults), so the noise floor is measured
+  with repeats.
+
+### WS2: Config and dataset schema (P1)
+
+- **Config:** `llmrel.yaml` with `version: 1`, `targets`, `defaults` (`temperature`,
+  `top_p`, `max_tokens`, `seed`, `repeat_count`, `timeout`), `datasets`, and `run`
+  (`concurrency`, `repeat`). Secrets are env-var **names**. The loader (`config.py`)
+  rejects unknown keys and an unknown `version`, and its errors name the file, key and
+  line.
+- **Schema:** `models/config.py` is the single source. A script writes
+  `docs/llmrel.schema.json` from it for the `yaml-language-server` modeline.
+- **Dependency:** PyYAML is not in `requirements.txt` today. Add it (`yaml.safe_load`
+  only). Ponytail: no Jinja templating beyond `{{prompt}}` and `{{seed}}` substitution
+  by plain string replace. Ceiling: conditional templates. Upgrade path: Jinja2
+  `SandboxedEnvironment` with `StrictUndefined`.
+- **Dataset rows:** JSONL with a `schema_version` header line or file-level field
+  (default 1 when absent, so every existing file stays valid). Additive optional fields:
+  `messages` (alternative to `prompt`), `context: list[str]`, `expected_answer: str |
+  list[str]`, `tags`, `status: draft|approved|archived`, `provenance: {kind, ref}`. Add
+  the fields in the order they are needed; start with `messages`, `context`, `tags`,
+  `status`, `provenance`. `assertions` with weight and threshold and the pre-scoring
+  `extract` step are Defer until a client needs them; `oracle_type` stays.
+- **Fingerprint fix (do in the same commit as the first new optional field):**
+  `create_job` hashes `[case.model_dump(mode="json") ...]` (`workflow/evaluation_jobs.py`
+  line 219). Switch to `model_dump(mode="json", exclude_none=True)`. No current
+  `TestCase` field defaults to `None`, so every existing hash stays unchanged.
+- Only `approved` cases (and legacy rows with no status) enter a job snapshot.
+
+**Acceptance:**
+- A test freezes an existing bundled dataset and asserts its `dataset_sha256` equals the
+  value computed before the change, after the new optional fields exist.
+- A config with an unknown key, an unknown version or a missing env var fails with a
+  message naming the key.
+- `docs/llmrel.schema.json` is regenerated by a test and compared to the committed file.
+- A `draft` case is excluded from a job snapshot; a legacy row without `status` is kept.
+
+### WS3: Statistics and architecture check (P0, partly done)
+
+**Done:** per-case pass-rate interval, sign-test rename, per-attempt seeds (bd3ace5).
+
+**Remaining (move first, then change):**
+1. Move `_eligibility`, `_case_changes`, `sign_test_exact` and the real-mode constants from
+   `api/internal.py` to `analytics/comparison.py` unchanged. `api/internal.py` keeps the
+   route and data loading. Existing tests pass untouched.
+2. Create `tests/test_architecture.py` as described in section 2.
+3. **Paired difference** `d_i = (c_B,i - c_A,i)/k`, with `d_bar +/- t(n-1) * sd(d_i)/sqrt(n)`.
+4. **Sign-flip permutation test** on `d_i` (exact when 20 or fewer nonzero `d_i`, otherwise
+   10,000 flips with a fixed seed; `p = (1 + #{T* >= T_obs})/(B + 1)`).
+5. **Holm adjustment** across the pairwise comparisons when more than two candidates exist.
+6. **MDE and `inconclusive`:** `(z_{alpha/2} + z_beta) * sd(d_i)/sqrt(n)`. The verdict is
+   `inconclusive`, not `within_noise`, when the MDE exceeds the effect the user set
+   (default 10 points) or fewer than 6 cases differ. The response states roughly how many
+   cases would detect that effect (report table: about 120 to 160 at k = 3 for 10 points).
+7. All-k McNemar appears only as a separately labelled "pass^k reliability" comparison, and
+   only if a client asks (Defer otherwise).
+
+Ponytail: i.i.d. cases, no clustering. Ceiling: suites with template families, where the
+interval is too narrow. Upgrade path: clustered paired SE (Miller Eq. 8) or permutation by
+cluster.
+
+**Acceptance (runnable):**
+- `sign_test_exact(6, 0) == 0.03125`, `(5, 0) == 0.0625` (existing unit test kept).
+- When every case is 3/3 or 0/3, the per-case interval is wider than the attempt-level
+  Wilson interval (unit test).
+- A table-driven test: 30 cases with 4 discordant cases give `inconclusive`; a clear
+  improvement on 60 cases gives `improved`; identical runs give `within_noise` with a small MDE.
+- `python -m pytest tests/test_architecture.py` passes, and fails when a domain module
+  imports `storage` (a test inserts a fixture violation).
+- Defence deck and cheat-sheet labels use "exact sign test" and the per-case intervals, or
+  carry the caveat. Done when the owner confirms the deck.
+
+### WS4: CLI gate (P0)
+
+`llmrel run --config llmrel.yaml [--baseline baseline/run.json] --out run.json --junit
+llmrel-junit.xml --summary-md llmrel-summary.md [--junit-items FILE] [--min-pass-rate X]
+[--fail-on-inconclusive]`. It reuses `create_job` and `run_job`; the CLI does not
+re-implement them, and it is an inbound adapter that calls `workflow`. For this to hold,
+`cli/run.py` opens its own database file (the offline CLI rule in the README applies: stop
+the API server first). `--db` defaults to a file next to the config.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Gate passed; also **inconclusive** unless `--fail-on-inconclusive` (emitted as JUnit `<skipped message="inconclusive: ...">`) |
+| 1 | Significant regression versus the baseline beyond the tolerance, or `--min-pass-rate` violated |
+| 2 | Interrupted (SIGINT) |
+| 3 | Runtime or infrastructure error (endpoint unreachable, error rate over budget). "Could not measure" never exits 0 |
+| 4 | Usage or config error, missing baseline, or case-id overlap with the baseline below tolerance. Argparse's default exit 2 for usage errors is mapped to 4 explicitly |
+| 5 | Empty dataset or no comparable cases |
+
+This scheme is a proposal from the report (it mirrors pytest, plus an explicit
+inconclusive outcome), not an existing standard.
+
+- `run.json` has a `schema_version`, per-case outcomes keyed by stable case id, the dataset
+  hash, the fingerprint, the statistics and the decision.
+- JUnit: the gating file contains **failures only for gate violations**. Test case names are
+  unique, stable and under 512 characters. The decisive numbers go in `failure@message` and
+  the body, and are repeated in testcase `system-out`. Per-case results go to the optional
+  `--junit-items` file.
+- Baseline: a `run.json` file (a CI artifact or a committed file). Comparison uses the same
+  eligibility rules as `/compare`.
+- Retry only infrastructure errors, never semantic failures. Record cache hits.
+- The same decision logic backs the UI (`analytics/comparison.py`); the CLI does not
+  duplicate it.
+
+**Acceptance:** a test per exit code, run as a subprocess against a mock target: 0 pass,
+0 inconclusive, 1 regression (using `mock-failing` against a `mock-baseline` baseline), 3
+unreachable endpoint, 4 bad flag and missing baseline, 5 empty dataset. A JUnit test
+checks that a passing run with failing cases contains no `<failure>`. Document GitLab,
+Jenkins, GitHub and Azure snippets in `docs/MVP_RUNBOOK.md` (P1).
+
+### WS5: Remove client metadata (P0, small)
+
+- **Client:** remove the "Client metadata" section from `/jobs/new`; remove the job-board
+  owner column; search placeholder says it searches model, dataset and notes.
+- **API:** remove `submitted_by`, `team_name`, `client_name` and `project_name` from
+  `EvaluationJobCreate` and responses. Pydantic ignores unknown fields, so old clients
+  keep working. Search matches model, dataset version, job id prefix and notes.
+- **Reports:** drop the four lines from the Markdown and client-report job context.
+- **Storage:** keep the columns, nullable and unwritten (D11); old databases still open.
+- **Files touched today (grep):** `storage/db.py`, `storage/evaluation_job_repository.py`,
+  `workflow/evaluation_jobs.py`, `reporting/markdown.py`, `client-app/lib/types.ts`,
+  `client-app/app/jobs/new/page.tsx`, `jobs/page.tsx`, `jobs/[jobId]/page.tsx`,
+  `compare/page.tsx`, `lib/ui-regressions.test.cjs`.
+- Coordinate with the in-flight `model_version` change: both touch the job form and the
+  workflow; do this after it lands.
+
+**Acceptance:** a request carrying the old fields succeeds and stores none of them;
+`grep -rn "submitted_by\|team_name\|client_name\|project_name" src client-app/app
+client-app/lib` finds only `storage/` column definitions and migration code; fixtures in
+the API, workflow, i18n and export tests are updated; the client test passes.
+
+### WS6: Model/config advisor and first-run guide (P1)
+
+**Advisor.** A **study** is one comparable job per candidate on one frozen dataset. The
+candidates are targets from the config (or one target with different settings or
+`model_version` labels). The client's own dataset is the input; there is no bundled "task
+profile" catalog (the client's task is the task). The curated dataset is only the demo.
+
+- Reuse `duplicate_job(source, provider, model)` so jobs are comparable by construction.
+  Ponytail: group jobs with a nullable `study_id` column on `evaluation_jobs`, no
+  `model_studies` table. Ceiling: study-level settings and notes. Upgrade path: a table.
+- Defaults: `repeat_count` 3 (at least 2); temperature hint "use the temperature you will
+  use in production". Show the total number of calls (cases x repeats x candidates) before
+  starting, because they go to the client's systems.
+- `analytics/recommendation.py`, pure: `recommend(candidates, alpha=0.05)`.
+  1. Per-case score `m_i = c_i/k`; primary metric is the mean with the per-case interval;
+     pass^k shown beside it; latency secondary.
+  2. Leader is the highest mean; ties go to higher pass^k, then lower p95.
+  3. Pairwise paired difference and sign-flip permutation p-value (WS3) for the leader
+     against each other candidate, Holm-adjusted.
+  4. Verdict: `clear_winner` (significantly better than all others and 30 or more cases),
+     `top_tier` (the candidates not significantly worse, listed with observed latency),
+     `insufficient_evidence` (MDE above 10 points or fewer than 6 differing cases).
+  5. Output: verdict, ranking table, one plain-language "why" per candidate (for example
+     "fails 3 of 5 JSON cases with `json_parse_error`"), links to jobs and compare pages.
+- Fewer than 30 cases is labelled `preview` and cannot be `clear_winner`.
+- API: `POST /studies`, `GET /studies`, `GET /studies/{id}` (the recommendation is computed
+  on read). CLI: `llmrel run --config` with two or more targets prints the same verdict.
+- Client: a short form (pick candidates, dataset, repeat, temperature), progress while
+  running, then the verdict card and table linking to existing job and compare pages.
+
+**First-run guide (D10).** A checklist at the top of `/jobs` (also the empty state), not a
+modal. Steps derive from the data: `demo_run` (a completed job exists; button runs
+`mock-baseline` on the curated dataset), `read_result`, `configure_target` (at least one
+non-mock target is configured; links to the integration doc, no UI form because targets live
+in server-side config), `real_run` (a completed job on a non-mock target), `ask_advisor`.
+"Dismissed" is the only stored state, in the browser (`localStorage`). Ponytail: browser-only
+dismissal. Ceiling: it returns on another browser. Upgrade path: a server flag. Strings in
+`client-app/lib/i18n.ts` and `src/llm_reliability_analytics/i18n.py` (EN and RU). Steps are a
+list of buttons with completion stated in text.
+
+**Acceptance:**
+- `recommend` table tests: a clear winner; a tie; too few differing cases; a preview
+  dataset; three candidates where Holm changes the verdict; a candidate with a failed job.
+- Workflow test with mock models: `mock-failing` ranks last with a significant gap;
+  `mock-baseline` against `mock-noisy` is `top_tier` or `insufficient_evidence`.
+- One Playwright journey: new user, demo run, guide step done, dismiss, gone after reload;
+  and one for a study over two mock targets reaching the verdict card.
+
+### WS7: OTLP-JSON trace import (P2)
+
+`ingestion/otlp_json.py` reads an OTLP-JSON document or a Collector file-exporter JSONL
+with stdlib `json`, and turns LLM spans into **draft** cases.
+
+- Maps both vocabularies (`gen_ai.*` and OpenInference), first match wins, per the report's
+  field table. Span selection: `gen_ai.operation.name` in `chat`, `text_completion`,
+  `generate_content`; `openinference.span.kind = LLM`; vLLM `llm_request`.
+- The observed answer is stored as a draft `expected_answer` with `status: draft` and
+  `provenance: {kind: "trace", ref: "<traceId>/<spanId>"}`; it needs human approval
+  (WS2 lifecycle).
+- A span without content is reported with a message naming the content-capture env var
+  (the spec and the shipped Python instrumentor use different names; document both).
+  Exporters default to `http/protobuf`; document `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/json`
+  or a Collector in front.
+- Surface: an API route and a CLI subcommand that take a server-side file path (the same
+  rule as datasets today), never a payload URL.
+
+Ponytail: JSON only, no live receiver, no protobuf. Ceiling: SDK exporters that cannot emit
+JSON. Upgrade path: a JSON `/v1/traces` endpoint on the same parser, then protobuf with
+`opentelemetry-proto` (Defer).
+
+**Acceptance:** fixtures for `gen_ai.*` (new and old `gen_ai.prompt` names) and
+OpenInference spans produce cases with the right prompt, answer, model and provenance; a
+content-less span gives the env-var message; imported cases are excluded from a job until
+approved. `datasets/trace_loader.py` replays stored traces, not OTLP files: reuse its
+`TestCase` construction only where it fits, and do not duplicate it.
+
+### WS8: Distribution (P2)
+
+Per-platform wheelhouse (`pip download --only-binary=:all: --platform ... --python-version
+3.12`), `SHA256SUMS`, CycloneDX SBOM (Python and npm), and an `INSTALL.md` section in the
+runbook with `pip install --no-index --find-links ./wheelhouse --require-hashes`. Check
+DuckDB wheel availability per target (reported gap: arm64 on older glibc). No DuckDB
+extensions are used, so nothing downloads at run time. Optional `python:3.12-slim`
+non-root image, `docker save`, key-based cosign.
+
+**Acceptance:** an offline install in a clean container with networking disabled starts the
+app and runs the demo job.
+
+## 4. Order of work
+
+| Priority | Work | Depends on |
+| --- | --- | --- |
+| P0 | WS3 statistics remainder and `test_architecture.py` | none |
+| P0 | WS0 packaging blockers | none |
+| P0 | WS4 CLI gate | WS3 (decision logic) |
+| P0 | WS5 remove client metadata | the in-flight `model_version` change |
+| P1 | WS2 config and dataset schema (fingerprint fix first) | none |
+| P1 | WS1 target adapters, fingerprint, config `seed` | WS2 |
+| P1 | WS6 advisor and first-run guide | WS1, WS3 |
+| P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
+| P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
+| P2 | WS8 distribution bundles; `python` and `exec` targets | WS0, WS1 |
+| Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
+
+Docs to update with the work: `README.md` (trust boundary now says "standalone, loopback by
+default"; install from the wheel), `docs/ARCHITECTURE.md` (product boundary sentence, which
+still says model comparison supports the flow "rather than replacing it with a
+recommendation-first product"; the targets and CLI), `docs/MVP_RUNBOOK.md` (CI recipes,
+config reference, offline install).
+
+## 5. Out of scope
+
+- accounts, auth, sessions, tenant isolation, Cloudflare, per-user storage or secrets
+- hosting or serving models; recommending models the client has not configured
+- in-app editing of targets or secrets (they live in server-side config, D2)
+- executing user-supplied code strings in the server (the Python target runs a module the
+  client's own config names, in the client's own process)
+- LLM-judge scoring, red-team generation, logprob metrics
+- live OTLP receiver, emitting spans, single-file binaries
+- billing, token and cost reporting (so cost is not an advisor criterion yet)
+- Postgres, parallel provider calls
+
+## 6. Open questions (only what is genuinely undecided)
+
+1. **Python target in the first release?** The report ranks it P2. A client with a
+   non-HTTP RAG or agent system needs it on day one; one with an HTTP API does not.
+   *Recommended:* ship `openai_compatible` and `http` first, `python` right after, unless
+   the first pilot client has no HTTP surface.
+2. **Should the UI keep a form for the legacy `ollama` and global OpenAI env provider?**
+   *Recommended:* keep both working as development stand-ins until the config targets land
+   (WS1), then expose them as targets named in the config and remove the global env path.
+3. **Where does the baseline for the gate live by default?** *Recommended:* a committed
+   `baseline/run.json`, reviewable like code; a main-branch CI artifact is the zero-file
+   alternative and is documented too.
+4. **Old metadata columns:** keep them indefinitely, or drop them in a later migration?
+   *Recommended:* keep (nullable, unwritten) until a schema change touches those tables
+   anyway.
+5. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
+   settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
+6. **Config format: YAML (PyYAML, new dependency) or TOML (stdlib `tomllib`, none)?**
+   YAML is what clients know from promptfoo and CI files; TOML costs no dependency and
+   no wheelhouse entry. *Recommended:* YAML with `yaml.safe_load` only, because the format
+   is the integration surface clients read most; TOML if adding a dependency is refused.

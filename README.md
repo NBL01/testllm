@@ -158,4 +158,4 @@ See the [MVP Runbook](docs/MVP_RUNBOOK.md) for environment variables, CORS, back
 | `tests/` | Python regression suite (install `requirements-dev.txt`; uses isolated DBs) |
 | `data/` | Bundled datasets, fixtures, and local operational data |
 
-See [Architecture](ARCHITECTURE.md) for system boundaries and [Development Plan](DEVELOPMENT_PLAN.md) for roadmap status.
+See [Architecture](docs/ARCHITECTURE.md) for system boundaries and the [product spec](docs/PRODUCT_DIRECTION_SPEC.md) for the plan.

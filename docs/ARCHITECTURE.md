@@ -1,8 +1,8 @@
 # Evaluation-First Architecture
 
 This describes the local MVP implementation, not release acceptance.
-The operational contract is in [MVP Runbook](docs/MVP_RUNBOOK.md);
-remaining gates are in [Development Plan](DEVELOPMENT_PLAN.md).
+The operational contract is in [MVP Runbook](MVP_RUNBOOK.md);
+the plan is in the [product spec](PRODUCT_DIRECTION_SPEC.md).
 
 ## Product and Process Boundaries
 
