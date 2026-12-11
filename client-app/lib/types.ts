@@ -6,6 +6,7 @@ export type EvaluationJob = {
   input_path: string;
   provider: string;
   model_name: string;
+  model_version?: string;
   dataset_version: string | null;
   evaluation_mode: string;
   oracle_profile: string;

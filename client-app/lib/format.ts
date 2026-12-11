@@ -5,6 +5,11 @@ export function rateTone(rate: number): string {
   return rate < 0.5 ? "bar-fill tone-low" : rate < 0.8 ? "bar-fill tone-mid" : "bar-fill";
 }
 
+/** Model name with its user-set version label, unless the label is the "n/a" default. */
+export function formatModel(job: { model_name: string; model_version?: string }): string {
+  return job.model_version && job.model_version !== "n/a" ? `${job.model_name} · ${job.model_version}` : job.model_name;
+}
+
 export function formatPercent(rate: number, digits = 0, locale: Locale = getActiveLocale()): string {
   return Number.isFinite(rate) ? `${(rate * 100).toFixed(digits)}%` : translate(locale, "common.na");
 }

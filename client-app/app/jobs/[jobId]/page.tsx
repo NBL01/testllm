@@ -9,7 +9,7 @@ import {
 } from "@/lib/api";
 import { saveDownload } from "@/lib/apiClient";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatMs, formatPercent } from "@/lib/format";
+import { formatDate, formatModel, formatMs, formatPercent } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
@@ -96,6 +96,7 @@ function JobDetail({ jobId }: { jobId: string }) {
   const [failedOffset, setFailedOffset] = useState(0);
   const [altProvider, setAltProvider] = useState("ollama");
   const [altModel, setAltModel] = useState("");
+  const [altVersion, setAltVersion] = useState("");
   const [failedFilter, setFailedFilter] = useState<{ kind: "errorType" | "category"; value: string } | null>(null);
   const [tracesOffset, setTracesOffset] = useState(0);
   const [traceCaseInput, setTraceCaseInput] = useState("");
@@ -235,7 +236,7 @@ function JobDetail({ jobId }: { jobId: string }) {
               progress={{ label: t("detail.runProgress"), now: job.progress_done ?? 0, max: job.progress_total }} />
           </div>}
           <div className="form-grid">
-            <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{job.model_name}</code></div></div>
+            <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{formatModel(job)}</code></div></div>
             <div><strong>{t("detail.datasetMode")}</strong><div className="meta"><code>{job.input_path}</code><br />{job.dataset_version || t("common.datasetDefined")} / {job.evaluation_mode}</div></div>
             <div><strong>{t("detail.runSettings")}</strong><div className="meta">{t("detail.runSettingsValue", {
               repeat: job.repeat_count,
@@ -270,8 +271,11 @@ function JobDetail({ jobId }: { jobId: string }) {
                 <input className="input" value={altModel} placeholder={altProvider === "mock" ? t("detail.altModelPlaceholderMock") : t("detail.altModelPlaceholderOther")}
                   onChange={event => setAltModel(event.target.value)} />
               </label>
+              <label className="search">{t("newJob.modelVersion")}
+                <input className="input" value={altVersion} placeholder="0.01" onChange={event => setAltVersion(event.target.value)} />
+              </label>
               <button className="btn btn-secondary" type="button" disabled={busy || !altModel.trim()}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim() }), true)}>
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim(), model_version: altVersion.trim() }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
             </div>

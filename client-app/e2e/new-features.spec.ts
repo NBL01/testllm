@@ -76,7 +76,7 @@ test('comparable draft duplicates job with another model and opens comparison wi
   const details = page.locator('details.notes', { hasText: 'Run the same evaluation with another model' });
   await details.locator('summary').click();
   await details.getByLabel('Provider').selectOption('mock');
-  await details.getByLabel('Model').fill('mock-baseline');
+  await details.getByLabel('Model', { exact: true }).fill('mock-baseline');
 
   await details.getByRole('button', { name: 'Create Comparable Draft', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/(?!${sourceJob.job_id})[0-9a-f-]+$`));

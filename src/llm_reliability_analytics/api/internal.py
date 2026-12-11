@@ -93,11 +93,6 @@ def _eligibility(runs: dict[str, dict], results: dict[str, list[TestResult]]) ->
             issues.append(f"unknown {key}")
         elif any(value != values[0] for value in values[1:]):
             issues.append(key)
-    versions: dict[str, set[str]] = defaultdict(set)
-    for run in runs.values():
-        versions[run["model_name"]].add(run["model_version"])
-    if any(len(values) > 1 for values in versions.values()):
-        issues.append("model_version")
 
     evidence = []
     oracle_configs = []

@@ -427,13 +427,14 @@ CREATE_TABLE_SQL: dict[str, str] = {
             dataset_sha256 TEXT,
             dataset_snapshot JSON,
             source_job_id TEXT,
-            queued_at TIMESTAMPTZ
+            queued_at TIMESTAMPTZ,
+            model_version TEXT
         );
     """,
 }
 
 
-for _name, _type in {"dataset_sha256": "TEXT", "dataset_snapshot": "JSON", "source_job_id": "TEXT", "queued_at": "TIMESTAMPTZ"}.items():
+for _name, _type in {"dataset_sha256": "TEXT", "dataset_snapshot": "JSON", "source_job_id": "TEXT", "queued_at": "TIMESTAMPTZ", "model_version": "TEXT"}.items():
     EXPECTED_TABLE_COLUMNS["evaluation_jobs"].append(_name)
     MIGRATION_COLUMN_SQL_TYPES["evaluation_jobs"][_name] = _type
 

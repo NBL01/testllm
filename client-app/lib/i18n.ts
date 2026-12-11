@@ -111,6 +111,8 @@ const EN = {
   "newJob.provider": "Provider",
   "newJob.providerOpenAiCompatible": "OpenAI-compatible API",
   "newJob.modelName": "Model name",
+  "newJob.modelVersion": "Model version (optional)",
+  "newJob.modelVersionHint": "Free label. Small bumps for small changes, bigger jumps for bigger ones.",
   "newJob.modelPlaceholder": "e.g. llama3.2:1b or gpt-4o-mini",
   "newJob.evaluationMode": "Evaluation mode",
   "newJob.openAiHintBefore": "Requests go to",
@@ -477,6 +479,8 @@ const RU: Record<TranslationKey, string> = {
   "newJob.provider": "Провайдер",
   "newJob.providerOpenAiCompatible": "OpenAI-совместимый API",
   "newJob.modelName": "Название модели",
+  "newJob.modelVersion": "Версия модели (необязательно)",
+  "newJob.modelVersionHint": "Произвольная метка. Малые изменения — малый шаг, крупные — больший.",
   "newJob.modelPlaceholder": "например, llama3.2:1b или gpt-4o-mini",
   "newJob.evaluationMode": "Режим оценки",
   "newJob.openAiHintBefore": "Запросы отправляются на",
@@ -796,7 +800,6 @@ const COMPARE_ISSUES_EN: Record<string, string> = {
   timeout_seconds: "The timeout differs.",
   provider: "One run is a mock simulation and the other a real model.",
   mode: "One run is a mock simulation and the other a real model.",
-  model_version: "The same model name ran with different versions.",
   "only completed runs can be compared": "Only completed runs can be compared."
 };
 
@@ -813,7 +816,6 @@ const COMPARE_ISSUES_RU: Record<string, string> = {
   timeout_seconds: "Таймаут различается.",
   provider: "Один запуск — mock-симуляция, а другой — реальная модель.",
   mode: "Один запуск — mock-симуляция, а другой — реальная модель.",
-  model_version: "Одна и та же модель запускалась в разных версиях.",
   "only completed runs can be compared": "Сравнивать можно только завершённые запуски."
 };
 

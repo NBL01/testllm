@@ -17,6 +17,7 @@ type JobFormState = {
   input_path: string;
   provider: Provider;
   model_name: string;
+  model_version: string;
   dataset_version: string;
   evaluation_mode: EvaluationMode;
   oracle_profile: string;
@@ -52,6 +53,7 @@ const defaultState: JobFormState = {
   input_path: "",
   provider: "mock",
   model_name: "mock-baseline",
+  model_version: "",
   dataset_version: "",
   evaluation_mode: "regression",
   oracle_profile: "default",
@@ -285,6 +287,7 @@ export default function NewJobPage() {
         dataset_version: effectiveDataset.dataset_version,
         evaluation_mode: effectiveDataset.evaluation_mode,
         model_name: state.model_name.trim(),
+        model_version: state.model_version.trim(),
         oracle_profile: "default",
         limit: state.limit > 0 ? state.limit : null
       };
@@ -392,6 +395,12 @@ export default function NewJobPage() {
                   </option>
                 ))}
               </select>}
+            </label>
+            <label>
+              {t("newJob.modelVersion")}
+              <input className="input" placeholder="0.01" value={state.model_version}
+                onChange={(event) => setState((prev) => ({ ...prev, model_version: event.target.value }))} />
+              <span className="meta">{t("newJob.modelVersionHint")}</span>
             </label>
             <label>
               {t("newJob.evaluationMode")}

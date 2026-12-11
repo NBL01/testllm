@@ -275,6 +275,8 @@ test('keyboard navigation reaches labeled form controls without horizontal overf
   await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: 'Model name', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: /^Model version/ })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('combobox', { name: 'Dataset source', exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   const back = page.getByRole('link', { name: 'Back to Jobs' });

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { compareRuns, getJob, listJobs } from "@/lib/api";
 import { ApiClientError } from "@/lib/apiClient";
-import { formatConfidenceInterval, formatDate, formatMs, formatPercent, formatPValue } from "@/lib/format";
+import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatPValue } from "@/lib/format";
 import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
@@ -170,7 +170,7 @@ function Compare() {
   const categoryRate = (report: MetricsReport, category: string) => report.category_reports?.find(item => item.category === category)?.accuracy;
 
   const jobLabel = (job: EvaluationJob) =>
-    `${job.project_name || t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${job.model_name} · ${formatDate(job.created_at, locale)}`;
+    `${job.project_name || t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${formatModel(job)} · ${formatDate(job.created_at, locale)}`;
 
   const picker = (label: string, value: string, onChange: (id: string) => void, errorMsg?: string | null) => (
     <label>
@@ -224,8 +224,8 @@ function Compare() {
               <thead>
                 <tr>
                   <th>{t("compare.col.metric")}</th>
-                  <th>{t("compare.baseline")}<div className="meta">{baseline!.model_name}</div></th>
-                  <th>{t("compare.candidate")}<div className="meta">{candidate!.model_name}</div></th>
+                  <th>{t("compare.baseline")}<div className="meta">{formatModel(baseline!)}</div></th>
+                  <th>{t("compare.candidate")}<div className="meta">{formatModel(candidate!)}</div></th>
                   <th>{t("compare.col.change")}</th>
                 </tr>
               </thead>

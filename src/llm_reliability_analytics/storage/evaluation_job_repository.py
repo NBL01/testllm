@@ -39,6 +39,7 @@ class EvaluationJob(BaseModel):
     dataset_snapshot: list[dict] = Field(default_factory=list)
     source_job_id: str | None = None
     queued_at: datetime | None = None
+    model_version: str = "n/a"
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -50,6 +51,7 @@ class EvaluationJobCreate(BaseModel):
     input_path: str = Field(default="sample_test_cases.jsonl", min_length=1)
     provider: Literal["mock", "ollama", "local", "openai_compatible"] = "mock"
     model_name: str = Field(default="mock-baseline", min_length=1)
+    model_version: str = ""
     dataset_version: str | None = None
     evaluation_mode: Literal["regression", "exploratory", "adversarial", "trace_replay"] = "regression"
     oracle_profile: Literal["default"] = "default"
@@ -78,6 +80,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
         input_path=payload.input_path,
         provider=payload.provider,
         model_name=payload.model_name,
+        model_version=payload.model_version or "n/a",
         dataset_version=payload.dataset_version,
         evaluation_mode=payload.evaluation_mode,
         oracle_profile=payload.oracle_profile.strip() or "default",
@@ -120,9 +123,9 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             created_at,
             started_at,
             completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at
+            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         [
             job.job_id,
@@ -149,7 +152,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             job.started_at,
             job.completed_at,
             job.updated_at,
-            job.dataset_sha256, json.dumps(job.dataset_snapshot), job.source_job_id, job.queued_at,
+            job.dataset_sha256, json.dumps(job.dataset_snapshot), job.source_job_id, job.queued_at, job.model_version,
         ],
     )
     conn.close()
@@ -185,7 +188,7 @@ def get_evaluation_job(job_id: str) -> EvaluationJob | None:
             created_at,
             started_at,
             completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at
+            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
         FROM evaluation_jobs
         WHERE job_id = ?;
         """,
@@ -260,7 +263,7 @@ def list_evaluation_jobs(
             created_at,
             started_at,
             completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at
+            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
         FROM evaluation_jobs
         {where_sql}
         ORDER BY {resolved_sort_by} {resolved_sort_order}, job_id {resolved_sort_order}
@@ -394,4 +397,5 @@ def _row_to_job(row: tuple) -> EvaluationJob:
         dataset_snapshot=json.loads(row[25] or "[]"),
         source_job_id=row[26],
         queued_at=row[27],
+        model_version=row[28] or "n/a",
     )

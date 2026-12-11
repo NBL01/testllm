@@ -777,6 +777,33 @@ def test_duplicate_with_another_model_keeps_snapshot_and_settings_comparable(mon
     assert compared.status_code == 200, compared.text
 
 
+def test_model_version_label_is_stored_on_the_run_copied_and_comparable(monkeypatch, tmp_path) -> None:
+    from fastapi import FastAPI
+    from llm_reliability_analytics.api.internal import router
+    from llm_reliability_analytics.storage.db import get_connection
+
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "model_version.duckdb"))
+    client = TestClient(app)
+    base = {"input_path": "sample_test_cases.jsonl", "limit": 3, "repeat_count": 2}
+    labeled = client.post("/evaluation-jobs", json={**base, "model_version": " 0.01 "}).json()
+    assert labeled["model_version"] == "0.01"
+    assert client.post("/evaluation-jobs", json={**base, "model_version": "bad label!"}).status_code == 400
+    assert client.post("/evaluation-jobs", json={**base, "model_version": "v" * 65}).status_code == 400
+    assert client.post("/evaluation-jobs", json=base).json()["model_version"] == "n/a"
+    bumped = client.post(f"/evaluation-jobs/{labeled['job_id']}/duplicate").json()
+    assert bumped["model_version"] == "0.01"
+    bumped = client.post(f"/evaluation-jobs/{labeled['job_id']}/duplicate", json={"model_version": "0.02"}).json()
+    assert bumped["model_version"] == "0.02"
+    runs = [client.post(f"/evaluation-jobs/{job['job_id']}/run?wait=true").json()["job"]["linked_run_id"] for job in (labeled, bumped)]
+    conn = get_connection()
+    stored = [conn.execute("SELECT model_version FROM test_runs WHERE id = ?", [run]).fetchone()[0] for run in runs]
+    conn.close()
+    assert stored == ["0.01", "0.02"]
+    internal = FastAPI(); internal.include_router(router)
+    compared = TestClient(internal).post("/internal/metrics/compare", json={"run_ids": runs})
+    assert compared.status_code == 200, compared.text
+
+
 def test_unusable_provider_fails_the_job_instead_of_scoring_every_attempt(monkeypatch, tmp_path) -> None:
     from llm_reliability_analytics.runner.llm_client import LLMConnectionError, LLMGeneration, LLMModelNotFoundError
     from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient

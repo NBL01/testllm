@@ -221,7 +221,8 @@ def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
     return create_evaluation_job(payload, dataset_sha256=fingerprint, dataset_snapshot=snapshot)
 
 
-def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None) -> EvaluationJob:
+def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None,
+                  model_version: str | None = None) -> EvaluationJob:
     """Copy a job's frozen snapshot and settings into a new draft; optionally swap only the model,
     which keeps the pair comparable by construction."""
     source = get_job(job_id)
@@ -231,10 +232,13 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
     new_model = (model_name or "").strip() or source.model_name
     if (new_provider, new_model) != (source.provider, source.model_name):
         _validate_model_choice(new_provider, new_model)
+    new_version = (model_version or "").strip() or source.model_version
+    _validate_model_version(new_version)
     payload = EvaluationJobCreate(
         input_path=source.input_path,
         provider=cast(Literal["mock", "ollama", "local", "openai_compatible"], new_provider),
         model_name=new_model,
+        model_version=new_version,
         dataset_version=source.dataset_version,
         evaluation_mode=cast(
             Literal["regression", "exploratory", "adversarial", "trace_replay"],
@@ -335,7 +339,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
         if not claimed:
             raise EvaluationJobConflictError("Job was already claimed or canceled. Reload its status.")
         execution_run = create_test_run(
-            name=job.project_name.strip() or f"evaluation-job-{job_id[:8]}", model_name=job.model_name,
+            name=job.project_name.strip() or f"evaluation-job-{job_id[:8]}", model_name=job.model_name, model_version=job.model_version,
             provider=_execution_target(job.provider)[0],
             dataset_version=job.dataset_version or "v1", evaluation_mode=job.evaluation_mode,
             temperature=job.temperature, max_output_tokens=job.max_output_tokens,
@@ -674,6 +678,9 @@ def _require_run_id(job: EvaluationJob) -> str:
     return run_id
 
 
+_MODEL_LABEL_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._:/-]*"
+
+
 def _validate_job_create_payload(payload: EvaluationJobCreate) -> None:
     try:
         path = resolve_input_path(payload.input_path)
@@ -682,6 +689,12 @@ def _validate_job_create_payload(payload: EvaluationJobCreate) -> None:
     except FileNotFoundError as exc:
         raise ValueError(str(exc)) from exc
     _validate_model_choice(payload.provider, payload.model_name)
+    _validate_model_version(payload.model_version)
+
+
+def _validate_model_version(version: str) -> None:
+    if version and (len(version) > 64 or not re.fullmatch(_MODEL_LABEL_PATTERN, version)):
+        raise ValueError("Invalid model_version; use a short label such as 0.01 or v2-rag (max 64 characters).")
 
 
 def _validate_model_choice(provider: str, model_name: str) -> None:
@@ -691,7 +704,7 @@ def _validate_model_choice(provider: str, model_name: str) -> None:
         raise ValueError("Unsupported mock model.")
     if provider != "mock" and not model_name.strip():
         raise ValueError(f"model_name is required when provider={provider}")
-    if provider != "mock" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", model_name):
+    if provider != "mock" and not re.fullmatch(_MODEL_LABEL_PATTERN, model_name):
         raise ValueError("Invalid model identifier; use a model tag such as llama3.2:1b.")
 
 
