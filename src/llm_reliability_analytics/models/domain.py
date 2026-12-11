@@ -20,6 +20,7 @@ class OracleType(str, Enum):
     KEYWORD_MATCH = "keyword_match"
     NUMERIC_TOLERANCE = "numeric_tolerance"
     JSON_SCHEMA = "json_schema"
+    WORD_OVERLAP = "word_overlap"
     SEMANTIC_SIMILARITY = "semantic_similarity"
     COMPOSITE_RULE = "composite_rule"
 

@@ -11,8 +11,8 @@ approves a merge, release or deployment.
 Changes since the first run below, made on the recommendations of an external
 review: asynchronous execution (`/run` and `/process-queue` return 202; one
 in-process worker; `?wait=true` for blocking callers), an `openai_compatible`
-provider, pass@k / pass^k / schema-only / p50 headline metrics with the legacy-v1
-composite demoted, a Next.js `/compare` page with per-case regressions, retirement
+provider, separate denominator-backed headline metrics (`accuracy`, `pass@k`, `pass^k`, `schema_pass_rate`, latency percentiles) with the legacy-v1
+composite score removed, a Next.js `/compare` page with per-case regressions, retirement
 of the Streamlit console and its routes, and an exact `requirements.lock`.
 
 | Check | Command / method | Result |
@@ -84,7 +84,7 @@ approval.
 | G10 Submission | Met | "Create Draft Job" with success message, job ID and View Job link; rapid double submission creates one draft (browser test). |
 | G11 Job lifecycle | Met | Atomic claims, cancel, retry, duplicate, queue order, restart recovery, asynchronous execution and stopping a running job with partial evidence (`tests/test_api_evaluation_jobs.py`, live stop after 13 of 60 attempts). |
 | G12 Job list | Met | Search, status chips with counts, sort, totals and pagination; stale responses discarded during polling (unit tests); Enter-to-search (browser test). |
-| G13 Metrics | Met | Attempts vs unique cases, latency provenance, pass^k/pass@k only for uniform k >= 2, schema-only pass rate, p50/p95; legacy composite labeled (`tests/test_analytics_reliability.py`). |
+| G13 Metrics | Met | Attempts vs unique cases, latency provenance, separate denominator-backed metrics (`accuracy`, `pass@k`, `pass^k` only for uniform k >= 2, `schema_pass_rate`, latency percentiles); legacy-v1 composite score removed (`tests/test_analytics_reliability.py`). |
 | G14 Review evidence | Met | Failed attempts show expected/actual and explanation; traces show oracle result, configuration and details; case filter keeps attempt identity (browser test). |
 | G15 Reports | Met | Markdown with job context and caveats, JSON with labeled sample and total, complete quoted and formula-neutralized CSV (`tests/test_reporting_evidence_exports.py`, browser downloads). |
 | G16 Streamlit | Retired | Intentionally removed on 2026-11-21 in favour of one UI. Run comparison moved to the client's `/compare`; candidate review and trace-replay screens were dropped (candidate generation remains a CLI). |

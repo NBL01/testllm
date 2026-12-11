@@ -1,27 +1,16 @@
 # LLM Reliability Analytics
 
-Local-first, evaluation-first LLM testing: create a job, run a dataset against a
-mock, local Ollama model, or OpenAI-compatible server, inspect attempt-level
-evidence, compare runs, and export a report.
+Local regression-testing for LLMs with frozen dataset snapshots, attempt-level evidence, and noise-aware run comparisons. Run a dataset against a built-in mock, local Ollama model, or OpenAI-compatible server, inspect every failed attempt and grader trace, compare runs with confidence intervals and paired significance tests, and export reports.
 
-- **Next.js** is the client UI for job creation, status tracking, evidence review,
-  run comparison, and exports (`/` redirects to `/jobs`; top bar links Jobs, Compare, New job).
-- **FastAPI** owns asynchronous execution, persistence, comparison endpoints, and backend exports. The client UI and
-  the queue CLI call it over HTTP.
-- **DuckDB** stores jobs, frozen dataset inputs, runs, results, traces, and review history.
+- **Next.js (`client-app/`)** — UI for creating jobs, tracking progress, triaging failures, comparing runs, and downloading reports.
+- **FastAPI (`src/`)** — asynchronous job execution, frozen dataset snapshots, comparison statistics, and exports.
+- **DuckDB** — local single-file store for jobs, snapshots, runs, attempt results, and grader traces.
 
-There is **no authentication or authorization**. Run on loopback for trusted local
-users only. This is not a public or multi-tenant deployment. The repaired foundation
-is not a claim that the MVP release gate has passed.
+> **Local-only trust boundary:** There is no authentication or authorization. Run on loopback (`127.0.0.1`) for trusted local users only.
 
 ## Start Locally
 
-Run from the repository root on a POSIX system. Python 3.12 is the current CI
-target; the latest local verification used Python 3.14.10. Use the Node/npm
-toolchain required by the checked-in client package and lockfile. Dependency
-upgrades and release validation are tracked separately.
-
-These commands work in **bash and fish**, without activating the virtual environment:
+Run from the repository root on a POSIX system (Python 3.12+ and the Node/npm toolchain required by `client-app/package-lock.json`). These commands work in **bash and fish** without activating the virtual environment:
 
 ```bash
 python3 -m venv .venv
@@ -29,163 +18,144 @@ python3 -m venv .venv
 npm --prefix client-app ci
 ```
 
-`requirements.lock` installs the exact tested dependency set used by CI;
-`requirements.txt` keeps version ranges as the input for deliberate upgrades.
+`requirements.lock` installs the exact tested dependency set; `requirements.txt` holds runtime version ranges, and `requirements-dev.txt` adds test and development tools (`pytest`, `matplotlib`).
 
-Start each process in its own terminal, initially at the repository root. The
-supported stack consists of **two processes**:
+Start **two processes**, each in its own terminal at the repository root:
 
-**Terminal 1: one FastAPI worker**
+**Terminal 1 — FastAPI (single worker):**
 
 ```bash
 env LLM_RELIABILITY_DB_PATH="$PWD/data/reliability.duckdb" .venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-If an existing DB requires a legacy timezone, stop here and follow the
-[migration procedure](docs/MVP_RUNBOOK.md#legacy-timezone-migration). Do not guess it.
+If an existing database requires a legacy timezone, stop and follow the [migration procedure](docs/MVP_RUNBOOK.md#legacy-timezone-migration).
 
-**Terminal 2: client UI**
+**Terminal 2 — Next.js client UI:**
 
 ```bash
 env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
 ```
 
-Open [client jobs](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs`) and [API docs](http://127.0.0.1:8000/docs).
-Navigation in the client top bar links Jobs, Compare, and New job.
-Do not run multiple API workers or use reload during evaluations. The API holds
-a per-database ownership lock before schema initialization and restart recovery.
-Evaluation execution is asynchronous: running a job queues it immediately and returns HTTP 202;
-an in-process worker thread runs jobs one at a time for DuckDB's single writer while the client polls for updates.
-
-See the [runbook](docs/MVP_RUNBOOK.md) for environment variables, CORS,
-queue processing, backup/restore, failure recovery, and isolated verification.
+Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to `/jobs`) and [API docs](http://127.0.0.1:8000/docs).
 
 ## First Evaluation
 
-1. Open the client UI and create a job with a backend-listed dataset and a mock, local Ollama, or OpenAI-compatible model.
-2. Keep oracle profile `default`: each dataset case supplies its oracle and configuration.
-3. Create the draft, then explicitly run it (returns 202 and runs asynchronously) or queue it for processing.
-4. Inspect status, attempts versus unique cases, expected/actual answers, oracle
-   configuration, explanations, and latency provenance.
-5. Download Markdown, sampled JSON, or the complete failed-attempt CSV. After completing runs, compare them at `/compare`.
+1. Open **New Job** (`/jobs/new`). The featured bundled dataset `data/raw/curated_realistic_v1.jsonl` is pre-selected alongside `mock-baseline`.
+2. Leave `repeat_count` at `3` (the default) to measure `pass^k` and `pass@k`. For real models, raise `temperature` (e.g. `0.2–0.7`) if you want to measure sampling variance — at `temperature = 0`, repeated attempts are nearly identical.
+3. Click **Create and Run** to create the job, freeze its dataset snapshot, start execution immediately, and jump to `/jobs/<job_id>` (or click **Create Draft Job** to review settings before running).
+4. Inspect summary metrics, weakest categories, failed attempts, and per-attempt grader traces.
+5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% Wilson confidence intervals and exact McNemar's test verdicts (`improved`, `regressed`, or `within_noise`).
 
-Job creation validates and freezes the effective case inputs and records
-`dataset_sha256`. It hashes the normalized case snapshot after limits/version
-resolution, not the original file bytes. Later file edits do not change that job.
-Retry and duplicate preserve a saved snapshot and hash; older jobs without one
-are revalidated against current source inputs before a new snapshot is created.
+## Providers and Bundled Datasets
 
-## Providers and Datasets
-
-The API catalog is authoritative; do not maintain separate hard-coded presets.
-
-| Option | Meaning |
+| Provider / Model | Behavior |
 | --- | --- |
-| `mock-baseline` | Deterministic rule/hash-based answers; not guaranteed correct. |
-| `mock-noisy` | Seeded answer perturbations; some normalize to the same scored answer. |
-| `mock-failing` | Simulated per-attempt generation errors, useful for evidence/export checks. |
-| `ollama` / `local` | Native Ollama API at `127.0.0.1:11434`; the chosen model must be installed and reachable. |
-| `openai_compatible` | POST `{base}/chat/completions` on any OpenAI-compatible server (vLLM, LM Studio, OpenAI, OpenRouter, Ollama `/v1`). |
+| `mock-baseline` | Deterministic mock baseline that passes most curated cases while keeping realistic failures for triage. |
+| `mock-noisy` | Seeded answer perturbations; useful for testing repeat variance (`pass^k` vs `pass@k`). |
+| `mock-failing` | Simulated per-attempt generation errors for verifying failure traces and exports. |
+| `ollama` / `local` | Native Ollama API at `127.0.0.1:11434`. Install models with `ollama pull <model>` and verify with `ollama list` (`GET /models` reports discovery status). |
+| `openai_compatible` | `POST {base}/chat/completions` on vLLM, LM Studio, OpenAI, OpenRouter, or Ollama `/v1`. Model names are free text. |
 
-For `openai_compatible`, the base URL is read from `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`, local Ollama), and an optional key is read from `LLM_RELIABILITY_OPENAI_API_KEY` sent as a Bearer token. Both are read only from the API server environment, never from requests or the browser; the key is not echoed in errors. Paid endpoints are opt-in by setting these variables. Model names are free text in the create form.
+For `openai_compatible`, configure the server environment (never the browser):
+- `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`)
+- `LLM_RELIABILITY_OPENAI_API_KEY` (optional Bearer token; never sent to the browser or echoed in errors)
 
-Mock outputs are reproducible for the same seed and ordered inputs; mock latency is
-not a real model/network benchmark. Failed attempts can still belong to a
-`completed` job: completion describes execution, not accuracy.
+There is no automatic fallback to mock when a real provider fails: missing models, bad credentials, or unreachable endpoints fail the job while keeping any attempts already scored, and timeouts record as failed attempts.
 
-The catalog includes the sample dataset, an explicitly labeled regression alias of
-that sample, and the tracked `data/adversarial/mvp_adversarial_v1.jsonl` fixture.
-Custom JSONL/CSV paths refer to the **backend filesystem**, not the browser.
-Unknown mock IDs and unsupported oracle profiles are rejected by job creation.
+Bundled datasets listed by the API catalog:
+- `data/raw/curated_realistic_v1.jsonl` — featured curated dataset across factual QA, extraction, structured JSON, numeric reasoning, classification, instruction following, and safety refusal.
+- `data/raw/sample_test_cases.jsonl` (and its regression alias) — compact smoke fixture.
+- `data/adversarial/mvp_adversarial_v1.jsonl` — adversarial fixture.
 
-For optional Ollama use, start the local service, install a model available to your
-machine, and verify it with `ollama list`. `GET /models` reports discovery status.
-There is no automatic switch to mock when a real provider fails. A missing model, rejected
-credentials or an unreachable endpoint fail the job at once with the provider's
-message, keeping any attempts already scored; a timeout counts as a failed attempt,
-because slowness is evidence about the model.
+Custom JSONL/CSV paths refer to files on the **backend filesystem**, not browser uploads.
 
-## Comparison, Queue and CLI Operations
+## Dataset Format & Grader Reference
 
-Comparison lives in the Next.js client at `/compare` (and is linked from completed jobs):
-select baseline and candidate completed jobs to view metric deltas, pass rate by
-category, and per-case regressions/improvements. The backend refuses non-comparable runs (HTTP 409) —
-mismatches in dataset hash/version, evaluation mode, per-case oracle configuration,
-temperature, max tokens, repeat count, timeout, seed, or case coverage — and the page
-explains the reasons. Provider and mode may differ only when both runs are real executions
-(`ollama` vs `openai_compatible`); comparing mock against real is refused.
+Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
 
-Execution is asynchronous: `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 immediately;
-a draft becomes queued and one in-process worker thread runs jobs one at a time for DuckDB's single writer.
-The client polls queued and running jobs. Appending `?wait=true` keeps the blocking behavior
-(used by tests and the queue CLI). `POST /evaluation-jobs/process-queue` returns 202 and schedules up
-to `max_jobs` oldest queued jobs; `?wait=true` processes them synchronously. HTTP timeouts do not
-affect runs. A graceful API shutdown stops the in-flight run after its current attempt (saved as `canceled`
-with partial evidence) and leaves waiting jobs queued; after a hard kill, startup marks the run failed.
+### Row Schema
 
-The queue CLI is an HTTP client, passing `wait=true` itself:
+| Field | Required | Type / Values | Notes |
+| --- | --- | --- | --- |
+| `prompt` | Yes | `string` | Input prompt sent to the model. |
+| `expected_answer` | Yes | `string` | Reference answer, `\|\|`-separated alternatives, keyword list, regex, or JSON schema string. |
+| `category` | Yes | `string` | Grouping label for per-category pass rates (e.g. `factual_qa`, `numeric_reasoning`). |
+| `difficulty` | Yes | `easy` \| `medium` \| `hard` | Case difficulty level. |
+| `oracle_type` | Yes | Grader name (table below) | Selects the deterministic grader for this case. |
+| `id` | Optional | `string` | Stable case identifier; auto-generated UUID if omitted or blank. |
+| `metadata` | Optional | JSON object (JSON string in CSV) | Grader-specific options (defaults to `{}`). |
+| `dataset_version` | Optional | `string` | Defaults to `"v1"`. |
+| `test_source` | Optional | `regression` \| `trace_replay` \| `adversarial` \| `synthetic` | Defaults to `"regression"`. |
+
+Example JSONL row:
+
+```json
+{"id": "math_01", "category": "numeric_reasoning", "difficulty": "easy", "prompt": "Compute 24 - 13. Output ONLY the number.", "expected_answer": "11", "oracle_type": "numeric_tolerance", "metadata": {"tolerance": 0.0, "strict_output": true}}
+```
+
+### Graders (`oracle_type`)
+
+| `oracle_type` | How it grades | Common `metadata` options |
+| --- | --- | --- |
+| `exact_match` | Normalizes whitespace/casing/punctuation and checks exact match, phrase containment, or bare numeric equivalence. | `strict_output`, `strict_exact`, `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
+| `keyword_match` | Checks whether normalized keywords appear in the normalized output (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
+| `numeric_tolerance` | Parses a numeric value from output and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `strict_output`, `valid_answers` |
+| `json_schema` | Parses output with `json.loads` and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
+| `regex_match` | Runs `re.search` against patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
+| `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6` in job runs / `0.7` direct), `valid_answers` |
+| `composite_rule` (alias: `custom`) | Combines required keywords, forbidden keywords, and regex constraints; all active rules must pass. | `must_contain` (list), `forbidden_keywords` (list), `regex_constraints` (list), `ignore_case` |
+
+### Common `metadata` & Grading Options
+
+- **`\|\|` alternatives in `expected_answer`**: Split into multiple acceptable answers for `exact_match`, `numeric_tolerance`, `word_overlap`, `regex_match`, and `composite_rule` (or pass `metadata.valid_answers` as a list).
+- **`strict_output: true`**: Demands only the answer. In `numeric_tolerance`, anything other than a bare number fails as `format_violation`; in `exact_match`, an answer embedded in a longer sentence fails as `format_violation` (unless `allow_substring_match` is explicitly set).
+- **`allow_substring_match`**: Boolean on `exact_match` (defaults to `not strict_exact`); when explicitly set, overrides `strict_output` containment rejection.
+- **`tolerance`**: Absolute numeric tolerance on `numeric_tolerance` (e.g. `0.01`).
+- **`keywords`**: Explicit list of required keywords for `keyword_match`.
+- **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
+- **`valid_patterns`**: Explicit list of regex strings for `regex_match`.
+
+## Interpreting Metrics & Comparisons
+
+Headline metrics are disaggregated with no composite score:
+- **Pass rate** — accuracy over all attempts, shown with a 95% Wilson confidence interval in `/compare`.
+- **pass^k** — share of unique cases where *every* one of `k` attempts passed (consistency).
+- **pass@k** — share of unique cases with *at least one* passing attempt (capability ceiling).
+- **Schema pass rate** — pass rate on `json_schema` attempts only.
+- **Latency p50 and p95** — paired with `latency_sources` (mock latency is simulated, not a real benchmark).
+
+`pass^k` and `pass@k` require `k >= 2` attempts per case (otherwise `N/A`).
+
+Run comparison (`/compare`) computes per-case flips and an exact two-sided McNemar's test (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
+
+## Operational Details, Queue CLI & Report Semantics
+
+- **Single writer & async execution:** Do not run multiple uvicorn workers or `--reload` during evaluations. The API acquires a per-database lock before schema init and restart recovery. `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 and schedules execution on an in-process single worker thread; the client polls for progress. Appending `?wait=true` blocks until completion (used by tests and the queue CLI).
+- **Frozen snapshots:** Job creation validates and freezes the normalized case snapshot (after limit/version resolution) and records `dataset_sha256`. Later edits to source files do not affect existing jobs, retries, or duplicates.
+- **Crash & cancel safety:** Each scored attempt and trace is persisted incrementally to DuckDB. A graceful API shutdown stops the in-flight run after its current attempt (`canceled` with partial evidence) and leaves waiting jobs queued; after a hard kill, startup marks interrupted runs `failed`.
+- **Oracle provenance:** Runs without recorded per-case grader configuration are `research_only` and excluded from comparisons. Read `measurement_notes`, `schema_case_count`, `schema_attempt_count`, and `latency_sources` alongside headline metrics.
+- **Exports:** CSV exports all stored failed attempts with quoted fields and spreadsheet-formula neutralization (no 5,000-row cap). JSON includes `failed_case_total` and a labeled `failed_cases_sample`. Exports during an active run contain only evidence persisted so far.
+- **Queue CLI & offline maintenance tools:** For scripted batch draining over HTTP, the queue CLI calls `POST /evaluation-jobs/process-queue?wait=true` in enqueue order, skipping claim conflicts without failing later jobs:
 
 ```bash
 env PYTHONPATH=src LLM_RELIABILITY_API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m llm_reliability_analytics.cli.process_queue --max-jobs 5 --poll-interval-seconds 3 --iterations 20
 ```
 
-Queue processing is global, uses enqueue order, and reports per-job failures
-without abandoning later eligible jobs. Each pass processes its initial queue
-snapshot; claim conflicts from another processor are skipped without failure or
-counting. Jobs still queued are picked up on a later poll. It is not a separate DB-owning worker.
+Candidate generation (`llm_reliability_analytics.cli.generate_candidates`) and direct batch runs (`llm_reliability_analytics.cli.run_batch`) are offline maintenance tools only — stop the API server before running them against the same DuckDB file.
 
-Candidate generation and direct batch runs remain only as CLI modules
-(`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`);
-they are not exposed over HTTP. Standalone batch and generation scripts and notebooks are
-**offline maintenance tools only**. Stop the backend and queue polling before using them against its DB
-or managed files. They do not inherit the job API's full lifecycle/snapshot contract.
-
-## Interpret Reports Carefully
-
-Headline metrics are disaggregated:
-- **Pass rate** (accuracy over all attempts)
-- **pass^k** (share of unique cases where all k attempts pass)
-- **pass@k** (share of unique cases with at least one passing attempt)
-- **Schema-only pass rate** (pass rate on `json_schema` attempts only)
-- **Latency p50 and p95**
-
-`pass^k` and `pass@k` are N/A unless every case has the same k ≥ 2 attempts. There is
-no composite score: each number answers one question and is shown with its denominator.
-
-Cases marked `strict_output` (as throughout the v2 benchmark) demand only the answer.
-`numeric_tolerance` fails anything but a bare number, and `exact_match` fails an answer
-that merely contains the expected text, both as `format_violation`: `24 - 13 = 11` or
-`Portugal's capital is Lisbon.` are format failures, not wrong answers. An explicit
-`allow_substring_match` still wins. Runs scored before this rule ignored
-`strict_output`; their recorded oracle configuration differs, so comparisons with them
-are refused rather than shown as regressions.
-
-Comparison eligibility checks persisted settings, dataset hash, and case/attempt-keyed oracle configuration.
-Unknown configuration evidence is `research_only` and excluded from comparisons.
-Read `measurement_notes`, `schema_case_count`, `schema_attempt_count`, and
-`latency_sources` with the headline metrics. Runs without recorded oracle configuration
-cannot be compared, even when dataset labels match.
-
-CSV exports all stored failed attempts, with quoted fields and spreadsheet-formula
-neutralization; it has no 5,000-row sample cap. JSON explicitly supplies
-`failed_case_total` and `failed_cases_sample`. Exports during a run include only
-evidence persisted so far. See [report semantics](docs/MVP_RUNBOOK.md#reports-and-evidence).
+See the [MVP Runbook](docs/MVP_RUNBOOK.md) for environment variables, CORS, backup/restore, failure recovery, and isolated verification.
 
 ## Repository Map
 
 | Path | Responsibility |
 | --- | --- |
-| `client-app/` | Client evaluation workflow, comparison UI, and HTTP adapters |
+| `client-app/` | Next.js evaluation workflow, comparison UI, and HTTP adapters |
 | `src/llm_reliability_analytics/api/` | Product and internal FastAPI routes |
 | `src/llm_reliability_analytics/workflow/` | Job state machine and evaluation orchestration |
 | `src/llm_reliability_analytics/storage/` | DuckDB persistence and migrations |
-| `src/llm_reliability_analytics/runner/`, `oracles/` | Provider calls and correctness checks |
-| `src/llm_reliability_analytics/analytics/`, `reporting/` | Python metrics and exports |
-| `tests/` | Python regression coverage; use isolated databases |
-| `data/` | Fixtures and local operational data |
+| `src/llm_reliability_analytics/runner/`, `oracles/` | Provider calls and deterministic graders |
+| `src/llm_reliability_analytics/analytics/`, `reporting/` | Metrics, statistical comparisons, and exports |
+| `tests/` | Python regression suite (install `requirements-dev.txt`; uses isolated DBs) |
+| `data/` | Bundled datasets, fixtures, and local operational data |
 
-[Architecture](ARCHITECTURE.md) describes the current boundaries.
-[Development plan](DEVELOPMENT_PLAN.md) separates delivered foundations from
-remaining acceptance work. Older [V2 scope](docs/PRODUCT_SCOPE_V2.md) and
-[V2 roadmap](docs/ROADMAP_V2.md) are historical planning context, not the current
-startup or release checklist.
+See [Architecture](ARCHITECTURE.md) for system boundaries and [Development Plan](DEVELOPMENT_PLAN.md) for roadmap status.

@@ -6,11 +6,31 @@ answers one question and is shown with its denominator.
 """
 
 from collections import Counter, defaultdict
-from math import ceil
+from math import ceil, sqrt
 
 from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.models.domain import CategoryLevelReport, TestResult
+
+
+def wilson_interval(
+    successes: int,
+    total: int,
+    z: float = 1.959963984540054,
+) -> tuple[float | None, float | None]:
+    """Two-sided Wilson score confidence interval (95% by default) for a binomial proportion."""
+    if total <= 0:
+        return None, None
+    if successes < 0 or successes > total:
+        raise ValueError("successes must be between 0 and total.")
+    p = successes / total
+    z2 = z * z
+    denom = 1.0 + z2 / total
+    center = (p + z2 / (2.0 * total)) / denom
+    margin = (z * sqrt((p * (1.0 - p)) / total + z2 / (4.0 * total * total))) / denom
+    low = 0.0 if successes == 0 else max(0.0, center - margin)
+    high = 1.0 if successes == total else min(1.0, center + margin)
+    return low, high
 
 
 class ReliabilityReport(BaseModel):
@@ -21,6 +41,8 @@ class ReliabilityReport(BaseModel):
     passed: int = Field(ge=0)
     failed: int = Field(ge=0)
     accuracy: float = Field(ge=0.0, le=1.0, description="Pass rate over attempts.")
+    pass_rate_ci_low: float | None = Field(default=None, ge=0.0, le=1.0)
+    pass_rate_ci_high: float | None = Field(default=None, ge=0.0, le=1.0)
     # None means "not measurable", never zero.
     repeat_k: int | None = Field(default=None, ge=2)
     pass_at_k: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -52,6 +74,7 @@ def compute_reliability_report(
 
     total = len(results)
     passed = sum(1 for result in results if result.is_correct)
+    pass_rate_ci_low, pass_rate_ci_high = wilson_interval(passed, total)
     schema_results = [result for result in results if result.oracle_type == "json_schema"]
     latencies = [result.latency_ms for result in results]
     repeat_k, pass_at_k, pass_hat_k = _compute_pass_k(results)
@@ -64,6 +87,8 @@ def compute_reliability_report(
         passed=passed,
         failed=total - passed,
         accuracy=passed / total,
+        pass_rate_ci_low=pass_rate_ci_low,
+        pass_rate_ci_high=pass_rate_ci_high,
         repeat_k=repeat_k,
         pass_at_k=pass_at_k,
         pass_hat_k=pass_hat_k,

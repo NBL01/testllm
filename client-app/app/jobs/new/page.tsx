@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createJob, getHealth, getJobOptions, getModels } from "@/lib/api";
+import { createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
 import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
 import { validateJobNumbers } from "@/lib/jobForm";
+import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
 import { Notice, PageHeader } from "@/app/ui";
 
 type Provider = "mock" | "ollama" | "local" | "openai_compatible";
-const PROVIDER_LABELS: Record<string, string> = { openai_compatible: "OpenAI-compatible API" };
 type EvaluationMode = "regression" | "exploratory" | "adversarial" | "trace_replay";
 
 type JobFormState = {
@@ -54,7 +55,7 @@ const defaultState: JobFormState = {
   dataset_version: "",
   evaluation_mode: "regression",
   oracle_profile: "default",
-  repeat_count: 1,
+  repeat_count: 3,
   temperature: 0,
   max_output_tokens: 128,
   timeout_seconds: 30,
@@ -85,44 +86,46 @@ function dedupe(values: string[]): string[] {
   return output;
 }
 
-function toUiError(error: unknown): UiError {
+function toUiError(error: unknown, t: LocaleContextValue["t"]): UiError {
   if (error instanceof ApiClientError) {
     if (error.kind === "backend_unreachable") {
       return {
-        title: "Backend API unreachable",
-        likelyCause: `FastAPI is offline, '${API_BASE_URL}' is incorrect, or browser CORS/mixed-content settings block the request.`,
+        title: t("newJob.err.backendUnreachableTitle"),
+        likelyCause: t("newJob.err.backendUnreachableCause", { url: API_BASE_URL }),
         technicalDetail: `${error.detail} (request path: ${error.path})`,
         suggestedCommand: ".venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --reload"
       };
     }
     if (error.kind === "endpoint_not_found") {
       return {
-        title: "API endpoint not found",
-        likelyCause: "Frontend/backend versions are out of sync or route is missing.",
+        title: t("newJob.err.endpointNotFoundTitle"),
+        likelyCause: t("newJob.err.endpointNotFoundCause"),
         technicalDetail: `404 on ${error.path}: ${error.detail}`
       };
     }
     if (error.kind === "validation_error") {
       return {
-        title: "Validation failed",
-        likelyCause: "One or more fields are invalid for this backend request.",
+        title: t("newJob.err.validationTitle"),
+        likelyCause: t("newJob.err.validationCause"),
         technicalDetail: `${error.status ?? 400}: ${error.detail}`
       };
     }
     return {
-      title: "Backend request failed",
-      likelyCause: "Backend rejected the request or encountered an internal error.",
-      technicalDetail: `${error.status ?? "n/a"}: ${error.detail}`
+      title: t("newJob.err.requestFailedTitle"),
+      likelyCause: t("newJob.err.requestFailedCause"),
+      technicalDetail: `${error.status ?? t("common.na")}: ${error.detail}`
     };
   }
   return {
-    title: "Unexpected client error",
-    likelyCause: "An unknown client-side error occurred while sending the request.",
+    title: t("newJob.err.unexpectedTitle"),
+    likelyCause: t("newJob.err.unexpectedCause"),
     technicalDetail: error instanceof Error ? error.message : String(error)
   };
 }
 
 export default function NewJobPage() {
+  const { locale, t } = useLocale();
+  const router = useRouter();
   const [state, setState] = useState<JobFormState>(defaultState);
   const [datasetPreset, setDatasetPreset] = useState("");
   const [datasetSource, setDatasetSource] = useState<"preset" | "custom">("preset");
@@ -131,7 +134,8 @@ export default function NewJobPage() {
   const [options, setOptions] = useState<JobOptionsResponse | null>(null);
   const [modelsSnapshot, setModelsSnapshot] = useState<ModelsResponse | null>(null);
   const [statusPanel, setStatusPanel] = useState<StatusPanelState>(defaultStatus);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitMode, setSubmitMode] = useState<"idle" | "draft" | "run">("idle");
+  const submitting = submitMode !== "idle";
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [apiError, setApiError] = useState<UiError | null>(null);
   const [successJobId, setSuccessJobId] = useState<string>("");
@@ -164,13 +168,13 @@ export default function NewJobPage() {
   }, [state.provider, state.model_name, statusPanel.modelsEndpointAvailable, modelsSnapshot]);
 
   const validationErrors = (() => {
-    const errors = validateJobNumbers(state);
-    if (!state.provider.trim()) errors.push("Provider is required.");
-    if (!state.model_name.trim()) errors.push("Model name is required.");
-    if (!effectiveDataset?.input_path.trim()) errors.push("Select a backend dataset or enter an explicit custom dataset path.");
-    if (effectiveDataset?.input_path && !/\.(jsonl|csv)$/i.test(effectiveDataset.input_path)) errors.push("Dataset path must name a JSONL or CSV file on the backend.");
-    if (options && !options.providers.includes(state.provider)) errors.push("Select a supported provider.");
-    if (!freeTextModel && !modelChoices.includes(state.model_name)) errors.push("Select a model from the backend catalog.");
+    const errors = validateJobNumbers(state, locale);
+    if (!state.provider.trim()) errors.push(t("validation.providerRequired"));
+    if (!state.model_name.trim()) errors.push(t("validation.modelRequired"));
+    if (!effectiveDataset?.input_path.trim()) errors.push(t("validation.datasetRequired"));
+    if (effectiveDataset?.input_path && !/\.(jsonl|csv)$/i.test(effectiveDataset.input_path)) errors.push(t("validation.datasetExt"));
+    if (options && !options.providers.includes(state.provider)) errors.push(t("validation.providerUnsupported"));
+    if (!freeTextModel && !modelChoices.includes(state.model_name)) errors.push(t("validation.modelCatalog"));
     return errors;
   })();
 
@@ -187,14 +191,15 @@ export default function NewJobPage() {
         setOptions(loaded);
         setDatasetPreset(previous => previous || loaded.datasets[0]?.id || "");
       } catch (error) {
-        if (active) setApiError(toUiError(error));
+        if (active) setApiError(toUiError(error, t));
       } finally {
         if (active) setLoadingOptions(false);
       }
     }
     void loadOptions();
     return () => { active = false; };
-  }, [discoveryAttempt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discoveryAttempt, locale]);
 
   useEffect(() => {
     let active = true;
@@ -265,14 +270,14 @@ export default function NewJobPage() {
     }));
   }
 
-  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submitJob(startImmediately: boolean) {
     if (formInvalid || submitLock.current || !options || loadingOptions || !effectiveDataset) return;
     submitLock.current = true;
-    setSubmitting(true);
+    setSubmitMode(startImmediately ? "run" : "draft");
     setApiError(null);
     setSuccessJobId("");
 
+    let createdJobId = "";
     try {
       const payload = {
         ...state,
@@ -284,66 +289,79 @@ export default function NewJobPage() {
         limit: state.limit > 0 ? state.limit : null
       };
       const job = await createJob(payload);
+      createdJobId = job.job_id;
       setSuccessJobId(job.job_id);
+      if (startImmediately) {
+        await runJob(job.job_id);
+        router.push(`/jobs/${job.job_id}`);
+      }
     } catch (error) {
-      submitLock.current = false;
-      setApiError(toUiError(error));
+      if (!createdJobId) submitLock.current = false;
+      setApiError(toUiError(error, t));
     } finally {
-      setSubmitting(false);
+      setSubmitMode("idle");
     }
   }
 
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitJob(false);
+  }
+
+  const providerLabel = (provider: string) =>
+    provider === "openai_compatible" ? t("newJob.providerOpenAiCompatible") : provider;
+
   return (
     <main className="page">
-      <PageHeader title="Create Evaluation Job" subtitle="Define one evaluation request. Create a draft job, then review and run it from the job detail page.">
-        <Link className="btn btn-secondary" href="/jobs">Back to Jobs</Link>
+      <PageHeader title={t("newJob.title")} subtitle={t("newJob.subtitle")}>
+        <Link className="btn btn-secondary" href="/jobs">{t("newJob.backToJobs")}</Link>
       </PageHeader>
 
       <section className="panel grid">
         <div className="panel-head">
-          <h2>System Status</h2>
+          <h2>{t("newJob.systemStatus")}</h2>
           <button className="btn btn-secondary" type="button" disabled={loadingOptions || submitting || !!successJobId}
-            onClick={() => setDiscoveryAttempt(value => value + 1)}>Recheck Status and Options</button>
+            onClick={() => setDiscoveryAttempt(value => value + 1)}>{t("newJob.recheckStatus")}</button>
         </div>
-        {statusPanel.backend === "down" ? <p className="meta">API: <code>{API_BASE_URL}</code>. Configure <code>NEXT_PUBLIC_API_BASE_URL</code> in
-          <code> client-app/.env.local</code>, then restart Next.js. If unavailable, run from the repository root:
+        {statusPanel.backend === "down" ? <p className="meta">API: <code>{API_BASE_URL}</code>. {t("newJob.apiDownHintBefore")} <code>NEXT_PUBLIC_API_BASE_URL</code> {t("newJob.apiDownHintIn")}
+          <code> client-app/.env.local</code>{t("newJob.apiDownHintMiddle")}
           <code> .venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --reload</code>.</p>
           : <p className="meta">API: <code>{API_BASE_URL}</code></p>}
         <div className="form-grid" aria-live="polite">
           <div>
-            <strong>Backend API</strong>
+            <strong>{t("newJob.backendApi")}</strong>
             <div className="meta">
-              {statusPanel.backend === "checking" && "checking..."}
-              {statusPanel.backend === "ok" && "ok"}
-              {statusPanel.backend === "down" && "unreachable"}
+              {statusPanel.backend === "checking" && t("newJob.flag.checking")}
+              {statusPanel.backend === "ok" && t("newJob.flag.ok")}
+              {statusPanel.backend === "down" && t("newJob.flag.unreachable")}
             </div>
           </div>
           <div>
-            <strong>Ollama status</strong>
+            <strong>{t("newJob.ollamaStatus")}</strong>
             <div className="meta">
-              {statusPanel.ollama === "ok" && "reachable"}
-              {statusPanel.ollama === "down" && "unreachable"}
-              {statusPanel.ollama === "not_checked" && "not checked"}
-              {statusPanel.ollama === "checking" && "checking..."}
+              {statusPanel.ollama === "ok" && t("newJob.flag.reachable")}
+              {statusPanel.ollama === "down" && t("newJob.flag.unreachable")}
+              {statusPanel.ollama === "not_checked" && t("newJob.flag.notChecked")}
+              {statusPanel.ollama === "checking" && t("newJob.flag.checking")}
             </div>
           </div>
           <div>
-            <strong>Installed model count</strong>
+            <strong>{t("newJob.installedModelCount")}</strong>
             <div className="meta">
-              {statusPanel.installedModelCount === null ? "not checked" : String(statusPanel.installedModelCount)}
+              {statusPanel.installedModelCount === null ? t("newJob.flag.notChecked") : String(statusPanel.installedModelCount)}
             </div>
           </div>
         </div>
       </section>
 
       <form className="panel grid" onSubmit={onSubmit}>
-        {loadingOptions && <p className="meta">Loading provider/model/dataset options...</p>}
+        {loadingOptions && <p className="meta">{t("newJob.loadingOptions")}</p>}
         <fieldset className="grid form-fields" disabled={submitting || !!successJobId}>
         <section className="grid">
-          <h2>Evaluation Target</h2>
+          <h2>{t("newJob.section.target")}</h2>
           <div className="form-grid">
             <label>
-              Provider
+              {t("newJob.provider")}
               <select
                 value={state.provider}
                 onChange={(event) => {
@@ -353,15 +371,15 @@ export default function NewJobPage() {
               >
                 {(options?.providers || ["mock", "ollama", "local"]).map((provider) => (
                   <option key={provider} value={provider}>
-                    {PROVIDER_LABELS[provider] ?? provider}
+                    {providerLabel(provider)}
                   </option>
                 ))}
               </select>
             </label>
             <label>
-              Model name
+              {t("newJob.modelName")}
               {freeTextModel ? <>
-                <input className="input" list="model-suggestions" placeholder="e.g. llama3.2:1b or gpt-4o-mini" value={state.model_name}
+                <input className="input" list="model-suggestions" placeholder={t("newJob.modelPlaceholder")} value={state.model_name}
                   onChange={(event) => setState((prev) => ({ ...prev, model_name: event.target.value }))} />
                 <datalist id="model-suggestions">{modelChoices.map(model => <option key={model} value={model} />)}</datalist>
               </> : <select
@@ -376,7 +394,7 @@ export default function NewJobPage() {
               </select>}
             </label>
             <label>
-              Evaluation mode
+              {t("newJob.evaluationMode")}
               <select
                 value={effectiveDataset?.evaluation_mode || state.evaluation_mode}
                 disabled={datasetSource === "preset"}
@@ -398,33 +416,33 @@ export default function NewJobPage() {
             </label>
           </div>
           {freeTextModel && <p className="meta">
-            Requests go to <code>{options?.openai_compatible_base_url ?? "the server's configured endpoint"}</code>, set on the server
-            with <code>LLM_RELIABILITY_OPENAI_BASE_URL</code> and an optional <code>LLM_RELIABILITY_OPENAI_API_KEY</code>. The key never reaches the browser.
+            {t("newJob.openAiHintBefore")} <code>{options?.openai_compatible_base_url ?? t("newJob.openAiHintFallback")}</code>{t("newJob.openAiHintMiddle")}{" "}
+            <code>LLM_RELIABILITY_OPENAI_BASE_URL</code> {t("newJob.openAiHintAnd")} <code>LLM_RELIABILITY_OPENAI_API_KEY</code>{t("newJob.openAiHintEnd")}
           </p>}
           {selectedModelMayBeMissing && (
             <p className="error" role="alert">
-              Selected Ollama model may not be installed locally. Install with <code>ollama pull {state.model_name}</code>.
+              {t("newJob.ollamaMissingBefore")} <code>ollama pull {state.model_name}</code>.
             </p>
           )}
         </section>
 
         <section className="grid">
-          <h2>Dataset and Oracle</h2>
+          <h2>{t("newJob.section.dataset")}</h2>
           <div className="form-grid">
             <label>
-              Dataset source
+              {t("newJob.datasetSource")}
               <select value={datasetSource} onChange={event => {
                 setDatasetSource(event.target.value as "preset" | "custom");
                 setState(prev => ({ ...prev, input_path: "", dataset_version: "", evaluation_mode: "regression" }));
               }}>
-                <option value="preset">Backend preset</option>
-                <option value="custom">Custom backend file</option>
+                <option value="preset">{t("newJob.datasetSourcePreset")}</option>
+                <option value="custom">{t("newJob.datasetSourceCustom")}</option>
               </select>
             </label>
             {datasetSource === "preset" && <label>
-              Dataset preset
+              {t("newJob.datasetPreset")}
               <select value={datasetPreset} onChange={(event) => applyDatasetPreset(event.target.value)}>
-                <option value="" disabled>Select a dataset</option>
+                <option value="" disabled>{t("newJob.selectDataset")}</option>
                 {(options?.datasets || []).map(dataset => (
                   <option key={dataset.id} value={dataset.id}>
                     {dataset.label}
@@ -433,7 +451,7 @@ export default function NewJobPage() {
               </select>
             </label>}
             <label>
-              Oracle profile
+              {t("newJob.oracleProfile")}
               <select
                 value="default"
                 disabled
@@ -446,7 +464,7 @@ export default function NewJobPage() {
               </select>
             </label>
             <label>
-              Dataset version (optional)
+              {t("newJob.datasetVersion")}
               <input
                 className="input"
                 value={effectiveDataset?.dataset_version || ""}
@@ -455,10 +473,10 @@ export default function NewJobPage() {
               />
             </label>
           </div>
-          <p className="meta">Default is metadata only: scoring uses each dataset case&apos;s oracle type and configuration.</p>
+          <p className="meta">{t("newJob.oracleHint")}</p>
           {datasetSource === "custom" && (
             <label>
-              Custom dataset path
+              {t("newJob.customDatasetPath")}
               <input
                 className="input"
                 placeholder="data/raw/my_test_cases.jsonl"
@@ -467,16 +485,16 @@ export default function NewJobPage() {
               />
             </label>
           )}
-          <p className="meta" aria-live="polite">Effective dataset: <code>{effectiveDataset?.input_path || "not selected"}</code>
-            {" | "}version: {effectiveDataset?.dataset_version || "dataset-defined"}{" | "}mode: {effectiveDataset?.evaluation_mode || "not selected"}.
-            Custom paths refer to supported files on the backend, not browser uploads.</p>
+          <p className="meta" aria-live="polite">{t("newJob.effectiveDataset")} <code>{effectiveDataset?.input_path || t("common.notSelected")}</code>
+            {" | "}{t("newJob.versionLabel")} {effectiveDataset?.dataset_version || t("common.datasetDefined")}{" | "}{t("newJob.modeLabel")} {effectiveDataset?.evaluation_mode || t("common.notSelected")}.{" "}
+            {t("newJob.customPathHint")}</p>
         </section>
 
         <section className="grid">
-          <h2>Run Settings</h2>
+          <h2>{t("newJob.section.runSettings")}</h2>
           <div className="form-grid">
             <label>
-              Repeat count
+              {t("newJob.repeatCount")}
               <input
                 className="input"
                 type="number"
@@ -487,7 +505,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Temperature
+              {t("newJob.temperature")}
               <input
                 className="input"
                 type="number"
@@ -498,7 +516,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Max output tokens
+              {t("newJob.maxOutputTokens")}
               <input
                 className="input"
                 type="number"
@@ -510,7 +528,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Timeout seconds
+              {t("newJob.timeoutSeconds")}
               <input
                 className="input"
                 type="number"
@@ -522,7 +540,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Test-case limit (0 = none)
+              {t("newJob.limit")}
               <input
                 className="input"
                 type="number"
@@ -533,13 +551,16 @@ export default function NewJobPage() {
               />
             </label>
           </div>
+          <p className="meta">
+            <code>pass^k</code> {t("newJob.passKHintBefore")} <code>temperature = 0</code>{t("newJob.passKHintMiddle")} <code>0.2–0.7</code>{t("newJob.passKHintEnd")}
+          </p>
         </section>
 
         <section className="grid">
-          <h2>Client Metadata</h2>
+          <h2>{t("newJob.section.clientMeta")}</h2>
           <div className="form-grid">
             <label>
-              Submitted by
+              {t("newJob.submittedBy")}
               <input
                 className="input"
                 value={state.submitted_by}
@@ -547,7 +568,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Team name
+              {t("newJob.teamName")}
               <input
                 className="input"
                 value={state.team_name}
@@ -555,7 +576,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Client name
+              {t("newJob.clientName")}
               <input
                 className="input"
                 value={state.client_name}
@@ -563,7 +584,7 @@ export default function NewJobPage() {
               />
             </label>
             <label>
-              Project name
+              {t("newJob.projectName")}
               <input
                 className="input"
                 value={state.project_name}
@@ -574,7 +595,7 @@ export default function NewJobPage() {
         </section>
 
         <label>
-          Notes
+          {t("newJob.notes")}
           <textarea
             rows={4}
             value={state.notes}
@@ -584,31 +605,43 @@ export default function NewJobPage() {
         </fieldset>
 
         {validationErrors.length > 0 && (
-          <Notice tone="error" title="Form validation" aria-live="polite">
+          <Notice tone="error" title={t("newJob.formValidation")} aria-live="polite">
             {validationErrors.map((item) => <p className="error" key={item}>{item}</p>)}
           </Notice>
         )}
 
         {apiError && (
           <Notice tone="error" title={apiError.title} role="alert">
-            <p className="meta">Likely cause: {apiError.likelyCause}</p>
-            <p className="meta">Technical detail: <code>{apiError.technicalDetail}</code></p>
-            {apiError.suggestedCommand && <p className="meta">Suggested command: <code>{apiError.suggestedCommand}</code></p>}
+            <p className="meta">{t("newJob.likelyCause")} {apiError.likelyCause}</p>
+            <p className="meta">{t("newJob.technicalDetail")} <code>{apiError.technicalDetail}</code></p>
+            {apiError.suggestedCommand && <p className="meta">{t("newJob.suggestedCommand")} <code>{apiError.suggestedCommand}</code></p>}
           </Notice>
         )}
 
         {successJobId && (
-          <Notice tone="success" title="Draft evaluation job created." role="status">
+          <Notice tone="success" title={t("newJob.draftCreatedTitle")} role="status">
             <p className="meta">job_id: <code>{successJobId}</code></p>
             <div className="btn-row">
-              <Link className="btn btn-primary" href={`/jobs/${successJobId}`}>View Job</Link>
+              <Link className="btn btn-primary" href={`/jobs/${successJobId}`}>{t("newJob.viewJob")}</Link>
             </div>
           </Notice>
         )}
 
         <div className="btn-row">
-          <button className="btn btn-primary" disabled={submitting || !!successJobId || formInvalid || loadingOptions || !options} type="submit">
-            {successJobId ? "Draft Created" : submitting ? "Creating..." : "Create Draft Job"}
+          <button
+            className="btn btn-primary"
+            disabled={submitting || !!successJobId || formInvalid || loadingOptions || !options}
+            onClick={() => void submitJob(true)}
+            type="button"
+          >
+            {submitMode === "run" ? t("newJob.creatingAndStarting") : t("newJob.createAndRun")}
+          </button>
+          <button
+            className="btn btn-secondary"
+            disabled={submitting || !!successJobId || formInvalid || loadingOptions || !options}
+            type="submit"
+          >
+            {successJobId ? t("newJob.draftCreatedBtn") : submitMode === "draft" ? t("newJob.creatingBtn") : t("newJob.createDraftBtn")}
           </button>
         </div>
       </form>

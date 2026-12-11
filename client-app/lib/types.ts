@@ -71,6 +71,8 @@ export type JobSummaryResult = {
     passed: number;
     failed: number;
     accuracy: number;
+    pass_rate_ci_low?: number | null;
+    pass_rate_ci_high?: number | null;
     average_latency_ms: number;
     schema_case_count?: number;
     measurement_notes?: string[];
@@ -195,9 +197,21 @@ export type CaseChange = {
   candidate_passed: number;
 };
 
+export type StatisticalSignificance = {
+  method: string;
+  p_value: number;
+  discordant_pairs: number;
+  improved_cases: number;
+  regressed_cases: number;
+  alpha: number;
+  is_significant: boolean;
+  verdict: "improved" | "regressed" | "within_noise";
+};
+
 export type RunComparison = {
   eligibility: { eligible: boolean; research_only: boolean; issues: string[] };
   baseline_report: MetricsReport;
   candidate_report: MetricsReport;
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
+  statistical_significance?: StatisticalSignificance;
 };

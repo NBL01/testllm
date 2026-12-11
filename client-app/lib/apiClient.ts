@@ -1,3 +1,5 @@
+import { getActiveLocale, translate } from "./i18n";
+
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
 type ApiErrorKind =
@@ -72,9 +74,16 @@ async function request<T>(path: string, options: ApiRequestOptions, read: (respo
     controller.abort();
   }, timeoutMs) : undefined;
   try {
+    const locale = getActiveLocale();
+    const headers: Record<string, string> = {
+      "Accept-Language": locale
+    };
+    if (options.body) {
+      headers["Content-Type"] = "application/json";
+    }
     const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
-      headers: options.body ? { "Content-Type": "application/json" } : undefined,
+      headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
       cache: "no-store",
       signal: controller.signal
@@ -90,12 +99,16 @@ async function request<T>(path: string, options: ApiRequestOptions, read: (respo
   } catch (error) {
     if (options.signal?.aborted) throw error;
     if (error instanceof ApiClientError) throw error;
+    const locale = getActiveLocale();
     throw new ApiClientError({
       kind: timedOut ? "request_timeout" : "backend_unreachable",
       path,
       detail: timedOut
-        ? `Request to ${path} timed out after ${timeoutMs / 1000}s. Recheck backend status and try again.`
-        : `Cannot reach ${API_BASE_URL}. Check that FastAPI is running, the API URL, and browser CORS/mixed-content settings. ${error instanceof Error ? error.message : "Network error"}`
+        ? translate(locale, "api.timeout", { path, seconds: timeoutMs / 1000 })
+        : translate(locale, "api.unreachable", {
+            baseUrl: API_BASE_URL,
+            message: error instanceof Error ? error.message : translate(locale, "api.networkError")
+          })
     });
   } finally {
     clearTimeout(timer);
@@ -110,7 +123,7 @@ export function requestJson<T>(path: string, options: ApiRequestOptions = {}): P
       return JSON.parse(text) as T;
     } catch {
       throw new ApiClientError({ kind: "invalid_response", path, status: response.status,
-        detail: `Invalid JSON from ${path}. Check the backend URL and proxy. Response excerpt: ${text.slice(0, 300)}` });
+        detail: translate(getActiveLocale(), "api.invalidJson", { path, excerpt: text.slice(0, 300) }) });
     }
   });
 }

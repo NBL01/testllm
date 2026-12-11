@@ -2,11 +2,40 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from llm_reliability_analytics.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, localize, normalize_locale
 from llm_reliability_analytics.models.domain import EvaluationMode
 from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, RECOMMENDED_OLLAMA_MODELS
 from llm_reliability_analytics.runner.openai_compatible_client import configured_base_url
+
+_DATASET_LABELS: dict[str, dict[str, str]] = {
+    "curated_realistic_v1": {
+        "en": "Curated realistic benchmark (30 cases, 7 categories, 5 oracles)",
+        "ru": "Курируемый реалистичный бенчмарк (30 кейсов, 7 категорий, 5 оракулов)",
+    },
+    "sample_test_cases.jsonl": {
+        "en": "Sample test cases (v1)",
+        "ru": "Базовый набор тест-кейсов (v1)",
+    },
+    "regression_v1": {
+        "en": "Regression v1 (sample alias; dataset v1)",
+        "ru": "Регрессия v1 (алиас базового набора; датасет v1)",
+    },
+    "adversarial_v1": {
+        "en": "MVP adversarial v1",
+        "ru": "Состязательный набор MVP v1",
+    },
+    "llm_eval_v2_300": {
+        "en": "LLM eval v2 (300 synthetic cases, 7 categories, 5 oracle types)",
+        "ru": "LLM eval v2 (300 синтетических кейсов, 7 категорий, 5 типов оракулов)",
+    },
+    "all_oracles_smoke": {
+        "en": "All-oracles smoke (7 cases, one per oracle)",
+        "ru": "Смоук-тест всех оракулов (7 кейсов, по одному на оракул)",
+    },
+}
+
 
 class DatasetOption(BaseModel):
     id: str
@@ -23,9 +52,12 @@ class EvaluationJobOptionsResponse(BaseModel):
     oracle_profiles: list[str]
     evaluation_modes: list[str]
     openai_compatible_base_url: str
+    locale: str = DEFAULT_LOCALE
+    supported_locales: list[str] = Field(default_factory=lambda: list(SUPPORTED_LOCALES))
 
 
-def get_evaluation_job_options() -> EvaluationJobOptionsResponse:
+def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOptionsResponse:
+    active_locale = normalize_locale(locale)
     providers = ["mock", "ollama", "local", "openai_compatible"]
     ollama_models = _dedupe_ordered([*RECOMMENDED_OLLAMA_MODELS, *OPTIONAL_OLLAMA_MODELS])
     models_by_provider = {
@@ -40,36 +72,43 @@ def get_evaluation_job_options() -> EvaluationJobOptionsResponse:
         models_by_provider=models_by_provider,
         datasets=[
             DatasetOption(
+                id="curated_realistic_v1",
+                label=localize(_DATASET_LABELS["curated_realistic_v1"], active_locale),
+                input_path="data/raw/curated_realistic_v1.jsonl",
+                dataset_version="curated-realistic-v1",
+                evaluation_mode="regression",
+            ),
+            DatasetOption(
                 id="sample_test_cases.jsonl",
-                label="Sample test cases (v1)",
+                label=localize(_DATASET_LABELS["sample_test_cases.jsonl"], active_locale),
                 input_path="data/raw/sample_test_cases.jsonl",
                 dataset_version="v1",
                 evaluation_mode="regression",
             ),
             DatasetOption(
                 id="regression_v1",
-                label="Regression v1 (sample alias; dataset v1)",
+                label=localize(_DATASET_LABELS["regression_v1"], active_locale),
                 input_path="data/raw/sample_test_cases.jsonl",
                 dataset_version="v1",
                 evaluation_mode="regression",
             ),
             DatasetOption(
                 id="adversarial_v1",
-                label="MVP adversarial v1",
+                label=localize(_DATASET_LABELS["adversarial_v1"], active_locale),
                 input_path="data/adversarial/mvp_adversarial_v1.jsonl",
                 dataset_version="adversarial_v1",
                 evaluation_mode="adversarial",
             ),
             DatasetOption(
                 id="llm_eval_v2_300",
-                label="LLM eval v2 (300 synthetic cases, 7 categories, 5 oracle types)",
+                label=localize(_DATASET_LABELS["llm_eval_v2_300"], active_locale),
                 input_path="data/raw/llm_eval_dataset_v2_300.jsonl",
                 dataset_version="v2.0-demo",
                 evaluation_mode="exploratory",  # synthetic cases are not a regression baseline
             ),
             DatasetOption(
                 id="all_oracles_smoke",
-                label="All-oracles smoke (7 cases, one per oracle)",
+                label=localize(_DATASET_LABELS["all_oracles_smoke"], active_locale),
                 input_path="data/raw/all_oracles_smoke.jsonl",
                 dataset_version="v_oracles",
                 evaluation_mode="regression",
@@ -78,6 +117,8 @@ def get_evaluation_job_options() -> EvaluationJobOptionsResponse:
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,
         openai_compatible_base_url=configured_base_url(),
+        locale=active_locale,
+        supported_locales=list(SUPPORTED_LOCALES),
     )
 
 

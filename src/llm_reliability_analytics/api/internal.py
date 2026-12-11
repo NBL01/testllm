@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections import defaultdict
 from typing import Any
 
@@ -146,6 +147,41 @@ def _case_changes(baseline: list[TestResult], candidate: list[TestResult]) -> di
             "improvements": [item for item in changes if item["candidate_passed"] > item["baseline_passed"]]}
 
 
+def mcnemar_exact(improved_count: int, regressed_count: int, alpha: float = 0.05) -> dict[str, Any]:
+    """Exact two-sided McNemar's test (binomial p=0.5) on discordant per-case flips."""
+    if improved_count < 0 or regressed_count < 0:
+        raise ValueError("Discordant case counts must be non-negative.")
+    n = improved_count + regressed_count
+    if n == 0:
+        p_value = 1.0
+    else:
+        k = min(improved_count, regressed_count)
+        two_sided_tail = 2 * sum(math.comb(n, i) for i in range(k + 1))
+        if two_sided_tail >= (1 << n):
+            p_value = 1.0
+        elif n <= 1000:
+            p_value = two_sided_tail / (1 << n)
+        else:
+            p_value = math.exp(math.log(two_sided_tail) - n * math.log(2.0))
+    is_significant = p_value < alpha
+    if is_significant and improved_count > regressed_count:
+        verdict = "improved"
+    elif is_significant and regressed_count > improved_count:
+        verdict = "regressed"
+    else:
+        verdict = "within_noise"
+    return {
+        "method": "mcnemar_exact",
+        "p_value": round(p_value, 6),
+        "discordant_pairs": n,
+        "improved_cases": improved_count,
+        "regressed_cases": regressed_count,
+        "alpha": alpha,
+        "is_significant": is_significant,
+        "verdict": verdict,
+    }
+
+
 @router.post("/metrics/compare")
 def metrics_compare(request: MetricsRequest) -> dict[str, Any]:
     runs, results = _metric_context(request.run_ids)
@@ -153,9 +189,14 @@ def metrics_compare(request: MetricsRequest) -> dict[str, Any]:
     if not eligibility["eligible"]:
         raise HTTPException(status_code=409, detail=eligibility)
     reports = [_report_for(run_id, runs, results) for run_id in request.run_ids]
+    case_changes = _case_changes(results[request.run_ids[0]], results[request.run_ids[1]])
     return {
         "eligibility": eligibility,
         "baseline_report": reports[0],
         "candidate_report": reports[1],
-        "case_changes": _case_changes(results[request.run_ids[0]], results[request.run_ids[1]]),
+        "case_changes": case_changes,
+        "statistical_significance": mcnemar_exact(
+            len(case_changes["improvements"]),
+            len(case_changes["regressions"]),
+        ),
     }

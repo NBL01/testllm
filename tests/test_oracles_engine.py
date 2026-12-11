@@ -7,6 +7,8 @@ from llm_reliability_analytics.oracles.engine import (
     OracleFactory,
     RegexMatchOracle,
     SemanticSimilarityOracle,
+    WordOverlapOracle,
+    evaluate_with_oracle,
 )
 
 
@@ -152,8 +154,8 @@ def test_json_schema_oracle() -> None:
     assert result.details["schema_valid"] is True
 
 
-def test_semantic_similarity_oracle_placeholder() -> None:
-    oracle = SemanticSimilarityOracle()
+def test_word_overlap_oracle() -> None:
+    oracle = WordOverlapOracle()
     result = oracle.evaluate(
         expected_answer="renewable energy reduces emissions",
         actual_answer="renewable sources reduce carbon emissions",
@@ -161,7 +163,9 @@ def test_semantic_similarity_oracle_placeholder() -> None:
     )
     assert result.is_correct is True
     assert 0.0 <= result.score <= 1.0
-    assert "placeholder" in (result.explanation or "")
+    assert result.details["comparison_type"] == "word_overlap"
+    assert "token overlap" in (result.explanation or "")
+    assert SemanticSimilarityOracle is WordOverlapOracle
 
 
 def test_composite_rule_oracle_success_case() -> None:
@@ -216,8 +220,24 @@ def test_oracle_factory_selects_correct_type() -> None:
 
 
 def test_oracle_factory_supports_new_oracles() -> None:
-    assert isinstance(OracleFactory.create("semantic_similarity"), SemanticSimilarityOracle)
+    assert isinstance(OracleFactory.create("word_overlap"), WordOverlapOracle)
+    assert isinstance(OracleFactory.create("semantic_similarity"), WordOverlapOracle)
+    assert isinstance(OracleFactory.create("semantic_match"), WordOverlapOracle)
     assert isinstance(OracleFactory.create("composite_rule"), CompositeRuleOracle)
+
+    direct = evaluate_with_oracle(
+        oracle_type="word_overlap",
+        expected_answer="renewable energy reduces emissions",
+        actual_answer="renewable sources reduce carbon emissions",
+        metadata={"similarity_threshold": 0.25},
+    )
+    aliased = evaluate_with_oracle(
+        oracle_type="semantic_similarity",
+        expected_answer="renewable energy reduces emissions",
+        actual_answer="renewable sources reduce carbon emissions",
+        metadata={"similarity_threshold": 0.25},
+    )
+    assert aliased == direct
 
 
 def test_numeric_strict_output_rejects_extra_text_as_format_violation() -> None:

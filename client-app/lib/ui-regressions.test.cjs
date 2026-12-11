@@ -17,6 +17,9 @@ function loadSource(relative, mocks = {}) {
     if (Object.hasOwn(mocks, name)) return mocks[name];
     if (name.startsWith('@/lib/')) return loadSource(`./${name.slice(6)}.ts`, mocks);
     if (name.startsWith('@/app/')) return loadSource(`../app/${name.slice(6)}.tsx`, mocks);
+    if (name.startsWith('./') && fs.existsSync(path.resolve(path.dirname(filename), `${name}.ts`))) {
+      return loadSource(path.resolve(path.dirname(filename), `${name}.ts`), mocks);
+    }
     return originalRequire(name);
   };
   module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
@@ -119,7 +122,8 @@ test('job list shows run outcomes, queue count and only recorded owner metadata'
   assert.match(html, /Not run/);
   assert.match(html, /nbl · Evals/);
   assert.match(html, /Job draft-00/);
-  assert.match(html, /Run Queued Jobs \(0\)<\/button>/);
+  assert.doesNotMatch(html, /Run Queued Jobs/);
+  assert.match(html, />Queued<span class="chip-count">0<\/span>/);
   assert.match(html, /aria-pressed="true" type="button">All<span class="chip-count">2<\/span>/);
 });
 
@@ -312,7 +316,8 @@ test('blank numeric input stays invalid rather than becoming zero', () => {
   const { default: Page } = loadSource('../app/jobs/new/page.tsx', {
     react: { ...harness.hooks, useMemo: calculate => calculate() },
     '@/lib/api': {}, '@/lib/apiClient': { API_BASE_URL: 'http://localhost:8000' },
-    'next/link': { default: () => null }
+    'next/link': { default: () => null },
+    'next/navigation': { useRouter: () => ({ push() {} }) }
   });
   const render = () => harness.render(Page);
   const findInput = (tree, label) => elements(elements(tree).find(element => element.type === 'label' && textOf(element).trim() === label))
@@ -326,21 +331,62 @@ test('blank numeric input stays invalid rather than becoming zero', () => {
   harness.cleanup();
 });
 
-test('queue button reports how many queued jobs were started in the background', async () => {
+test('new job defaults to 3 repeats and Create and Run creates, starts, and navigates', async () => {
   const harness = hookHarness();
-  const scheduled = deferred();
-  const { default: Page } = loadSource('../app/jobs/page.tsx', {
-    react: harness.hooks, 'next/link': { default: () => null },
-    '@/lib/api': { processQueue: () => scheduled.promise },
-    '@/lib/useRemoteResource': { useRemoteResource: () => ({ data: null, error: '', loading: false }) }
+  const options = deferred();
+  const created = deferred();
+  const started = deferred();
+  const calls = [];
+  let navigated = '';
+  const { default: Page } = loadSource('../app/jobs/new/page.tsx', {
+    react: { ...harness.hooks, useMemo: calculate => calculate() },
+    '@/lib/api': {
+      getJobOptions: () => options.promise,
+      getHealth: () => Promise.resolve({ status: 'ok' }),
+      getModels: () => Promise.resolve({ ollama_reachable: false, installed_models: [], available_models: [] }),
+      createJob: payload => { calls.push(['create', payload.repeat_count]); return created.promise; },
+      runJob: id => { calls.push(['run', id]); return started.promise; }
+    },
+    '@/lib/apiClient': { API_BASE_URL: 'http://localhost:8000', ApiClientError: class extends Error {} },
+    'next/link': { default: () => null },
+    'next/navigation': { useRouter: () => ({ push: url => { navigated = url; } }) }
   });
   const render = () => harness.render(Page);
-  const tree = render(); harness.flush();
-  elements(tree).find(element => element.type === 'button' && textOf(element).startsWith("Run Queued")).props.onClick();
-  scheduled.resolve({ requested_max_jobs: 10, scheduled_count: 2, job_ids: ['a', 'b'] });
-  await scheduled.promise;
-  assert.match(textOf(render()), /Started 2 queued jobs; they run one at a time/);
+  render();
+  harness.flush();
+  options.resolve({
+    providers: ['mock'],
+    evaluation_modes: ['regression'],
+    oracle_profiles: ['default'],
+    models_by_provider: { mock: ['mock-baseline'] },
+    datasets: [{ id: 'curated', label: 'Curated', input_path: 'data/raw/curated_realistic_v1.jsonl', dataset_version: 'v1', evaluation_mode: 'regression' }]
+  });
+  await options.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  render();
+  harness.flush();
+  const tree = render();
+  const repeatInput = elements(elements(tree).find(el => el.type === 'label' && textOf(el).trim() === 'Repeat count'))
+    .find(el => el.type === 'input');
+  assert.equal(repeatInput.props.value, 3);
+  assert.match(textOf(tree), /pass\^k requires at least 2 repeats/);
+  const createAndRun = elements(tree).find(el => el.type === 'button' && textOf(el) === 'Create and Run');
+  assert.ok(createAndRun && !createAndRun.props.disabled);
+  createAndRun.props.onClick();
+  created.resolve({ job_id: 'job-new-1' });
+  await created.promise;
+  started.resolve({ job_id: 'job-new-1', status: 'queued' });
+  await started.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['create', 3], ['run', 'job-new-1']]);
+  assert.equal(navigated, '/jobs/job-new-1');
   harness.cleanup();
+});
+
+test('draft job detail omits separate Queue Job action', () => {
+  const html = renderDetail(report, {}, { status: 'draft', linked_run_id: null });
+  assert.match(html, />Run Evaluation<\/button>/);
+  assert.doesNotMatch(html, />Queue Job<\/button>/);
 });
 
 test('compare derives selection from URL and Swap calls router.replace', () => {

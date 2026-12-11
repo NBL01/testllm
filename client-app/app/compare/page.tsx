@@ -5,65 +5,76 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { compareRuns, getJob, listJobs } from "@/lib/api";
 import { ApiClientError } from "@/lib/apiClient";
-import { formatDate, formatMs, formatPercent } from "@/lib/format";
+import { formatConfidenceInterval, formatDate, formatMs, formatPercent, formatPValue } from "@/lib/format";
+import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
+import { useLocale } from "@/app/LocaleProvider";
 import { PageHeader, StatusPill } from "@/app/ui";
-import type { CaseChange, EvaluationJob, MetricsReport, RunComparison } from "@/lib/types";
-
-const ISSUE_TEXT: Record<string, string> = {
-  dataset_sha256: "The frozen dataset contents differ.",
-  dataset_version: "The dataset version differs.",
-  evaluation_mode: "The evaluation mode differs.",
-  "test case coverage/evidence": "The runs cover different test cases or expected answers.",
-  input_config: "The oracle configuration differs for at least one case.",
-  "incomplete attempt coverage/evidence": "A run is missing attempts for some cases.",
-  repeat_count: "The repeat count differs.",
-  temperature: "The temperature differs.",
-  max_output_tokens: "The max output tokens differ.",
-  timeout_seconds: "The timeout differs.",
-  provider: "One run is a mock simulation and the other a real model.",
-  mode: "One run is a mock simulation and the other a real model.",
-  model_version: "The same model name ran with different versions.",
-  "only completed runs can be compared": "Only completed runs can be compared."
-};
-
-function describeIssue(issue: string): string {
-  if (issue.startsWith("unknown ")) return `An older run did not record ${issue.slice(8)}.`;
-  if (issue.startsWith("no stored evidence")) return "A run has no stored results.";
-  return ISSUE_TEXT[issue] ?? "Settings differ.";
-}
+import type { CaseChange, EvaluationJob, MetricsReport, RunComparison, StatisticalSignificance } from "@/lib/types";
 
 type Outcome = { comparable: true; data: RunComparison } | { comparable: false; issues: string[] };
 
-type MetricRow = { label: string; value: (report: MetricsReport) => number | null | undefined; kind: "rate" | "ms"; higherIsBetter: boolean };
+type MetricRow = {
+  key: TranslationKey;
+  value: (report: MetricsReport) => number | null | undefined;
+  ci?: (report: MetricsReport, locale: Locale) => string | null;
+  useSignificance?: boolean;
+  kind: "rate" | "ms";
+  higherIsBetter: boolean;
+};
 
 const METRICS: MetricRow[] = [
-  { label: "Pass rate", value: report => report.accuracy, kind: "rate", higherIsBetter: true },
-  { label: "pass^k (all attempts pass)", value: report => report.pass_hat_k, kind: "rate", higherIsBetter: true },
-  { label: "pass@k (any attempt passes)", value: report => report.pass_at_k, kind: "rate", higherIsBetter: true },
-  { label: "Schema pass rate", value: report => report.schema_pass_rate, kind: "rate", higherIsBetter: true },
-  { label: "Latency p50", value: report => report.p50_latency_ms, kind: "ms", higherIsBetter: false },
-  { label: "Latency p95", value: report => report.p95_latency_ms, kind: "ms", higherIsBetter: false }
+  {
+    key: "compare.metric.passRate",
+    value: report => report.accuracy,
+    ci: (report, locale) => formatConfidenceInterval(report.pass_rate_ci_low, report.pass_rate_ci_high, 1, locale),
+    useSignificance: true,
+    kind: "rate",
+    higherIsBetter: true
+  },
+  { key: "compare.metric.passHatK", value: report => report.pass_hat_k, kind: "rate", higherIsBetter: true },
+  { key: "compare.metric.passAtK", value: report => report.pass_at_k, kind: "rate", higherIsBetter: true },
+  { key: "compare.metric.schemaPassRate", value: report => report.schema_pass_rate, kind: "rate", higherIsBetter: true },
+  { key: "compare.metric.latencyP50", value: report => report.p50_latency_ms, kind: "ms", higherIsBetter: false },
+  { key: "compare.metric.latencyP95", value: report => report.p95_latency_ms, kind: "ms", higherIsBetter: false }
 ];
 
-function show(value: number | null | undefined, kind: MetricRow["kind"]): string {
-  if (value == null || !Number.isFinite(value)) return "N/A";
-  return kind === "rate" ? formatPercent(value, 1) : formatMs(value);
+function verdictKey(verdict: StatisticalSignificance["verdict"]): TranslationKey {
+  if (verdict === "improved") return "compare.verdict.improved";
+  if (verdict === "regressed") return "compare.verdict.regressed";
+  return "compare.verdict.withinNoise";
 }
 
-function Delta({ before, after, kind, higherIsBetter }: { before?: number | null; after?: number | null; kind: MetricRow["kind"]; higherIsBetter: boolean }) {
+function show(value: number | null | undefined, kind: MetricRow["kind"], locale: Locale, naUpper: string): string {
+  if (value == null || !Number.isFinite(value)) return naUpper;
+  return kind === "rate" ? formatPercent(value, 1, locale) : formatMs(value, locale);
+}
+
+function Delta({
+  before,
+  after,
+  kind,
+  higherIsBetter,
+  withinNoise = false
+}: {
+  before?: number | null;
+  after?: number | null;
+  kind: MetricRow["kind"];
+  higherIsBetter: boolean;
+  withinNoise?: boolean;
+}) {
+  const { t } = useLocale();
   if (before == null || after == null) return <span className="meta">—</span>;
   const diff = after - before;
   // Below the displayed precision a change is noise, not a regression.
   const precision = kind === "rate" ? 0.0005 : 0.5;
-  if (Math.abs(diff) < precision) return <span className="meta">no change</span>;
+  if (Math.abs(diff) < precision) return <span className="meta">{t("compare.noChange")}</span>;
   const sign = diff > 0 ? "+" : "";
-  const text = kind === "rate" ? `${sign}${(diff * 100).toFixed(1)} pts` : `${sign}${diff.toFixed(0)} ms`;
+  const text = kind === "rate"
+    ? `${sign}${(diff * 100).toFixed(1)} ${t("compare.pts")}`
+    : `${sign}${diff.toFixed(0)} ${t("common.ms")}`;
+  if (withinNoise) return <span className="delta-neutral">{text} · {t("compare.withinNoise")}</span>;
   return <span className={(diff > 0) === higherIsBetter ? "delta-good" : "delta-bad"}>{text}</span>;
-}
-
-function jobLabel(job: EvaluationJob): string {
-  return `${job.project_name || `Job ${job.job_id.slice(0, 8)}`} · ${job.model_name} · ${formatDate(job.created_at)}`;
 }
 
 async function loadComparison(baseline: EvaluationJob, candidate: EvaluationJob): Promise<Outcome> {
@@ -92,11 +103,17 @@ function CaseList({ title, items, empty }: { title: string; items: CaseChange[];
   );
 }
 
+function CompareFallback() {
+  const { t } = useLocale();
+  return <main className="page"><p className="meta">{t("compare.loading")}</p></main>;
+}
+
 export default function ComparePage() {
-  return <Suspense fallback={<main className="page"><p className="meta">Loading comparison...</p></main>}><Compare /></Suspense>;
+  return <Suspense fallback={<CompareFallback />}><Compare /></Suspense>;
 }
 
 function Compare() {
+  const { locale, t } = useLocale();
   const router = useRouter();
   const params = useSearchParams();
   const baselineId = params.get("baseline") ?? "";
@@ -135,7 +152,7 @@ function Compare() {
     if (!id) return null;
     if (jobsResource.loading || extraResource.loading) return null;
     if (!allJobs.some(job => job.job_id === id)) {
-      return `Job ${id} was not found or has no completed run.`;
+      return t("compare.jobNotFound", { id });
     }
     return null;
   };
@@ -152,6 +169,9 @@ function Compare() {
   const categories = result ? [...new Set([...(result.baseline_report.category_reports ?? []), ...(result.candidate_report.category_reports ?? [])].map(item => item.category))].sort() : [];
   const categoryRate = (report: MetricsReport, category: string) => report.category_reports?.find(item => item.category === category)?.accuracy;
 
+  const jobLabel = (job: EvaluationJob) =>
+    `${job.project_name || t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${job.model_name} · ${formatDate(job.created_at, locale)}`;
+
   const picker = (label: string, value: string, onChange: (id: string) => void, errorMsg?: string | null) => (
     <label>
       {label}
@@ -159,7 +179,7 @@ function Compare() {
         value={allJobs.some(job => job.job_id === value) ? value : ""}
         onChange={event => onChange(event.target.value)}
       >
-        <option value="">Select a completed job</option>
+        <option value="">{t("compare.selectCompletedJob")}</option>
         {allJobs.map(job => <option key={job.job_id} value={job.job_id}>{jobLabel(job)}</option>)}
       </select>
       {errorMsg && <p className="error" role="alert">{errorMsg}</p>}
@@ -168,71 +188,97 @@ function Compare() {
 
   return (
     <main className="page">
-      <PageHeader title="Compare Runs"
-        subtitle="Put two completed jobs side by side. Only runs with the same frozen dataset, oracle configuration and generation settings are compared." />
+      <PageHeader title={t("compare.title")} subtitle={t("compare.subtitle")} />
 
       <section className="panel grid">
         <div className="form-grid">
-          {picker("Baseline", baselineId, id => updateSelection(id, candidateId), baselineError)}
-          {picker("Candidate", candidateId, id => updateSelection(baselineId, id), candidateError)}
+          {picker(t("compare.baseline"), baselineId, id => updateSelection(id, candidateId), baselineError)}
+          {picker(t("compare.candidate"), candidateId, id => updateSelection(baselineId, id), candidateError)}
         </div>
         <div className="btn-row">
           <button className="btn btn-secondary" type="button" disabled={!baselineId && !candidateId}
-            onClick={() => updateSelection(candidateId, baselineId)}>Swap</button>
-          {baseline && <Link className="btn btn-secondary" href={`/jobs/${baseline.job_id}`}>Open Baseline</Link>}
-          {candidate && <Link className="btn btn-secondary" href={`/jobs/${candidate.job_id}`}>Open Candidate</Link>}
+            onClick={() => updateSelection(candidateId, baselineId)}>{t("compare.swap")}</button>
+          {baseline && <Link className="btn btn-secondary" href={`/jobs/${baseline.job_id}`}>{t("compare.openBaseline")}</Link>}
+          {candidate && <Link className="btn btn-secondary" href={`/jobs/${candidate.job_id}`}>{t("compare.openCandidate")}</Link>}
         </div>
-        {jobsResource.error && <p className="error" role="alert">Jobs: {jobsResource.error}</p>}
-        {!jobsResource.loading && !allJobs.length && !jobsResource.error && <p className="meta">No completed jobs yet. Run at least two jobs on the same dataset to compare them.</p>}
-        {baselineId && baselineId === candidateId && <p className="meta">Choose two different jobs.</p>}
+        {jobsResource.error && <p className="error" role="alert">{t("compare.jobsError")} {jobsResource.error}</p>}
+        {!jobsResource.loading && !allJobs.length && !jobsResource.error && <p className="meta">{t("compare.noCompletedJobs")}</p>}
+        {baselineId && baselineId === candidateId && <p className="meta">{t("compare.chooseTwoDifferent")}</p>}
       </section>
 
       {ready && <section className="panel" aria-live="polite">
-        {comparison.loading && !outcome && <p className="meta">Comparing...</p>}
-        {comparison.error && <p className="error" role="alert">Comparison: {comparison.error}</p>}
+        {comparison.loading && !outcome && <p className="meta">{t("compare.comparing")}</p>}
+        {comparison.error && <p className="error" role="alert">{t("compare.comparisonError")} {comparison.error}</p>}
         {outcome && !outcome.comparable && <div role="alert">
-          <h2>Not Comparable</h2>
-          <p>These runs differ in ways that would make a side-by-side misleading. Re-run one of them with matching inputs:</p>
-          <ul>{outcome.issues.map(issue => <li key={issue}>{describeIssue(issue)} <code className="meta">{issue}</code></li>)}</ul>
+          <h2>{t("compare.notComparable")}</h2>
+          <p>{t("compare.notComparableIntro")}</p>
+          <ul>{outcome.issues.map(issue => <li key={issue}>{translateCompareIssue(issue, locale)} <code className="meta">{issue}</code></li>)}</ul>
         </div>}
         {result && <>
           <div className="panel-head">
-            <h2>Results</h2>
-            <StatusPill status="completed" label="comparable" />
+            <h2>{t("compare.results")}</h2>
+            <StatusPill status="completed" label={t("compare.comparablePill")} />
           </div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Metric</th><th>Baseline<div className="meta">{baseline!.model_name}</div></th><th>Candidate<div className="meta">{candidate!.model_name}</div></th><th>Change</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{t("compare.col.metric")}</th>
+                  <th>{t("compare.baseline")}<div className="meta">{baseline!.model_name}</div></th>
+                  <th>{t("compare.candidate")}<div className="meta">{candidate!.model_name}</div></th>
+                  <th>{t("compare.col.change")}</th>
+                </tr>
+              </thead>
               <tbody>{METRICS.map(metric => {
                 const before = metric.value(result.baseline_report);
                 const after = metric.value(result.candidate_report);
-                return <tr key={metric.label}>
-                  <td>{metric.label}</td><td>{show(before, metric.kind)}</td><td>{show(after, metric.kind)}</td>
-                  <td><Delta before={before} after={after} kind={metric.kind} higherIsBetter={metric.higherIsBetter} /></td>
+                const beforeCi = metric.ci?.(result.baseline_report, locale);
+                const afterCi = metric.ci?.(result.candidate_report, locale);
+                const withinNoise = Boolean(
+                  metric.useSignificance && result.statistical_significance?.verdict === "within_noise"
+                );
+                return <tr key={metric.key}>
+                  <td>{t(metric.key)}</td>
+                  <td>{show(before, metric.kind, locale, t("common.naUpper"))}{beforeCi && <span className="meta ci-range"> {beforeCi}</span>}</td>
+                  <td>{show(after, metric.kind, locale, t("common.naUpper"))}{afterCi && <span className="meta ci-range"> {afterCi}</span>}</td>
+                  <td><Delta before={before} after={after} kind={metric.kind} higherIsBetter={metric.higherIsBetter} withinNoise={withinNoise} /></td>
                 </tr>;
               })}</tbody>
             </table>
           </div>
-          {(baseline!.provider === "mock" || candidate!.provider === "mock") && <p className="meta">Mock latency is simulated, not real model performance.</p>}
+          {(baseline!.provider === "mock" || candidate!.provider === "mock") && <p className="meta">{t("compare.mockLatencyNote")}</p>}
 
           {!!categories.length && <>
-            <h3 className="section-title">Pass Rate by Category</h3>
+            <h3 className="section-title">{t("compare.passRateByCategory")}</h3>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Category</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead>
+                <thead><tr><th>{t("compare.col.category")}</th><th>{t("compare.baseline")}</th><th>{t("compare.candidate")}</th><th>{t("compare.col.change")}</th></tr></thead>
                 <tbody>{categories.map(category => {
                   const before = categoryRate(result.baseline_report, category);
                   const after = categoryRate(result.candidate_report, category);
-                  return <tr key={category}><td>{category}</td><td>{show(before, "rate")}</td><td>{show(after, "rate")}</td>
+                  return <tr key={category}><td>{category}</td><td>{show(before, "rate", locale, t("common.naUpper"))}</td><td>{show(after, "rate", locale, t("common.naUpper"))}</td>
                     <td><Delta before={before} after={after} kind="rate" higherIsBetter /></td></tr>;
                 })}</tbody>
               </table>
             </div>
           </>}
 
+          {result.statistical_significance && (
+            <p className="noise-note meta">
+              <strong>{t(verdictKey(result.statistical_significance.verdict))}</strong>{" "}
+              {t("compare.significanceDetail", {
+                pValue: formatPValue(result.statistical_significance.p_value, locale),
+                improved: result.statistical_significance.improved_cases,
+                regressed: result.statistical_significance.regressed_cases,
+                discordant: result.statistical_significance.discordant_pairs,
+                pairWord: result.statistical_significance.discordant_pairs === 1 ? t("compare.pairSingular") : t("compare.pairPlural")
+              })}
+            </p>
+          )}
+
           <div className="compare-grid">
-            <CaseList title="Regressions" items={result.case_changes.regressions} empty="No case passed fewer attempts." />
-            <CaseList title="Improvements" items={result.case_changes.improvements} empty="No case passed more attempts." />
+            <CaseList title={t("compare.regressions")} items={result.case_changes.regressions} empty={t("compare.regressionsEmpty")} />
+            <CaseList title={t("compare.improvements")} items={result.case_changes.improvements} empty={t("compare.improvementsEmpty")} />
           </div>
         </>}
       </section>}

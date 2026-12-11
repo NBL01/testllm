@@ -1,5 +1,9 @@
+"use client";
+
 import type { HTMLAttributes, ReactNode } from "react";
+import { useLocale } from "@/app/LocaleProvider";
 import { rateTone } from "@/lib/format";
+import { translateStatus } from "@/lib/i18n";
 
 /** Shared building blocks; styles live in globals.css. */
 
@@ -21,7 +25,8 @@ const STATUS_TONES: Record<string, string> = {
 
 /** Job status, or an attempt outcome when `status` is "completed"/"failed" with a custom label. */
 export function StatusPill({ status, label }: { status: string; label?: string }) {
-  return <span className={["pill", STATUS_TONES[status]].filter(Boolean).join(" ")}>{label ?? status}</span>;
+  const { locale } = useLocale();
+  return <span className={["pill", STATUS_TONES[status]].filter(Boolean).join(" ")}>{label ?? translateStatus(status, locale)}</span>;
 }
 
 type MeterProps = {
@@ -48,15 +53,16 @@ export function Meter({ rate, tone = "auto", small = false, progress }: MeterPro
 export function Pager({ offset, count, total, pageSize, loading = false, onPage }: {
   offset: number; count: number; total: number; pageSize: number; loading?: boolean; onPage: (offset: number) => void;
 }) {
+  const { t } = useLocale();
   if (!total) return null;
   return (
     <div className="pager">
-      <p className="meta">Showing {count ? offset + 1 : 0}-{count ? offset + count : 0} of {total}</p>
+      <p className="meta">{t("common.showing", { start: count ? offset + 1 : 0, end: count ? offset + count : 0, total })}</p>
       {total > pageSize && <div className="btn-row">
         <button className="btn btn-secondary" type="button" disabled={loading || offset === 0}
-          onClick={() => onPage(Math.max(0, offset - pageSize))}>Previous</button>
+          onClick={() => onPage(Math.max(0, offset - pageSize))}>{t("common.previous")}</button>
         <button className="btn btn-secondary" type="button" disabled={loading || offset + count >= total}
-          onClick={() => onPage(offset + pageSize)}>Next</button>
+          onClick={() => onPage(offset + pageSize)}>{t("common.next")}</button>
       </div>}
     </div>
   );

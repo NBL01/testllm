@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, TypedDict
 
 from llm_reliability_analytics.models.domain import TestResult
-from llm_reliability_analytics.storage.db import get_connection, initialize_schema
+from llm_reliability_analytics.storage.db import get_connection, initialize_schema, transaction_connection
 
 
 class TraceEvidence(TypedDict):
@@ -45,8 +45,6 @@ def capture_traces_for_run(results: list[TestResult]) -> int:
         return 0
 
     initialize_schema()
-    conn = get_connection()
-
     created_at = datetime.now(timezone.utc)
     rows = [
         (
@@ -68,30 +66,30 @@ def capture_traces_for_run(results: list[TestResult]) -> int:
         )
         for result in results
     ]
-    conn.executemany(
-        """
-        INSERT OR REPLACE INTO evaluation_traces (
-            trace_id,
-            run_id,
-            test_case_id,
-            attempt_index,
-            prompt,
-            raw_output,
-            normalized_output,
-            category,
-            test_source,
-            oracle_type,
-            score,
-            is_correct,
-            error_type,
-            explanation,
-            created_at
+    with transaction_connection() as conn:
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO evaluation_traces (
+                trace_id,
+                run_id,
+                test_case_id,
+                attempt_index,
+                prompt,
+                raw_output,
+                normalized_output,
+                category,
+                test_source,
+                oracle_type,
+                score,
+                is_correct,
+                error_type,
+                explanation,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            rows,
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-        """,
-        rows,
-    )
-    conn.close()
     return len(rows)
 
 

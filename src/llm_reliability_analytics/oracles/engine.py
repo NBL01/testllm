@@ -493,8 +493,8 @@ class JsonSchemaOracle(BaseOracle):
         )
 
 
-class SemanticSimilarityOracle(BaseOracle):
-    """Simple placeholder semantic similarity using token overlap."""
+class WordOverlapOracle(BaseOracle):
+    """Word overlap similarity using Jaccard token overlap."""
 
     def evaluate(
         self,
@@ -523,17 +523,20 @@ class SemanticSimilarityOracle(BaseOracle):
             score=best_score,
             error_type=None if is_correct else "wrong_answer",
             explanation=(
-                "Semantic similarity placeholder based on token overlap. "
+                "Word overlap similarity based on Jaccard token overlap. "
                 f"score={best_score:.3f}, threshold={threshold:.3f}"
             ),
             details={
                 "similarity_threshold": threshold,
                 "best_similarity": best_score,
-                "comparison_type": "token_overlap_placeholder",
+                "comparison_type": "word_overlap",
                 "expected_candidates": normalized_candidates,
                 "actual_normalized": actual_normalized,
             },
         )
+
+
+SemanticSimilarityOracle = WordOverlapOracle
 
 
 class CompositeRuleOracle(BaseOracle):
@@ -622,13 +625,18 @@ class OracleFactory:
         "keyword_match": KeywordMatchOracle,
         "numeric_tolerance": NumericToleranceOracle,
         "json_schema": JsonSchemaOracle,
-        "semantic_similarity": SemanticSimilarityOracle,
+        "word_overlap": WordOverlapOracle,
         "composite_rule": CompositeRuleOracle,
+    }
+    _aliases: dict[str, str] = {
+        "semantic_similarity": "word_overlap",
+        "semantic_match": "word_overlap",
     }
 
     @classmethod
     def create(cls, oracle_type: str) -> BaseOracle:
         normalized_type = oracle_type.strip().lower()
+        normalized_type = cls._aliases.get(normalized_type, normalized_type)
         if normalized_type not in cls._registry:
             available = ", ".join(sorted(cls._registry.keys()))
             raise ValueError(f"Unsupported oracle_type '{oracle_type}'. Available: {available}")

@@ -42,7 +42,8 @@ test('mock preset draft runs against FastAPI and exposes evidence and exports', 
   const summaryResponse = await request.get(`${api}/evaluation-jobs/${created.job_id}/summary`);
   expect(summaryResponse.ok()).toBeTruthy();
   const summary = await summaryResponse.json();
-  expect(summary.report.total_test_cases).toBe(3);
+  expect(summary.report.unique_test_cases).toBe(3);
+  expect(summary.report.total_test_cases).toBe(9);
   expect(summary.report.failed).toBeGreaterThan(0);
   const runId: string = summary.job.linked_run_id;
   expect(runId).toBeTruthy();
@@ -85,6 +86,14 @@ test('mock preset draft runs against FastAPI and exposes evidence and exports', 
   await page.getByRole('button', { name: 'Run This Queued Job', exact: true }).click();
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(errors).toEqual([]);
+});
+
+test('create and run starts the job immediately and redirects to detail', async ({ page }) => {
+  await openDraft(page);
+  await expect(page.getByLabel('Repeat count')).toHaveValue('3');
+  await page.getByRole('button', { name: 'Create and Run', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
+  await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 test('every enabled preset executes its displayed dataset and mode', async ({ page, request }) => {
@@ -273,4 +282,53 @@ test('keyboard navigation reaches labeled form controls without horizontal overf
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/jobs$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test('EN and RU locale switcher works end-to-end across frontend and backend', async ({ page }) => {
+  await page.goto('/jobs');
+  const header = page.locator('header');
+  await expect(header.getByRole('link', { name: 'Jobs', exact: true })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // 1. Create and run a baseline job in EN
+  await header.getByRole('link', { name: 'New Job', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\/new$/);
+  await expect(page.getByRole('combobox', { name: /Dataset preset/i })).toContainText('Curated realistic benchmark');
+  await page.getByRole('spinbutton', { name: /Test-case limit/i }).fill('5');
+  await page.getByRole('button', { name: 'Create and Run', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
+  const firstJobId = page.url().split('/').pop()!;
+  await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('main')).toContainText('# LLM Reliability Report');
+
+  // 2. Switch to RU on job detail and verify frontend + backend markdown report update
+  await header.getByRole('button', { name: 'RU', exact: true }).click();
+  await expect(header.getByRole('button', { name: 'RU', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(header.getByRole('link', { name: 'Задачи', exact: true })).toBeVisible();
+  await expect(header.getByRole('link', { name: 'Сравнение', exact: true })).toBeVisible();
+  await expect(page.locator('main')).toContainText('# Отчёт о надёжности LLM', { timeout: 15_000 });
+
+  // 3. Navigate to /jobs/new in RU, verify Russian backend dataset labels, create & run second job
+  await header.getByRole('link', { name: 'Новая задача', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\/new$/);
+  await expect(page.getByRole('combobox', { name: 'Пресет датасета', exact: true })).toContainText('Курируемый реалистичный бенчмарк');
+  await page.getByRole('combobox', { name: 'Название модели', exact: true }).selectOption('mock-noisy');
+  await page.getByRole('spinbutton').last().fill('5');
+  await page.getByRole('button', { name: 'Создать и запустить', exact: true }).click();
+  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
+  const secondJobId = page.url().split('/').pop()!;
+  await expect(page.getByText('завершена', { exact: true })).toBeVisible({ timeout: 30_000 });
+
+  // 4. Compare both runs in RU, then toggle back to EN and verify persistence
+  await page.goto(`/compare?baseline=${firstJobId}&candidate=${secondJobId}`);
+  await expect(page.getByText('Доля успехов', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/В пределах шума|Статистически значим/i).first()).toBeVisible();
+
+  await header.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByText('Pass rate', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Within noise|Statistically significant/i).first()).toBeVisible();
+
+  await page.reload();
+  await expect(header.getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(header.getByRole('link', { name: 'Jobs', exact: true })).toBeVisible();
 });

@@ -280,24 +280,33 @@ def _run_prepared_test_cases(
         )
 
         runner = TestRunner(llm_client=llm_client)
-        aborted: RunAborted | None = None
-        try:
-            results = runner.run(test_cases, run_id=run.id, repeats_per_case=repeats_per_case, on_attempt=on_attempt)
-        except RunAborted as exc:
-            aborted, results = exc, exc.partial_results
         latency_source = "mock_simulated" if normalized_run_mode == "mock" else "observed"
-        for result in results:
+        test_cases_by_id = {test_case.id: test_case for test_case in test_cases}
+
+        def _persist_attempt(result: TestResult) -> None:
             if normalized_run_mode == "mock":
                 result.latency_source = latency_source
             elif result.latency_source in {"", None, "measured"}:
                 result.latency_source = latency_source  # runner wall-clock timing of a real provider call
+            matched_case = test_cases_by_id.get(result.test_case_id)
+            score_results_with_oracles(
+                test_cases=[matched_case] if matched_case is not None else [],
+                results=[result],
+            )
+            insert_batch_results([result], finalize=False)
+            capture_traces_for_run([result])
 
-        score_results_with_oracles(test_cases=test_cases, results=results)
-        insert_batch_results(results, finalize=False)
-        capture_traces_for_run(results)
-        if aborted is not None:
-            # Keep the evidence gathered before the provider failed, then fail the run with its error.
-            raise aborted.cause
+        try:
+            results = runner.run(
+                test_cases,
+                run_id=run.id,
+                repeats_per_case=repeats_per_case,
+                on_attempt=on_attempt,
+                on_result=_persist_attempt,
+            )
+        except RunAborted as exc:
+            # Evidence gathered before the provider failed is already persisted; fail the run with its error.
+            raise exc.cause from exc
 
         summaries = fetch_aggregated_summaries(run.id)
         if not summaries:
@@ -320,7 +329,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
     """Apply oracle scoring in one place for consistent evaluation behavior."""
     oracle_mapping = {
         "exact_match": "exact_match",
-        "semantic_match": "semantic_similarity",
+        "semantic_match": "word_overlap",
+        "semantic_similarity": "word_overlap",
         "custom": "composite_rule",
     }
 
@@ -358,7 +368,7 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         # Resolve the same oracle configuration even when generation fails.
         oracle_type = oracle_mapping.get(test_case.oracle_type.value, test_case.oracle_type.value)
         metadata = dict(test_case.metadata)
-        if oracle_type == "semantic_similarity":
+        if oracle_type == "word_overlap":
             metadata.setdefault("similarity_threshold", 0.6)
             metadata.setdefault("valid_answers", [test_case.expected_answer])
         if oracle_type == "composite_rule":

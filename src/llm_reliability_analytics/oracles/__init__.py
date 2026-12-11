@@ -11,6 +11,7 @@ from llm_reliability_analytics.oracles.engine import (
     OracleFactory,
     RegexMatchOracle,
     SemanticSimilarityOracle,
+    WordOverlapOracle,
     evaluate_with_oracle,
 )
 from llm_reliability_analytics.oracles.normalization import normalize_answer
@@ -23,6 +24,7 @@ __all__ = [
     "KeywordMatchOracle",
     "NumericToleranceOracle",
     "JsonSchemaOracle",
+    "WordOverlapOracle",
     "SemanticSimilarityOracle",
     "CompositeRuleOracle",
     "OracleFactory",

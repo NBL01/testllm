@@ -31,8 +31,12 @@ class TestRunner:
         run_id: str | None = None,
         repeats_per_case: int = 1,
         on_attempt: Callable[[int, int], bool] | None = None,
+        on_result: Callable[[TestResult], None] | None = None,
     ) -> list[TestResult]:
-        """Run every attempt; `on_attempt(done, total)` returning False stops early with partial results."""
+        """Run every attempt; `on_result(result)` runs before `on_attempt(done, total)`.
+
+        `on_attempt(done, total)` returning False stops early with partial results.
+        """
         if repeats_per_case < 1:
             raise ValueError("repeats_per_case must be >= 1")
 
@@ -63,23 +67,24 @@ class TestRunner:
                     error_type = type(exc).__name__
                     latency_ms = (perf_counter() - start) * 1000
 
-                results.append(
-                    TestResult(
-                        run_id=active_run_id,
-                        test_case_id=test_case.id,
-                        attempt_index=attempt_index,
-                        category=test_case.category,
-                        test_source=test_case.test_source.value,
-                        dataset_version=test_case.dataset_version,
-                        raw_output=actual_answer,
-                        actual_answer=actual_answer,
-                        is_correct=False,
-                        score=0.0,
-                        latency_ms=latency_ms,
-                        latency_source=latency_source,
-                        error_type=error_type,
-                    )
+                result = TestResult(
+                    run_id=active_run_id,
+                    test_case_id=test_case.id,
+                    attempt_index=attempt_index,
+                    category=test_case.category,
+                    test_source=test_case.test_source.value,
+                    dataset_version=test_case.dataset_version,
+                    raw_output=actual_answer,
+                    actual_answer=actual_answer,
+                    is_correct=False,
+                    score=0.0,
+                    latency_ms=latency_ms,
+                    latency_source=latency_source,
+                    error_type=error_type,
                 )
+                results.append(result)
+                if on_result is not None:
+                    on_result(result)
                 if on_attempt is not None and on_attempt(len(results), total) is False:
                     return results
 

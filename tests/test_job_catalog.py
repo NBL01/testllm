@@ -27,7 +27,7 @@ def test_catalog_has_truthful_presets() -> None:
     payload = catalog.get_evaluation_job_options().model_dump()
     datasets = {entry["id"]: entry for entry in payload["datasets"]}
 
-    assert set(datasets) == {"sample_test_cases.jsonl", "regression_v1", "adversarial_v1", "llm_eval_v2_300", "all_oracles_smoke"}
+    assert set(datasets) == {"curated_realistic_v1", "sample_test_cases.jsonl", "regression_v1", "adversarial_v1", "llm_eval_v2_300", "all_oracles_smoke"}
     for entry in datasets.values():
         assert set(entry) == {"id", "label", "input_path", "dataset_version", "evaluation_mode"}
         assert entry["label"].strip()

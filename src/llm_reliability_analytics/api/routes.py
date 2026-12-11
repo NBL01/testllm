@@ -2,9 +2,12 @@
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
+
+from llm_reliability_analytics.i18n import resolve_locale
+from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 
 from llm_reliability_analytics.runner.llm_client import (
     LLMModelNotFoundError,
@@ -59,7 +62,7 @@ from llm_reliability_analytics.workflow.evaluation_job_options import (
     EvaluationJobOptionsResponse,
     get_evaluation_job_options,
 )
-from llm_reliability_analytics.workflow.service import RunNotFoundError
+from llm_reliability_analytics.workflow.service import RunNotFoundError, RunReportResult
 
 router = APIRouter()
 
@@ -201,8 +204,14 @@ def list_evaluation_jobs_endpoint(
 
 
 @router.get("/evaluation-jobs/options", response_model=EvaluationJobOptionsResponse)
-def evaluation_job_options_endpoint() -> EvaluationJobOptionsResponse:
-    return get_evaluation_job_options()
+def evaluation_job_options_endpoint(
+    response: Response,
+    lang: str | None = Query(default=None),
+    accept_language: str | None = Header(default=None, alias="Accept-Language"),
+) -> EvaluationJobOptionsResponse:
+    locale = resolve_locale(accept_language, lang)
+    response.headers["Content-Language"] = locale
+    return get_evaluation_job_options(locale=locale)
 
 
 @router.get("/evaluation-jobs/{job_id}", response_model=EvaluationJobView)
@@ -375,9 +384,29 @@ def evaluation_job_traces_endpoint(
 
 
 @router.get("/evaluation-jobs/{job_id}/report", response_model=EvaluationJobReportPayload)
-def evaluation_job_report_endpoint(job_id: str) -> EvaluationJobReportPayload:
+def evaluation_job_report_endpoint(
+    job_id: str,
+    response: Response,
+    lang: str | None = Query(default=None),
+    accept_language: str | None = Header(default=None, alias="Accept-Language"),
+) -> EvaluationJobReportPayload:
     try:
-        return get_job_report_payload(job_id)
+        locale = resolve_locale(accept_language, lang)
+        payload = get_job_report_payload(job_id)
+        if locale != "en":
+            run_report = RunReportResult(
+                run_id=payload.run_id,
+                storage_summary=payload.storage_summary,
+                report=payload.report,
+            )
+            localized_md = append_job_context(
+                render_markdown_report(run_report, locale=locale),
+                payload.job,
+                locale=locale,
+            )
+            payload = payload.model_copy(update={"markdown_report": localized_md})
+        response.headers["Content-Language"] = locale
+        return payload
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -389,10 +418,28 @@ def evaluation_job_report_endpoint(job_id: str) -> EvaluationJobReportPayload:
 @router.get("/evaluation-jobs/{job_id}/client-report", response_model=EvaluationJobClientReportPayload)
 def evaluation_job_client_report_endpoint(
     job_id: str,
+    response: Response,
     failed_case_limit: int = Query(default=20, ge=1, le=200),
+    lang: str | None = Query(default=None),
+    accept_language: str | None = Header(default=None, alias="Accept-Language"),
 ) -> EvaluationJobClientReportPayload:
     try:
-        return get_job_client_report_payload(job_id=job_id, failed_case_limit=failed_case_limit)
+        locale = resolve_locale(accept_language, lang)
+        payload = get_job_client_report_payload(job_id=job_id, failed_case_limit=failed_case_limit)
+        if locale != "en":
+            run_report = RunReportResult(
+                run_id=payload.run_id,
+                storage_summary=payload.storage_summary,
+                report=payload.report,
+            )
+            localized_md = append_job_context(
+                render_markdown_report(run_report, locale=locale),
+                payload.job,
+                locale=locale,
+            )
+            payload = payload.model_copy(update={"markdown_report": localized_md})
+        response.headers["Content-Language"] = locale
+        return payload
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
