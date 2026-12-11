@@ -691,7 +691,7 @@ def test_real_provider_wall_clock_latency_is_labelled_observed(monkeypatch, tmp_
     from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient
 
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "observed.duckdb"))
-    monkeypatch.setattr(OpenAICompatibleClient, "generate_with_metadata", lambda self, prompt: LLMGeneration(text="4"))
+    monkeypatch.setattr(OpenAICompatibleClient, "generate_with_metadata", lambda self, prompt, seed=None: LLMGeneration(text="4"))
     client = TestClient(app)
     job = client.post("/evaluation-jobs", json={"provider": "openai_compatible", "model_name": "m",
                                                 "input_path": "sample_test_cases.jsonl", "limit": 2}).json()

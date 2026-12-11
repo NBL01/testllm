@@ -44,7 +44,7 @@ Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to 
 2. Leave `repeat_count` at `3` (the default) to measure `pass^k` and `pass@k`. For real models, raise `temperature` (e.g. `0.2–0.7`) if you want to measure sampling variance — at `temperature = 0`, repeated attempts are nearly identical.
 3. Click **Create and Run** to create the job, freeze its dataset snapshot, start execution immediately, and jump to `/jobs/<job_id>` (or click **Create Draft Job** to review settings before running).
 4. Inspect summary metrics, weakest categories, failed attempts, and per-attempt grader traces.
-5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% Wilson confidence intervals and exact McNemar's test verdicts (`improved`, `regressed`, or `within_noise`).
+5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% confidence intervals and exact sign-test verdicts (`improved`, `regressed`, or `within_noise`).
 
 ## Providers and Bundled Datasets
 
@@ -118,7 +118,7 @@ Example JSONL row:
 ## Interpreting Metrics & Comparisons
 
 Headline metrics are disaggregated with no composite score:
-- **Pass rate** — accuracy over all attempts, shown with a 95% Wilson confidence interval in `/compare`.
+- **Pass rate** — accuracy over all attempts, shown with a 95% confidence interval in `/compare`: a per-case t-interval when every case has 2+ repeats (Wilson over cases if that collapses), Wilson over attempts for single-attempt runs.
 - **pass^k** — share of unique cases where *every* one of `k` attempts passed (consistency).
 - **pass@k** — share of unique cases with *at least one* passing attempt (capability ceiling).
 - **Schema pass rate** — pass rate on `json_schema` attempts only.
@@ -126,7 +126,7 @@ Headline metrics are disaggregated with no composite score:
 
 `pass^k` and `pass@k` require `k >= 2` attempts per case (otherwise `N/A`).
 
-Run comparison (`/compare`) computes per-case flips and an exact two-sided McNemar's test (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
+Run comparison (`/compare`) computes per-case flips and an exact two-sided sign test on cases whose pass count changed (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
 
 ## Operational Details, Queue CLI & Report Semantics
 

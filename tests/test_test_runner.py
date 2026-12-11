@@ -97,3 +97,27 @@ def test_fatal_provider_errors_abort_with_partial_results_but_timeouts_do_not() 
     assert len(aborted.value.partial_results) == 2 and isinstance(aborted.value.cause, LLMConnectionError)
     slow = BatchRunner(llm_client=Flaky(3, LLMServiceUnavailableError("timed out"))).run(cases, run_id="r", repeats_per_case=2)
     assert len(slow) == 6 and [r.error_type for r in slow].count("LLMServiceUnavailableError") == 1
+
+
+def test_each_repeat_gets_its_own_deterministic_seed() -> None:
+    from llm_reliability_analytics.runner.llm_client import BaseLLMClient
+
+    class Recorder(BaseLLMClient):
+        def __init__(self) -> None:
+            self.seeds = []
+
+        def generate(self, prompt: str) -> str:
+            return "4"
+
+        def generate_with_metadata(self, prompt, seed=None):
+            self.seeds.append(seed)
+            return super().generate_with_metadata(prompt)
+
+    cases = [DomainTestCase(id=f"c{i}", category="math", difficulty="easy", prompt="2 + 2?", expected_answer="4",
+                            oracle_type="exact_match", metadata={}) for i in range(2)]
+    client = Recorder()
+    BatchRunner(llm_client=client).run(cases, run_id="r", repeats_per_case=3, seed=10)
+    assert client.seeds == [10, 11, 12] * 2
+    client.seeds.clear()
+    BatchRunner(llm_client=client).run(cases[:1], run_id="r", repeats_per_case=2)
+    assert client.seeds == [None, None]

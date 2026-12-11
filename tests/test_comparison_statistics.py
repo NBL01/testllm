@@ -1,4 +1,4 @@
-"""Unit tests for Wilson confidence intervals and exact McNemar's comparison statistics."""
+"""Unit tests for Wilson confidence intervals and exact sign-test comparison statistics."""
 
 import json
 
@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report, wilson_interval
-from llm_reliability_analytics.api.internal import mcnemar_exact, router
+from llm_reliability_analytics.api.internal import sign_test_exact, router
 from llm_reliability_analytics.models.domain import TestResult as Result
 from llm_reliability_analytics.storage.duckdb_store import create_test_run, insert_batch_results
 
@@ -59,10 +59,10 @@ def test_reliability_report_populates_pass_rate_ci() -> None:
     assert report.pass_rate_ci_high == pytest.approx(0.94763, abs=1e-4)
 
 
-def test_mcnemar_exact_edge_cases_and_verdicts() -> None:
-    none_flipped = mcnemar_exact(0, 0)
+def test_sign_test_exact_edge_cases_and_verdicts() -> None:
+    none_flipped = sign_test_exact(0, 0)
     assert none_flipped == {
-        "method": "mcnemar_exact",
+        "method": "sign_test_exact",
         "p_value": 1.0,
         "discordant_pairs": 0,
         "improved_cases": 0,
@@ -72,35 +72,35 @@ def test_mcnemar_exact_edge_cases_and_verdicts() -> None:
         "verdict": "within_noise",
     }
 
-    noise = mcnemar_exact(3, 1)
+    noise = sign_test_exact(3, 1)
     assert noise["p_value"] == pytest.approx(0.625)
     assert noise["discordant_pairs"] == 4
     assert noise["is_significant"] is False
     assert noise["verdict"] == "within_noise"
 
-    borderline_noise = mcnemar_exact(5, 0)
+    borderline_noise = sign_test_exact(5, 0)
     assert borderline_noise["p_value"] == pytest.approx(0.0625)
     assert borderline_noise["is_significant"] is False
     assert borderline_noise["verdict"] == "within_noise"
 
-    improved = mcnemar_exact(6, 0)
+    improved = sign_test_exact(6, 0)
     assert improved["p_value"] == pytest.approx(0.03125)
     assert improved["is_significant"] is True
     assert improved["verdict"] == "improved"
 
-    regressed = mcnemar_exact(0, 6)
+    regressed = sign_test_exact(0, 6)
     assert regressed["p_value"] == pytest.approx(0.03125)
     assert regressed["is_significant"] is True
     assert regressed["verdict"] == "regressed"
 
     # Large discordant counts must not overflow float conversion.
-    large = mcnemar_exact(600, 500)
+    large = sign_test_exact(600, 500)
     assert large["discordant_pairs"] == 1100
     assert 0.0 <= large["p_value"] <= 1.0
     assert large["verdict"] == "improved"
 
     with pytest.raises(ValueError):
-        mcnemar_exact(-1, 2)
+        sign_test_exact(-1, 2)
 
 
 @pytest.fixture
@@ -149,7 +149,7 @@ def _persist_run(run_id: str, outcomes: list[bool], model: str) -> None:
     insert_batch_results(rows)
 
 
-def test_compare_api_returns_wilson_ci_and_statistical_significance(compare_client) -> None:
+def test_compare_api_returns_ci_and_statistical_significance(compare_client) -> None:
     # 2 improved, 1 regressed out of 10 cases -> within_noise (p = 1.0)
     _persist_run("base-noise", [False, False, True, True, True, True, True, True, True, True], "model-a")
     _persist_run("cand-noise", [True, True, False, True, True, True, True, True, True, True], "model-b")
@@ -165,7 +165,7 @@ def test_compare_api_returns_wilson_ci_and_statistical_significance(compare_clie
 
     sig_noise = payload_noise["statistical_significance"]
     assert sig_noise == {
-        "method": "mcnemar_exact",
+        "method": "sign_test_exact",
         "p_value": 1.0,
         "discordant_pairs": 3,
         "improved_cases": 2,
@@ -182,10 +182,44 @@ def test_compare_api_returns_wilson_ci_and_statistical_significance(compare_clie
     resp_sig = compare_client.post("/internal/metrics/compare", json={"run_ids": ["base-sig", "cand-sig"]})
     assert resp_sig.status_code == 200, resp_sig.text
     sig = resp_sig.json()["statistical_significance"]
-    assert sig["method"] == "mcnemar_exact"
+    assert sig["method"] == "sign_test_exact"
     assert sig["discordant_pairs"] == 8
     assert sig["improved_cases"] == 8
     assert sig["regressed_cases"] == 0
     assert sig["p_value"] == pytest.approx(0.007812, abs=1e-6)
     assert sig["is_significant"] is True
     assert sig["verdict"] == "improved"
+
+
+def _repeats(passes: list[int], k: int) -> list[Result]:
+    return [
+        Result(run_id="r", test_case_id=f"c-{i}", attempt_index=a + 1, category="math", actual_answer="x",
+               is_correct=a < n_pass, score=float(a < n_pass), latency_ms=1.0)
+        for i, n_pass in enumerate(passes) for a in range(k)
+    ]
+
+
+def test_pass_rate_ci_uses_cases_as_unit_for_repeats() -> None:
+    # fractions 1, 2/3, 1/3, 1, 1/3 -> mean 0.6667, sd 0.3333; t(4)=2.776; margin = 2.776 * 0.3333 / sqrt(5) = 0.4138
+    report = compute_reliability_report(_repeats([3, 2, 1, 3, 1], 3))
+    assert report.pass_rate_ci_low == pytest.approx(0.6667 - 0.4138, abs=1e-3)
+    assert report.pass_rate_ci_high == pytest.approx(1.0)
+
+
+def test_pass_rate_ci_falls_back_to_wilson_over_cases_when_no_spread() -> None:
+    report = compute_reliability_report(_repeats([3, 3, 3, 3], 3))
+    assert (report.pass_rate_ci_low, report.pass_rate_ci_high) == wilson_interval(4, 4)
+
+
+def test_pass_rate_ci_none_for_mixed_attempt_counts() -> None:
+    results = _repeats([2, 2], 2) + [
+        Result(run_id="r", test_case_id="c-9", category="math", actual_answer="x", is_correct=True, score=1.0, latency_ms=1.0)
+    ]
+    report = compute_reliability_report(results)
+    assert (report.pass_rate_ci_low, report.pass_rate_ci_high) == (None, None)
+    assert any("interval needs the same number" in note for note in report.measurement_notes)
+
+
+def test_pass_rate_ci_single_attempt_equals_wilson() -> None:
+    report = compute_reliability_report(_repeats([1, 1, 0, 1], 1))
+    assert (report.pass_rate_ci_low, report.pass_rate_ci_high) == wilson_interval(3, 4)

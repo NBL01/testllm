@@ -63,8 +63,8 @@ class BaseLLMClient(ABC):
     def generate(self, prompt: str) -> str:
         """Generate one text output for a prompt."""
 
-    def generate_with_metadata(self, prompt: str) -> LLMGeneration:
-        """Default metadata wrapper for clients that only return text."""
+    def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
+        """Default metadata wrapper for clients that only return text; ignores `seed`."""
         return LLMGeneration(text=self.generate(prompt), latency_ms=None)
 
 

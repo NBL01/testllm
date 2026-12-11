@@ -44,7 +44,7 @@ class OpenAICompatibleClient(BaseLLMClient):
     def generate(self, prompt: str) -> str:
         return self.generate_with_metadata(prompt).text
 
-    def generate_with_metadata(self, prompt: str) -> LLMGeneration:
+    def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         request_payload = {
             "model": self.model_name,
             "messages": [{"role": "user", "content": prompt}],
@@ -52,6 +52,8 @@ class OpenAICompatibleClient(BaseLLMClient):
             "max_tokens": int(self.max_output_tokens),
             "stream": False,
         }
+        if seed is not None:
+            request_payload["seed"] = seed
         headers: dict[str, str] = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

@@ -147,8 +147,8 @@ def _case_changes(baseline: list[TestResult], candidate: list[TestResult]) -> di
             "improvements": [item for item in changes if item["candidate_passed"] > item["baseline_passed"]]}
 
 
-def mcnemar_exact(improved_count: int, regressed_count: int, alpha: float = 0.05) -> dict[str, Any]:
-    """Exact two-sided McNemar's test (binomial p=0.5) on discordant per-case flips."""
+def sign_test_exact(improved_count: int, regressed_count: int, alpha: float = 0.05) -> dict[str, Any]:
+    """Exact two-sided sign test (binomial p=0.5) on cases whose pass count went up vs down."""
     if improved_count < 0 or regressed_count < 0:
         raise ValueError("Discordant case counts must be non-negative.")
     n = improved_count + regressed_count
@@ -171,7 +171,7 @@ def mcnemar_exact(improved_count: int, regressed_count: int, alpha: float = 0.05
     else:
         verdict = "within_noise"
     return {
-        "method": "mcnemar_exact",
+        "method": "sign_test_exact",
         "p_value": round(p_value, 6),
         "discordant_pairs": n,
         "improved_cases": improved_count,
@@ -195,7 +195,7 @@ def metrics_compare(request: MetricsRequest) -> dict[str, Any]:
         "baseline_report": reports[0],
         "candidate_report": reports[1],
         "case_changes": case_changes,
-        "statistical_significance": mcnemar_exact(
+        "statistical_significance": sign_test_exact(
             len(case_changes["improvements"]),
             len(case_changes["regressions"]),
         ),

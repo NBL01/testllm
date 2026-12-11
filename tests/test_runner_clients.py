@@ -325,3 +325,32 @@ def test_blank_model_output_is_an_empty_answer_not_an_error(monkeypatch: pytest.
 
     monkeypatch.setattr("llm_reliability_analytics.runner.openai_compatible_client.httpx.Client", Stub)
     assert OpenAICompatibleClient(model_name="m", base_url="http://x/v1").generate("q") == ""
+
+
+@pytest.mark.parametrize("seed", [None, 7])
+@pytest.mark.parametrize(
+    ("client", "module", "body", "read"),
+    [
+        (OllamaLLMClient(model_name="m"), "ollama_client", {"response": "ok"}, lambda p: p["options"]),
+        (OpenAICompatibleClient(model_name="m", base_url="http://x/v1"), "openai_compatible_client",
+         {"choices": [{"message": {"content": "ok"}}]}, lambda p: p),
+    ],
+)
+def test_seed_is_sent_to_the_provider_only_when_given(monkeypatch, client, module, body, read, seed) -> None:
+    sent: list[dict] = []
+
+    class StubClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def post(self, url, json=None, headers=None):
+            sent.append(json)
+            return httpx.Response(200, content=jsonlib.dumps(body))
+
+    monkeypatch.setattr(f"llm_reliability_analytics.runner.{module}.httpx.Client", StubClient)
+    client.generate_with_metadata("Q", seed=seed)
+    assert ("seed" in read(sent[0])) == (seed is not None)
+    assert seed is None or read(sent[0])["seed"] == seed

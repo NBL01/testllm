@@ -1,22 +1,31 @@
 """Run metrics computed from stored attempts.
 
 Attempt-level counts (pass rate, failure types, category and oracle pass rates) count every
-attempt; pass@k and pass^k count unique cases. Nothing here is a composite score: each number
-answers one question and is shown with its denominator.
+attempt; pass@k and pass^k count unique cases. The pass-rate interval treats cases as the unit:
+a t-interval over per-case pass fractions when every case has k >= 2 repeats (Wilson over cases
+if that collapses), Wilson over attempts when k = 1. Nothing here is a composite score: each
+number answers one question and is shown with its denominator.
 """
 
 from collections import Counter, defaultdict
 from math import ceil, sqrt
+from statistics import mean, stdev
 
 from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.models.domain import CategoryLevelReport, TestResult
 
 
+Z_95 = 1.959963984540054
+# Ponytail: 95% only; use scipy.stats.t.ppf if scipy ever becomes a dependency.
+_T_95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+         2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+
+
 def wilson_interval(
     successes: int,
     total: int,
-    z: float = 1.959963984540054,
+    z: float = Z_95,
 ) -> tuple[float | None, float | None]:
     """Two-sided Wilson score confidence interval (95% by default) for a binomial proportion."""
     if total <= 0:
@@ -33,6 +42,24 @@ def wilson_interval(
     return low, high
 
 
+def _case_interval(outcomes: dict[str, list[bool]], k: int | None) -> tuple[float | None, float | None]:
+    """95% interval for the pass rate with cases as the unit (None when k differs across cases)."""
+    if k is None:
+        return None, None
+    if k == 1:
+        return wilson_interval(sum(case[0] for case in outcomes.values()), len(outcomes))
+    fractions = [sum(case) / k for case in outcomes.values()]
+    n = len(fractions)
+    spread = stdev(fractions) if n > 1 else 0.0
+    if spread == 0:
+        return wilson_interval(round(sum(fractions)), n)
+    df = n - 1
+    t = _T_95[df - 1] if df <= 30 else Z_95 + (Z_95**3 + Z_95) / (4 * df)
+    margin = t * spread / sqrt(n)
+    center = mean(fractions)
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
 class ReliabilityReport(BaseModel):
     run_id: str = "unknown-run"
     dataset_version: str = "v1"
@@ -41,8 +68,8 @@ class ReliabilityReport(BaseModel):
     passed: int = Field(ge=0)
     failed: int = Field(ge=0)
     accuracy: float = Field(ge=0.0, le=1.0, description="Pass rate over attempts.")
-    pass_rate_ci_low: float | None = Field(default=None, ge=0.0, le=1.0)
-    pass_rate_ci_high: float | None = Field(default=None, ge=0.0, le=1.0)
+    pass_rate_ci_low: float | None = Field(default=None, ge=0.0, le=1.0, description="95% interval, cases as the unit.")
+    pass_rate_ci_high: float | None = Field(default=None, ge=0.0, le=1.0, description="95% interval, cases as the unit.")
     # None means "not measurable", never zero.
     repeat_k: int | None = Field(default=None, ge=2)
     pass_at_k: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -74,10 +101,12 @@ def compute_reliability_report(
 
     total = len(results)
     passed = sum(1 for result in results if result.is_correct)
-    pass_rate_ci_low, pass_rate_ci_high = wilson_interval(passed, total)
+    outcomes = _group_outcomes(results)
+    k = _uniform_k(outcomes)
+    pass_rate_ci_low, pass_rate_ci_high = _case_interval(outcomes, k)
     schema_results = [result for result in results if result.oracle_type == "json_schema"]
     latencies = [result.latency_ms for result in results]
-    repeat_k, pass_at_k, pass_hat_k = _compute_pass_k(results)
+    repeat_k, pass_at_k, pass_hat_k = _compute_pass_k(outcomes, k)
     latency_sources = dict(sorted(Counter(result.latency_source or "unknown" for result in results).items()))
     return ReliabilityReport(
         run_id=resolved_run_id,
@@ -102,14 +131,18 @@ def compute_reliability_report(
         category_reports=_compute_category_reports(results),
         oracle_type_pass_rate=_pass_rates(results, lambda result: result.oracle_type or "unknown"),
         error_distribution=dict(Counter(result.error_type for result in results if result.error_type)),
-        measurement_notes=_measurement_notes(repeat_k, bool(schema_results), latency_sources),
+        measurement_notes=_measurement_notes(repeat_k, pass_rate_ci_low is None, bool(schema_results), latency_sources),
     )
 
 
-def _measurement_notes(repeat_k: int | None, has_schema: bool, latency_sources: dict[str, int]) -> list[str]:
+def _measurement_notes(repeat_k: int | None, ci_missing: bool, has_schema: bool, latency_sources: dict[str, int]) -> list[str]:
     notes = ["Pass rate, failure types and category rates count attempts; pass@k and pass^k count unique cases."]
     if repeat_k is None:
         notes.append("pass@k and pass^k need the same number of attempts (2 or more) for every case.")
+    if ci_missing:
+        notes.append("The pass-rate interval needs the same number of attempts for every case.")
+    elif repeat_k is not None:
+        notes.append("The pass-rate interval treats cases as the unit (per-case pass fractions).")
     if not has_schema:
         notes.append("No json_schema cases: the schema-only pass rate is not measured.")
     if "mock_simulated" in latency_sources:
@@ -145,17 +178,26 @@ def _nearest_rank(values: list[float], quantile: float) -> float:
     return float(sorted_values[max(1, ceil(quantile * len(sorted_values))) - 1])
 
 
-def _compute_pass_k(results: list[TestResult]) -> tuple[int | None, float | None, float | None]:
+def _group_outcomes(results: list[TestResult]) -> dict[str, list[bool]]:
+    outcomes: dict[str, list[bool]] = defaultdict(list)
+    for result in results:
+        outcomes[result.test_case_id].append(result.is_correct)
+    return outcomes
+
+
+def _uniform_k(outcomes: dict[str, list[bool]]) -> int | None:
+    """Attempts per case when every case has the same count, else None."""
+    attempt_counts = {len(case) for case in outcomes.values()}
+    return attempt_counts.pop() if len(attempt_counts) == 1 else None
+
+
+def _compute_pass_k(outcomes: dict[str, list[bool]], k: int | None) -> tuple[int | None, float | None, float | None]:
     """pass@k (any of k attempts passes) and pass^k (all k pass) over unique cases.
 
     Only defined when every case has the same k >= 2 attempts; partial or single-attempt
     runs return None rather than mixing different k values.
     """
-    outcomes: dict[str, list[bool]] = defaultdict(list)
-    for result in results:
-        outcomes[result.test_case_id].append(result.is_correct)
-    attempt_counts = {len(case) for case in outcomes.values()}
-    if len(attempt_counts) != 1 or (k := attempt_counts.pop()) < 2:
+    if k is None or k < 2:
         return None, None, None
     cases = len(outcomes)
     return k, sum(any(case) for case in outcomes.values()) / cases, sum(all(case) for case in outcomes.values()) / cases

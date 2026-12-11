@@ -301,6 +301,7 @@ def _run_prepared_test_cases(
                 test_cases,
                 run_id=run.id,
                 repeats_per_case=repeats_per_case,
+                seed=seed,
                 on_attempt=on_attempt,
                 on_result=_persist_attempt,
             )

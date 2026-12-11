@@ -30,6 +30,7 @@ class TestRunner:
         test_cases: list[TestCase],
         run_id: str | None = None,
         repeats_per_case: int = 1,
+        seed: int | None = None,
         on_attempt: Callable[[int, int], bool] | None = None,
         on_result: Callable[[TestResult], None] | None = None,
     ) -> list[TestResult]:
@@ -53,7 +54,9 @@ class TestRunner:
                 latency_ms = 0.0
 
                 try:
-                    generation = self.llm_client.generate_with_metadata(test_case.prompt)
+                    generation = self.llm_client.generate_with_metadata(
+                        test_case.prompt, seed=None if seed is None else seed + attempt_index - 1  # repeats must differ
+                    )
                     actual_answer = generation.text
                     measured_latency_ms = (perf_counter() - start) * 1000
                     if generation.latency_ms is not None:

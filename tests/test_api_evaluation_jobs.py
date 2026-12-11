@@ -785,7 +785,7 @@ def test_unusable_provider_fails_the_job_instead_of_scoring_every_attempt(monkey
     client = TestClient(app)
     payload = {"provider": "openai_compatible", "input_path": "sample_test_cases.jsonl", "limit": 3, "repeat_count": 2}
 
-    def missing(self, prompt):
+    def missing(self, prompt, seed=None):
         raise LLMModelNotFoundError(f"Model '{self.model_name}' was not found at {self.base_url}.")
 
     monkeypatch.setattr(OpenAICompatibleClient, "generate_with_metadata", missing)
@@ -796,7 +796,7 @@ def test_unusable_provider_fails_the_job_instead_of_scoring_every_attempt(monkey
 
     calls = []
 
-    def drops_after_two(self, prompt):
+    def drops_after_two(self, prompt, seed=None):
         calls.append(prompt)
         if len(calls) > 2:
             raise LLMConnectionError("OpenAI-compatible endpoint is not reachable at http://127.0.0.1:9/v1.")

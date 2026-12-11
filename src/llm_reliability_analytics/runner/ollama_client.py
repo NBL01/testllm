@@ -27,7 +27,7 @@ class OllamaLLMClient(BaseLLMClient):
     def generate(self, prompt: str) -> str:
         return self.generate_with_metadata(prompt).text
 
-    def generate_with_metadata(self, prompt: str) -> LLMGeneration:
+    def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         payload = {
             "model": self.model_name,
             "prompt": prompt,
@@ -37,6 +37,8 @@ class OllamaLLMClient(BaseLLMClient):
                 "num_predict": int(self.max_output_tokens),
             },
         }
+        if seed is not None:
+            payload["options"]["seed"] = seed
 
         try:
             with httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds) as client:
