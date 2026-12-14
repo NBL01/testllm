@@ -124,7 +124,7 @@ def test_actual_jobs_ignore_identity_and_compare_per_case_oracles(client):
     run_ids = []
     for model in ["mock-baseline", "mock-failing"]:
         job = create_job(EvaluationJobCreate(
-            input_path="sample_test_cases.jsonl", model_name=model, project_name=model,
+            input_path="sample_test_cases.jsonl", model_name=model,
         ))
         run_ids.append(run_job(job.job_id).job.linked_run_id)
     compared = client.post("/internal/metrics/compare", json={"run_ids": run_ids})

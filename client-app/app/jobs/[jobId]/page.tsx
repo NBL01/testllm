@@ -200,7 +200,7 @@ function JobDetail({ jobId }: { jobId: string }) {
 
   return (
     <main className="page">
-      <PageHeader title={job?.project_name || t("detail.fallbackTitle")} subtitle={<>{t("detail.jobId")} <code>{jobId}</code></>}>
+      <PageHeader title={t("detail.fallbackTitle")} subtitle={<>{t("detail.jobId")} <code>{jobId}</code></>}>
           <button className="btn btn-secondary" onClick={refreshAll} type="button">{t("common.refresh")}</button>
           <button className="btn btn-secondary" disabled={busy || job?.status === "running"} onClick={() => void performAction("duplicating", () => duplicateJob(jobId), true)} type="button">{t("detail.duplicateJob")}</button>
           {canRetry && <button className="btn btn-secondary" disabled={busy} onClick={() => void performAction("retrying", () => retryJob(jobId, true), true)} type="button">{t("detail.retryQueue")}</button>}
@@ -244,7 +244,6 @@ function JobDetail({ jobId }: { jobId: string }) {
               tokens: job.max_output_tokens,
               limit: job.limit ? t("detail.runSettingsLimit", { limit: job.limit }) : ""
             })}</div></div>
-            <div><strong>{t("detail.owner")}</strong><div className="meta">{[job.submitted_by, job.team_name, job.client_name].filter(Boolean).join(" · ") || t("common.notRecorded")}</div></div>
           </div>
           <p className="meta">
             {t("detail.submittedAt", { date: formatDate(job.created_at, locale) })}

@@ -16,10 +16,6 @@ export type EvaluationJob = {
   repeat_count: number;
   limit: number | null;
   notes: string;
-  submitted_by: string;
-  team_name: string;
-  client_name: string;
-  project_name: string;
   linked_run_id: string | null;
   source_job_id?: string | null;
   dataset_sha256?: string | null;
@@ -206,7 +202,17 @@ export type StatisticalSignificance = {
   regressed_cases: number;
   alpha: number;
   is_significant: boolean;
-  verdict: "improved" | "regressed" | "within_noise";
+  verdict: "improved" | "regressed" | "within_noise" | "inconclusive";
+};
+
+export type PairedDifference = {
+  mean: number;
+  ci_low: number;
+  ci_high: number;
+  cases: number;
+  mde: number;
+  min_effect: number;
+  cases_needed: number | null;
 };
 
 export type RunComparison = {
@@ -215,4 +221,5 @@ export type RunComparison = {
   candidate_report: MetricsReport;
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
   statistical_significance?: StatisticalSignificance;
+  paired_difference?: PairedDifference | null;
 };

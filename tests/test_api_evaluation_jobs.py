@@ -3,6 +3,7 @@ import time
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.main import app
+from llm_reliability_analytics.storage.db import get_connection
 
 
 def test_evaluation_job_create_list_and_get(monkeypatch, tmp_path) -> None:
@@ -18,20 +19,14 @@ def test_evaluation_job_create_list_and_get(monkeypatch, tmp_path) -> None:
             "model_name": "mock-baseline",
             "evaluation_mode": "regression",
             "oracle_profile": "default",
-            "submitted_by": "qa-user",
-            "team_name": "reliability",
-            "client_name": "internal",
-            "project_name": "mvp-jobs",
+            "notes": "mvp-jobs",
             "repeat_count": 1,
         },
     )
     assert create_response.status_code == 201
     created_payload = create_response.json()
     assert created_payload["status"] == "draft"
-    assert created_payload["submitted_by"] == "qa-user"
-    assert created_payload["team_name"] == "reliability"
-    assert created_payload["client_name"] == "internal"
-    assert created_payload["project_name"] == "mvp-jobs"
+    assert created_payload["notes"] == "mvp-jobs"
     assert created_payload["linked_run_id"] is None
     job_id = created_payload["job_id"]
 
@@ -182,7 +177,7 @@ def test_evaluation_job_queue_processing_is_fifo(monkeypatch, tmp_path) -> None:
     client = TestClient(app)
 
     created_job_ids: list[str] = []
-    for project_name in ["fifo-first", "fifo-second", "fifo-third"]:
+    for note in ["fifo-first", "fifo-second", "fifo-third"]:
         create_response = client.post(
             "/evaluation-jobs",
             json={
@@ -193,7 +188,7 @@ def test_evaluation_job_queue_processing_is_fifo(monkeypatch, tmp_path) -> None:
                 "oracle_profile": "default",
                 "repeat_count": 1,
                 "limit": 1,
-                "project_name": project_name,
+                "notes": note,
             },
         )
         assert create_response.status_code == 201
@@ -334,7 +329,7 @@ def test_evaluation_job_list_can_filter_by_status(monkeypatch, tmp_path) -> None
             "oracle_profile": "default",
             "repeat_count": 1,
             "limit": 1,
-            "project_name": "alpha-project",
+            "notes": "alpha-project",
         },
     )
     second_create = client.post(
@@ -347,7 +342,7 @@ def test_evaluation_job_list_can_filter_by_status(monkeypatch, tmp_path) -> None
             "oracle_profile": "default",
             "repeat_count": 1,
             "limit": 1,
-            "project_name": "beta-project",
+            "notes": "beta-project",
         },
     )
     assert first_create.status_code == 201
@@ -402,7 +397,7 @@ def test_evaluation_job_list_can_filter_by_status(monkeypatch, tmp_path) -> None
     assert search_response.status_code == 200
     search_payload = search_response.json()
     assert search_payload["total"] == 1
-    assert search_payload["items"][0]["project_name"] == "beta-project"
+    assert search_payload["items"][0]["notes"] == "beta-project"
 
 
 def test_evaluation_job_can_be_duplicated_as_new_draft(monkeypatch, tmp_path) -> None:
@@ -420,10 +415,7 @@ def test_evaluation_job_can_be_duplicated_as_new_draft(monkeypatch, tmp_path) ->
             "oracle_profile": "default",
             "repeat_count": 2,
             "limit": 3,
-            "submitted_by": "qa-user",
-            "team_name": "reliability",
-            "client_name": "internal",
-            "project_name": "duplicate-check",
+            "notes": "duplicate-check",
         },
     )
     assert create_response.status_code == 201
@@ -443,10 +435,7 @@ def test_evaluation_job_can_be_duplicated_as_new_draft(monkeypatch, tmp_path) ->
     assert duplicated["oracle_profile"] == original["oracle_profile"]
     assert duplicated["repeat_count"] == original["repeat_count"]
     assert duplicated["limit"] == original["limit"]
-    assert duplicated["submitted_by"] == original["submitted_by"]
-    assert duplicated["team_name"] == original["team_name"]
-    assert duplicated["client_name"] == original["client_name"]
-    assert duplicated["project_name"] == original["project_name"]
+    assert duplicated["notes"] == original["notes"]
 
 
 def test_evaluation_job_retry_creates_new_queued_job(monkeypatch, tmp_path) -> None:
@@ -464,7 +453,7 @@ def test_evaluation_job_retry_creates_new_queued_job(monkeypatch, tmp_path) -> N
             "oracle_profile": "default",
             "repeat_count": 1,
             "limit": 2,
-            "project_name": "retry-source",
+            "notes": "retry-source",
         },
     )
     assert create_response.status_code == 201
@@ -482,7 +471,7 @@ def test_evaluation_job_retry_creates_new_queued_job(monkeypatch, tmp_path) -> N
     assert retried["job_id"] != source_job["job_id"]
     assert retried["status"] == "queued"
     assert retried["linked_run_id"] is None
-    assert retried["project_name"] == source_job["project_name"]
+    assert retried["notes"] == source_job["notes"]
     assert retried["input_path"] == source_job["input_path"]
 
 
@@ -835,3 +824,28 @@ def test_unusable_provider_fails_the_job_instead_of_scoring_every_attempt(monkey
     job = client.get(f"/evaluation-jobs/{outage}").json()
     assert job["status"] == "failed" and "not reachable" in job["failure_reason"] and job["attempts"] == 2
     assert client.get(f"/evaluation-jobs/{outage}/summary").json()["report"]["total_test_cases"] == 2
+
+
+def test_create_job_ignores_removed_client_metadata_fields(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "api_eval_jobs_legacy_fields.duckdb"
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
+    client = TestClient(app)
+
+    response = client.post(
+        "/evaluation-jobs",
+        json={"submitted_by": "qa", "team_name": "t", "client_name": "c", "project_name": "p", "limit": 1},
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    for field in ("submitted_by", "team_name", "client_name", "project_name"):
+        assert field not in payload
+
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT submitted_by, team_name, client_name, project_name FROM evaluation_jobs WHERE job_id = ?",
+            [payload["job_id"]],
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row == (None, None, None, None)

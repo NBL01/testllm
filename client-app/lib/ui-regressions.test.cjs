@@ -104,23 +104,23 @@ test('running job shows live progress and can be stopped; stop requests are anno
   assert.doesNotMatch(stopping, />Stop Run</);
 });
 
-test('job list shows run outcomes, queue count and only recorded owner metadata', () => {
+test('job list shows run outcomes and queue count without owner metadata', () => {
   const { default: Page } = loadSource('../app/jobs/page.tsx', {
     'next/link': { default: props => React.createElement('a', props) },
     '@/lib/api': {},
     '@/lib/useRemoteResource': { useRemoteResource: key => key === 'queue-stats'
       ? { data: { total: 2, by_status: { draft: 1, queued: 0, running: 0, completed: 1, failed: 0, canceled: 0 } }, error: '', loading: false }
       : { data: { total: 2, items: [
-        { ...job, job_id: 'done-0001-x', project_name: 'Support bot', attempts: 60, passed_attempts: 6,
-          submitted_by: 'nbl', client_name: '', team_name: 'Evals' },
-        { ...job, job_id: 'draft-002-y', status: 'draft', linked_run_id: null, project_name: '', attempts: null,
-          passed_attempts: null, submitted_by: '', client_name: '', team_name: '' }
+        { ...job, job_id: 'done-0001-x', attempts: 60, passed_attempts: 6 },
+        { ...job, job_id: 'draft-002-y', status: 'draft', linked_run_id: null, attempts: null,
+          passed_attempts: null }
       ] }, error: '', loading: false } }
   });
   const html = renderToStaticMarkup(React.createElement(Page));
   assert.match(html, /<strong>10%<\/strong> <span class="meta">6\/60 passed<\/span>/);
   assert.match(html, /Not run/);
-  assert.match(html, /nbl · Evals/);
+  assert.match(html, /Job done-000/);
+  assert.doesNotMatch(html, /Owner/);
   assert.match(html, /Job draft-00/);
   assert.doesNotMatch(html, /Run Queued Jobs/);
   assert.match(html, />Queued<span class="chip-count">0<\/span>/);

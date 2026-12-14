@@ -78,8 +78,7 @@ def append_job_context(
             ("oracle_profile", "Профиль оракула"), ("temperature", "Температура"),
             ("max_output_tokens", "Макс. токенов ответа"), ("repeat_count", "Настроенное число повторов"),
             ("timeout_seconds", "Таймаут (сек)"), ("limit", "Лимит кейсов"),
-            ("submitted_by", "Инициатор"), ("team_name", "Команда"), ("client_name", "Клиент"),
-            ("project_name", "Проект"), ("notes", "Заметки"),
+            ("notes", "Заметки"),
         )
         lines = [markdown.rstrip(), "", "## Контекст задачи", ""]
         for key, label in fields:
@@ -97,8 +96,7 @@ def append_job_context(
         ("oracle_profile", "Oracle Profile"), ("temperature", "Temperature"),
         ("max_output_tokens", "Max Output Tokens"), ("repeat_count", "Configured Repeat Count"),
         ("timeout_seconds", "Timeout Seconds"), ("limit", "Case Limit"),
-        ("submitted_by", "Submitted By"), ("team_name", "Team"), ("client_name", "Client"),
-        ("project_name", "Project"), ("notes", "Notes"),
+        ("notes", "Notes"),
     )
     lines = [markdown.rstrip(), "", "## Job Context", ""]
     for key, label in fields:

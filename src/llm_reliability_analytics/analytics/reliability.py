@@ -22,6 +22,10 @@ _T_95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 
          2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
 
 
+def t_critical_95(df: int) -> float:
+    return _T_95[df - 1] if df <= 30 else Z_95 + (Z_95**3 + Z_95) / (4 * df)
+
+
 def wilson_interval(
     successes: int,
     total: int,
@@ -54,8 +58,7 @@ def _case_interval(outcomes: dict[str, list[bool]], k: int | None) -> tuple[floa
     if spread == 0:
         return wilson_interval(round(sum(fractions)), n)
     df = n - 1
-    t = _T_95[df - 1] if df <= 30 else Z_95 + (Z_95**3 + Z_95) / (4 * df)
-    margin = t * spread / sqrt(n)
+    margin = t_critical_95(df) * spread / sqrt(n)
     center = mean(fractions)
     return max(0.0, center - margin), min(1.0, center + margin)
 

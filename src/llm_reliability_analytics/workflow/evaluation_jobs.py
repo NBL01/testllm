@@ -251,10 +251,6 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
         repeat_count=source.repeat_count,
         limit=source.limit,
         notes=source.notes,
-        submitted_by=source.submitted_by,
-        team_name=source.team_name,
-        client_name=source.client_name,
-        project_name=source.project_name,
     )
     if not source.dataset_snapshot:
         return create_job(payload)
@@ -326,6 +322,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
     if not job.dataset_snapshot:
         raise ValueError("This job was created before dataset snapshots existed. Duplicate it to freeze current inputs.")
     run_id = str(uuid4())
+    run_name, run_group_id = f"evaluation-job-{job_id[:8]}", f"evaluation-job:{job_id}"
     seed = 42
     started_at = datetime.now(timezone.utc)
     conn = get_connection()
@@ -339,12 +336,12 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
         if not claimed:
             raise EvaluationJobConflictError("Job was already claimed or canceled. Reload its status.")
         execution_run = create_test_run(
-            name=job.project_name.strip() or f"evaluation-job-{job_id[:8]}", model_name=job.model_name, model_version=job.model_version,
+            name=run_name, model_name=job.model_name, model_version=job.model_version,
             provider=_execution_target(job.provider)[0],
             dataset_version=job.dataset_version or "v1", evaluation_mode=job.evaluation_mode,
             temperature=job.temperature, max_output_tokens=job.max_output_tokens,
             repeat_count=job.repeat_count, mode=_execution_target(job.provider)[1],
-            notes=job.notes, run_group_id=f"evaluation-job:{job_id}", repetition_index=1,
+            notes=job.notes, run_group_id=run_group_id, repetition_index=1,
             metadata={"job_id": job_id, "dataset_sha256": job.dataset_sha256,
                       "configuration": {**job.model_dump(mode="json", exclude={"dataset_snapshot"}), "seed": seed},
                       "dataset_snapshot": job.dataset_snapshot},
@@ -362,8 +359,6 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
         conn.close()
     refreshed = get_job(job_id)
 
-    run_name = refreshed.project_name.strip() or f"evaluation-job-{job_id[:8]}"
-    run_group_id = f"evaluation-job:{job_id}"
     evaluation_mode = cast(
         Literal["regression", "exploratory", "adversarial", "trace_replay"],
         refreshed.evaluation_mode,

@@ -152,7 +152,7 @@ test('cancel dismissal and rapid repeated submission preserve a single draft', a
 test('job search applies on Enter', async ({ page, request }) => {
   const project = `enter-search-${Date.now()}`;
   const created = await (await request.post(`${api}/evaluation-jobs`, { data: {
-    provider: 'mock', model_name: 'mock-baseline', input_path: 'sample_test_cases.jsonl', project_name: project
+    provider: 'mock', model_name: 'mock-baseline', input_path: 'sample_test_cases.jsonl', notes: project
   } })).json();
   await page.goto('/jobs');
   await page.getByLabel('Search').fill(project);
@@ -181,19 +181,18 @@ test('compare shows per-case movement for comparable runs and explains refusals'
 });
 
 test('two jobs ticked on the board open a comparison in selection order', async ({ page, request }) => {
-  const stamp = Date.now();
-  const run = async (model_name: string, project_name: string) => {
-    const job = await (await request.post(`${api}/evaluation-jobs`, { data: { provider: 'mock', model_name, project_name,
+  const run = async (model_name: string) => {
+    const job = await (await request.post(`${api}/evaluation-jobs`, { data: { provider: 'mock', model_name,
       input_path: 'sample_test_cases.jsonl', limit: 4 } })).json();
     expect((await request.post(`${api}/evaluation-jobs/${job.job_id}/run?wait=true`)).ok()).toBeTruthy();
     return job.job_id as string;
   };
-  const baseline = await run('mock-failing', `pick-a-${stamp}`);
-  const candidate = await run('mock-baseline', `pick-b-${stamp}`);
+  const baseline = await run('mock-failing');
+  const candidate = await run('mock-baseline');
   await page.goto('/jobs');
-  await page.getByLabel(`Select pick-a-${stamp} for comparison`).check();
+  await page.getByLabel(`Select ${baseline} for comparison`).check();
   await expect(page.getByText('Select one more completed job to compare')).toBeVisible();
-  await page.getByLabel(`Select pick-b-${stamp} for comparison`).check();
+  await page.getByLabel(`Select ${candidate} for comparison`).check();
   await page.getByRole('link', { name: 'Compare Selected' }).click();
   await expect(page).toHaveURL(`/compare?baseline=${baseline}&candidate=${candidate}`);
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();

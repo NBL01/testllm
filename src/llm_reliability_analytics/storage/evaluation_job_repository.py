@@ -29,10 +29,6 @@ class EvaluationJob(BaseModel):
     repeat_count: int = Field(default=1, ge=1)
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""
-    submitted_by: str = ""
-    team_name: str = ""
-    client_name: str = ""
-    project_name: str = ""
     linked_run_id: str | None = None
     failure_reason: str | None = None
     dataset_sha256: str = ""
@@ -61,10 +57,6 @@ class EvaluationJobCreate(BaseModel):
     repeat_count: int = Field(default=1, ge=1, le=100)  # each repeat multiplies every case
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""
-    submitted_by: str = ""
-    team_name: str = ""
-    client_name: str = ""
-    project_name: str = ""
 
 
 def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", dataset_snapshot=None, source_job_id=None) -> EvaluationJob:
@@ -90,10 +82,6 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
         repeat_count=int(payload.repeat_count),
         limit=payload.limit,
         notes=payload.notes.strip(),
-        submitted_by=payload.submitted_by.strip(),
-        team_name=payload.team_name.strip(),
-        client_name=payload.client_name.strip(),
-        project_name=payload.project_name.strip(),
         created_at=now,
         updated_at=now,
     )
@@ -114,10 +102,6 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             repeat_count,
             test_case_limit,
             notes,
-            submitted_by,
-            team_name,
-            client_name,
-            project_name,
             linked_run_id,
             failure_reason,
             created_at,
@@ -125,7 +109,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             completed_at,
             updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         [
             job.job_id,
@@ -142,10 +126,6 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             job.repeat_count,
             job.limit,
             job.notes,
-            job.submitted_by,
-            job.team_name,
-            job.client_name,
-            job.project_name,
             job.linked_run_id,
             job.failure_reason,
             job.created_at,
@@ -179,10 +159,6 @@ def get_evaluation_job(job_id: str) -> EvaluationJob | None:
             repeat_count,
             test_case_limit,
             notes,
-            submitted_by,
-            team_name,
-            client_name,
-            project_name,
             linked_run_id,
             failure_reason,
             created_at,
@@ -228,14 +204,11 @@ def list_evaluation_jobs(
                 OR LOWER(provider) LIKE ?
                 OR LOWER(model_name) LIKE ?
                 OR LOWER(COALESCE(dataset_version, '')) LIKE ?
-                OR LOWER(COALESCE(project_name, '')) LIKE ?
-                OR LOWER(COALESCE(client_name, '')) LIKE ?
-                OR LOWER(COALESCE(team_name, '')) LIKE ?
-                OR LOWER(COALESCE(submitted_by, '')) LIKE ?
+                OR LOWER(COALESCE(notes, '')) LIKE ?
             )
             """
         )
-        params.extend([search_term] * 8)
+        params.extend([search_term] * 5)
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     rows = conn.execute(
         f"""
@@ -254,10 +227,6 @@ def list_evaluation_jobs(
             repeat_count,
             test_case_limit,
             notes,
-            submitted_by,
-            team_name,
-            client_name,
-            project_name,
             linked_run_id,
             failure_reason,
             created_at,
@@ -293,14 +262,11 @@ def count_evaluation_jobs(status: EvaluationJobStatus | None = None, search_quer
                 OR LOWER(provider) LIKE ?
                 OR LOWER(model_name) LIKE ?
                 OR LOWER(COALESCE(dataset_version, '')) LIKE ?
-                OR LOWER(COALESCE(project_name, '')) LIKE ?
-                OR LOWER(COALESCE(client_name, '')) LIKE ?
-                OR LOWER(COALESCE(team_name, '')) LIKE ?
-                OR LOWER(COALESCE(submitted_by, '')) LIKE ?
+                OR LOWER(COALESCE(notes, '')) LIKE ?
             )
             """
         )
-        params.extend([search_term] * 8)
+        params.extend([search_term] * 5)
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     row = conn.execute(
         f"SELECT COUNT(*) FROM evaluation_jobs {where_sql};",
@@ -383,19 +349,15 @@ def _row_to_job(row: tuple) -> EvaluationJob:
         repeat_count=int(row[11] or 1),
         limit=int(row[12]) if row[12] is not None else None,
         notes=row[13] or "",
-        submitted_by=row[14] or "",
-        team_name=row[15] or "",
-        client_name=row[16] or "",
-        project_name=row[17] or "",
-        linked_run_id=row[18],
-        failure_reason=row[19],
-        created_at=row[20],
-        started_at=row[21],
-        completed_at=row[22],
-        updated_at=row[23],
-        dataset_sha256=row[24] or "",
-        dataset_snapshot=json.loads(row[25] or "[]"),
-        source_job_id=row[26],
-        queued_at=row[27],
-        model_version=row[28] or "n/a",
+        linked_run_id=row[14],
+        failure_reason=row[15],
+        created_at=row[16],
+        started_at=row[17],
+        completed_at=row[18],
+        updated_at=row[19],
+        dataset_sha256=row[20] or "",
+        dataset_snapshot=json.loads(row[21] or "[]"),
+        source_job_id=row[22],
+        queued_at=row[23],
+        model_version=row[24] or "n/a",
     )

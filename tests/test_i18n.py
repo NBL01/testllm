@@ -90,8 +90,7 @@ def test_markdown_report_and_job_context_localization(monkeypatch, tmp_path) -> 
         "dataset_version": "v1",
         "evaluation_mode": "regression",
         "oracle_profile": "default",
-        "submitted_by": "Analyst",
-        "project_name": "Demo",
+        "notes": "Demo",
     }
 
     en_md = append_job_context(render_markdown_report(report_result, locale="en"), job_meta, locale="en")
@@ -125,7 +124,6 @@ def test_markdown_report_and_job_context_localization(monkeypatch, tmp_path) -> 
 
     assert "| Метрика | Значение |" in ru_md
     assert "- ID задачи: job-123" in ru_md
-    assert "Analyst" in ru_md
     assert "Demo" in ru_md
 
 
@@ -134,7 +132,7 @@ def test_report_endpoints_honor_locale_header_and_query(monkeypatch, tmp_path) -
     with TestClient(app) as client:
         job = client.post(
             "/evaluation-jobs",
-            json={"model_name": "mock-baseline", "limit": 2, "repeat_count": 1, "project_name": "Demo"},
+            json={"model_name": "mock-baseline", "limit": 2, "repeat_count": 1, "notes": "Demo"},
         ).json()
         job_id = job["job_id"]
         assert client.post(f"/evaluation-jobs/{job_id}/run?wait=true").status_code == 200

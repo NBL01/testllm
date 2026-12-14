@@ -39,9 +39,14 @@ const METRICS: MetricRow[] = [
   { key: "compare.metric.latencyP95", value: report => report.p95_latency_ms, kind: "ms", higherIsBetter: false }
 ];
 
+function signedPercent(rate: number, locale: Locale): string {
+  return `${rate > 0 ? "+" : ""}${formatPercent(rate, 1, locale)}`;
+}
+
 function verdictKey(verdict: StatisticalSignificance["verdict"]): TranslationKey {
   if (verdict === "improved") return "compare.verdict.improved";
   if (verdict === "regressed") return "compare.verdict.regressed";
+  if (verdict === "inconclusive") return "compare.verdict.inconclusive";
   return "compare.verdict.withinNoise";
 }
 
@@ -170,7 +175,7 @@ function Compare() {
   const categoryRate = (report: MetricsReport, category: string) => report.category_reports?.find(item => item.category === category)?.accuracy;
 
   const jobLabel = (job: EvaluationJob) =>
-    `${job.project_name || t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${formatModel(job)} · ${formatDate(job.created_at, locale)}`;
+    `${t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${formatModel(job)} · ${formatDate(job.created_at, locale)}`;
 
   const picker = (label: string, value: string, onChange: (id: string) => void, errorMsg?: string | null) => (
     <label>
@@ -235,7 +240,7 @@ function Compare() {
                 const beforeCi = metric.ci?.(result.baseline_report, locale);
                 const afterCi = metric.ci?.(result.candidate_report, locale);
                 const withinNoise = Boolean(
-                  metric.useSignificance && result.statistical_significance?.verdict === "within_noise"
+                  metric.useSignificance && ["within_noise", "inconclusive"].includes(result.statistical_significance?.verdict ?? "")
                 );
                 return <tr key={metric.key}>
                   <td>{t(metric.key)}</td>
@@ -273,6 +278,19 @@ function Compare() {
                 discordant: result.statistical_significance.discordant_pairs,
                 pairWord: result.statistical_significance.discordant_pairs === 1 ? t("compare.pairSingular") : t("compare.pairPlural")
               })}
+              {result.paired_difference && <>
+                <br />
+                {t("compare.pairedDifference", {
+                  diff: signedPercent(result.paired_difference.mean, locale),
+                  low: signedPercent(result.paired_difference.ci_low, locale),
+                  high: signedPercent(result.paired_difference.ci_high, locale),
+                  mde: formatPercent(result.paired_difference.mde, 1, locale)
+                })}{" "}
+                {result.paired_difference.cases_needed != null && t("compare.casesNeeded", {
+                  cases: result.paired_difference.cases_needed,
+                  effect: formatPercent(result.paired_difference.min_effect, 0, locale)
+                })}
+              </>}
             </p>
           )}
 

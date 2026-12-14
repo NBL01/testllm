@@ -7,7 +7,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report, wilson_interval
-from llm_reliability_analytics.api.internal import sign_test_exact, router
+from llm_reliability_analytics.analytics.comparison import compare_runs, sign_test_exact
+from llm_reliability_analytics.api.internal import router
 from llm_reliability_analytics.models.domain import TestResult as Result
 from llm_reliability_analytics.storage.duckdb_store import create_test_run, insert_batch_results
 
@@ -150,7 +151,7 @@ def _persist_run(run_id: str, outcomes: list[bool], model: str) -> None:
 
 
 def test_compare_api_returns_ci_and_statistical_significance(compare_client) -> None:
-    # 2 improved, 1 regressed out of 10 cases -> within_noise (p = 1.0)
+    # 2 improved, 1 regressed out of 10 cases -> inconclusive (p = 1.0, fewer than 6 discordant)
     _persist_run("base-noise", [False, False, True, True, True, True, True, True, True, True], "model-a")
     _persist_run("cand-noise", [True, True, False, True, True, True, True, True, True, True], "model-b")
 
@@ -172,8 +173,9 @@ def test_compare_api_returns_ci_and_statistical_significance(compare_client) -> 
         "regressed_cases": 1,
         "alpha": 0.05,
         "is_significant": False,
-        "verdict": "within_noise",
+        "verdict": "inconclusive",
     }
+    assert payload_noise["paired_difference"]["cases"] == 10
 
     # 8 improved, 0 regressed -> significant improvement (p = 2 / 256 = 0.0078125)
     _persist_run("base-sig", [False] * 8 + [True, True], "model-a")
@@ -223,3 +225,51 @@ def test_pass_rate_ci_none_for_mixed_attempt_counts() -> None:
 def test_pass_rate_ci_single_attempt_equals_wilson() -> None:
     report = compute_reliability_report(_repeats([1, 1, 0, 1], 1))
     assert (report.pass_rate_ci_low, report.pass_rate_ci_high) == wilson_interval(3, 4)
+
+
+def _paired(base: list[int], cand: list[int], k: int, min_effect: float = 0.10) -> dict:
+    return compare_runs(_repeats(base, k), _repeats(cand, k), min_effect)
+
+
+def test_case_level_interval_is_wider_than_attempt_level_wilson() -> None:
+    report = compute_reliability_report(_repeats([3] * 5 + [0] * 5, 3))
+    attempt_low, attempt_high = wilson_interval(15, 30)
+    assert report.pass_rate_ci_high - report.pass_rate_ci_low > attempt_high - attempt_low
+
+
+def test_paired_difference_matches_hand_computation() -> None:
+    # d = [0, 1/3, -1/3, 0, 1/3]; mean 1/15, sd 0.27889; t(4) = 2.776
+    paired = _paired([3, 2, 1, 3, 1], [3, 3, 0, 3, 2], 3)["paired_difference"]
+    assert paired["mean"] == pytest.approx(1 / 15)
+    assert paired["cases"] == 5
+    assert paired["ci_low"] == pytest.approx(1 / 15 - 0.34623, abs=1e-4)
+    assert paired["ci_high"] == pytest.approx(1 / 15 + 0.34623, abs=1e-4)
+    assert paired["mde"] == pytest.approx(0.34942, abs=1e-4)
+    assert paired["min_effect"] == 0.10
+    assert paired["cases_needed"] == 62
+
+
+@pytest.mark.parametrize(
+    ("base", "cand", "k", "verdict", "mde_at_most"),
+    [
+        ([1] * 26 + [0] * 4, [1] * 30, 1, "inconclusive", None),
+        ([1] * 40 + [0] * 20, [1] * 60, 1, "improved", None),
+        ([1] * 20 + [0] * 10, [1] * 20 + [0] * 10, 1, "within_noise", 0.0),
+        ([0] * 30 + [1] * 970, [1] * 30 + [0] * 30 + [1] * 940, 1, "within_noise", 0.10),
+    ],
+)
+def test_verdict_table(base, cand, k, verdict, mde_at_most) -> None:
+    outcome = _paired(base, cand, k)
+    assert outcome["statistical_significance"]["verdict"] == verdict
+    if mde_at_most is not None:
+        assert outcome["paired_difference"]["mde"] <= mde_at_most
+
+
+def test_identical_runs_need_no_extra_cases() -> None:
+    paired = _paired([1] * 10, [1] * 10, 1)["paired_difference"]
+    assert (paired["mde"], paired["cases_needed"]) == (0.0, None)
+
+
+def test_compare_api_rejects_invalid_min_effect(compare_client) -> None:
+    for bad in (0, 1, -0.1):
+        assert compare_client.post("/internal/metrics/compare", json={"run_ids": ["a", "b"], "min_effect": bad}).status_code == 422

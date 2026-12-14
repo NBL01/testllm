@@ -16,7 +16,7 @@ def client(monkeypatch, tmp_path):
 
 def test_csv_endpoint_and_reports_share_complete_job_evidence(client):
     job = client.post("/evaluation-jobs", json={"model_name": "mock-failing", "limit": 3,
-                     "repeat_count": 2, "submitted_by": "Analyst", "project_name": "Demo"}).json()
+                     "repeat_count": 2, "notes": "Demo"}).json()
     job_id = job["job_id"]
     assert client.get(f"/evaluation-jobs/{job_id}/failed-cases.csv").status_code == 400
     run = client.post(f"/evaluation-jobs/{job_id}/run?wait=true")
@@ -31,6 +31,6 @@ def test_csv_endpoint_and_reports_share_complete_job_evidence(client):
     for endpoint in ["report", "client-report"]:
         response = client.get(f"/evaluation-jobs/{job_id}/{endpoint}").json()
         assert "## Job Context" in response["markdown_report"]
-        for value in [job_id, job["dataset_sha256"], "Analyst", "Demo"]:
+        for value in [job_id, job["dataset_sha256"], "Demo"]:
             assert value in response["markdown_report"]
     assert client.get("/evaluation-jobs/missing/failed-cases.csv").status_code == 404

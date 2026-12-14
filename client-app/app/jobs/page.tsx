@@ -130,23 +130,21 @@ export default function JobsPage() {
                   <th>{t("jobs.col.model")}</th>
                   <th className="col-optional">{t("jobs.col.dataset")}</th>
                   <th>{t("jobs.col.result")}</th>
-                  <th className="col-optional">{t("jobs.col.owner")}</th>
                 </tr>
               </thead>
               <tbody>
                 {jobs.map((job) => {
                   const rate = job.attempts ? (job.passed_attempts ?? 0) / job.attempts : null;
-                  const owner = [job.submitted_by, job.client_name, job.team_name].filter(Boolean).join(" · ");
                   return (
                     <tr key={job.job_id}>
                       <td>
                         {job.status === "completed" && <input type="checkbox" className="row-select"
-                          aria-label={t("jobs.selectForComparison", { name: job.project_name || job.job_id })}
+                          aria-label={t("jobs.selectForComparison", { name: job.job_id })}
                           checked={selected.includes(job.job_id)}
                           disabled={!selected.includes(job.job_id) && selected.length === 2}
                           onChange={event => setSelected(current => event.target.checked ? [...current, job.job_id] : current.filter(id => id !== job.job_id))} />}
                         <Link href={`/jobs/${job.job_id}`}>
-                          <strong>{job.project_name || t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })}</strong>
+                          <strong>{t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })}</strong>
                         </Link>
                         <div className="meta"><code>{job.job_id.slice(0, 8)}</code> · {formatDate(job.created_at, locale)}</div>
                       </td>
@@ -171,7 +169,6 @@ export default function JobsPage() {
                           <Meter small rate={rate} />
                         </>}
                       </td>
-                      <td className="meta col-optional">{owner || "—"}</td>
                     </tr>
                   );
                 })}

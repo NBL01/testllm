@@ -27,10 +27,6 @@ type JobFormState = {
   timeout_seconds: number;
   limit: number;
   notes: string;
-  submitted_by: string;
-  team_name: string;
-  client_name: string;
-  project_name: string;
 };
 
 type StatusFlag = "checking" | "ok" | "down" | "not_checked";
@@ -62,11 +58,7 @@ const defaultState: JobFormState = {
   max_output_tokens: 128,
   timeout_seconds: 30,
   limit: 0,
-  notes: "",
-  submitted_by: "",
-  team_name: "",
-  client_name: "",
-  project_name: ""
+  notes: ""
 };
 
 const defaultStatus: StatusPanelState = {
@@ -563,44 +555,6 @@ export default function NewJobPage() {
           <p className="meta">
             <code>pass^k</code> {t("newJob.passKHintBefore")} <code>temperature = 0</code>{t("newJob.passKHintMiddle")} <code>0.2–0.7</code>{t("newJob.passKHintEnd")}
           </p>
-        </section>
-
-        <section className="grid">
-          <h2>{t("newJob.section.clientMeta")}</h2>
-          <div className="form-grid">
-            <label>
-              {t("newJob.submittedBy")}
-              <input
-                className="input"
-                value={state.submitted_by}
-                onChange={(event) => setState((prev) => ({ ...prev, submitted_by: event.target.value }))}
-              />
-            </label>
-            <label>
-              {t("newJob.teamName")}
-              <input
-                className="input"
-                value={state.team_name}
-                onChange={(event) => setState((prev) => ({ ...prev, team_name: event.target.value }))}
-              />
-            </label>
-            <label>
-              {t("newJob.clientName")}
-              <input
-                className="input"
-                value={state.client_name}
-                onChange={(event) => setState((prev) => ({ ...prev, client_name: event.target.value }))}
-              />
-            </label>
-            <label>
-              {t("newJob.projectName")}
-              <input
-                className="input"
-                value={state.project_name}
-                onChange={(event) => setState((prev) => ({ ...prev, project_name: event.target.value }))}
-              />
-            </label>
-          </div>
         </section>
 
         <label>

@@ -67,10 +67,6 @@ def test_retry_job_can_create_new_draft_copy(monkeypatch, tmp_path) -> None:
             oracle_profile="default",
             repeat_count=2,
             limit=5,
-            submitted_by="qa-user",
-            team_name="reliability",
-            client_name="internal",
-            project_name="retry-service-test",
         )
     )
 
@@ -81,10 +77,6 @@ def test_retry_job_can_create_new_draft_copy(monkeypatch, tmp_path) -> None:
     assert retried.oracle_profile == source.oracle_profile
     assert retried.repeat_count == source.repeat_count
     assert retried.limit == source.limit
-    assert retried.submitted_by == source.submitted_by
-    assert retried.team_name == source.team_name
-    assert retried.client_name == source.client_name
-    assert retried.project_name == source.project_name
 
 
 def test_process_queued_jobs_zero_or_negative_max_defaults_to_one(monkeypatch, tmp_path) -> None:

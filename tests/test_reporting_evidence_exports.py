@@ -77,11 +77,10 @@ def test_markdown_discloses_metric_scope_provenance_and_target():
 
 def test_job_context_helper_accepts_mapping_and_escapes_untrusted_markdown():
     job = dict(job_id="job", provider="mock", model_name="mock-baseline", oracle_profile="default",
-               submitted_by="Alice", team_name="Team", client_name="Client", project_name="Project",
                notes="note\n## forged\n<script>alert(1)</script>", evaluation_mode="regression",
                input_path="sample_test_cases.jsonl", repeat_count=2, status="completed")
     output = markdown.append_job_context("# Original\n", job)
-    for value in ["# Original", "## Job Context", "Alice", "Team", "Client", "Project", "default", "mock-baseline"]:
+    for value in ["# Original", "## Job Context", "default", "mock-baseline"]:
         assert value in output
     assert "\n## forged" not in output
     assert "<script>" not in output
