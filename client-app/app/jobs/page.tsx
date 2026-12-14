@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { getQueueStats, listJobs } from "@/lib/api";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatPercent } from "@/lib/format";
+import { formatDate, formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
 import type { TranslationKey } from "@/lib/i18n";
@@ -143,7 +143,7 @@ export default function JobsPage() {
                           checked={selected.includes(job.job_id)}
                           disabled={!selected.includes(job.job_id) && selected.length === 2}
                           onChange={event => setSelected(current => event.target.checked ? [...current, job.job_id] : current.filter(id => id !== job.job_id))} />}
-                        <Link href={`/jobs/${job.job_id}`}>
+                        <Link href={jobHref(job.job_id)}>
                           <strong>{t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })}</strong>
                         </Link>
                         <div className="meta"><code>{job.job_id.slice(0, 8)}</code> · {formatDate(job.created_at, locale)}</div>

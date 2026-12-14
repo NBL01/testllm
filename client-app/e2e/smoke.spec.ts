@@ -33,7 +33,7 @@ test('mock preset draft runs against FastAPI and exposes evidence and exports', 
   expect(created).toMatchObject({ status: 'draft', provider: 'mock', model_name: 'mock-failing',
     input_path: 'data/raw/sample_test_cases.jsonl', linked_run_id: null });
   await expect(page.getByText('Draft evaluation job created.', { exact: true })).toBeVisible();
-  await page.locator(`a[href="/jobs/${created.job_id}"]`).click();
+  await page.locator(`a[href="/jobs/detail/?id=${created.job_id}"]`).click();
   await expect(page.getByText('draft', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Run Evaluation', exact: true }).click();
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -82,7 +82,7 @@ test('mock preset draft runs against FastAPI and exposes evidence and exports', 
   await page.getByRole('button', { name: 'Retry + Queue New Job', exact: true }).click();
   const retry = await (await retryResponse).json();
   expect(retry).toMatchObject({ source_job_id: created.job_id, status: 'queued', dataset_sha256: created.dataset_sha256 });
-  await expect(page).toHaveURL(`/jobs/${retry.job_id}`);
+  await expect(page).toHaveURL(`/jobs/detail/?id=${retry.job_id}`);
   await page.getByRole('button', { name: 'Run This Queued Job', exact: true }).click();
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(errors).toEqual([]);
@@ -92,7 +92,7 @@ test('create and run starts the job immediately and redirects to detail', async 
   await openDraft(page);
   await expect(page.getByLabel('Repeat count')).toHaveValue('3');
   await page.getByRole('button', { name: 'Create and Run', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
+  await expect(page).toHaveURL(/\/jobs\/detail\/\?id=[^&]+$/);
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
@@ -158,7 +158,7 @@ test('job search applies on Enter', async ({ page, request }) => {
   await page.getByLabel('Search').fill(project);
   await page.getByLabel('Search').press('Enter');
   await expect(page.locator('p.meta', { hasText: 'Search:' })).toContainText(project);
-  await expect(page.locator(`a[href="/jobs/${created.job_id}"]`).first()).toBeVisible();
+  await expect(page.locator(`a[href="/jobs/detail/?id=${created.job_id}"]`).first()).toBeVisible();
 });
 
 test('compare shows per-case movement for comparable runs and explains refusals', async ({ page, request }) => {
@@ -169,13 +169,13 @@ test('compare shows per-case movement for comparable runs and explains refusals'
   };
   const failing = await run('mock-failing');
   const baseline = await run('mock-baseline');
-  await page.goto(`/compare?baseline=${failing}&candidate=${baseline}`);
+  await page.goto(`/compare/?baseline=${failing}&candidate=${baseline}`);
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Improvements \(\d+\)$/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Pass rate/ })).toContainText('pts');
 
   const adversarial = await run('mock-baseline', 'data/adversarial/mvp_adversarial_v1.jsonl');
-  await page.goto(`/compare?baseline=${baseline}&candidate=${adversarial}`);
+  await page.goto(`/compare/?baseline=${baseline}&candidate=${adversarial}`);
   await expect(page.getByRole('heading', { name: 'Not Comparable' })).toBeVisible();
   await expect(page.getByText('The frozen dataset contents differ.')).toBeVisible();
 });
@@ -194,7 +194,7 @@ test('two jobs ticked on the board open a comparison in selection order', async 
   await expect(page.getByText('Select one more completed job to compare')).toBeVisible();
   await page.getByLabel(`Select ${candidate} for comparison`).check();
   await page.getByRole('link', { name: 'Compare Selected' }).click();
-  await expect(page).toHaveURL(`/compare?baseline=${baseline}&candidate=${candidate}`);
+  await expect(page).toHaveURL(`/compare/?baseline=${baseline}&candidate=${candidate}`);
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
 });
 
@@ -281,7 +281,7 @@ test('keyboard navigation reaches labeled form controls without horizontal overf
   const back = page.getByRole('link', { name: 'Back to Jobs' });
   await back.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page).toHaveURL(/\/jobs\/$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
 
@@ -293,12 +293,12 @@ test('EN and RU locale switcher works end-to-end across frontend and backend', a
 
   // 1. Create and run a baseline job in EN
   await header.getByRole('link', { name: 'New Job', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/new$/);
+  await expect(page).toHaveURL(/\/jobs\/new\/$/);
   await expect(page.getByRole('combobox', { name: /Dataset preset/i })).toContainText('Curated realistic benchmark');
   await page.getByRole('spinbutton', { name: /Test-case limit/i }).fill('5');
   await page.getByRole('button', { name: 'Create and Run', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
-  const firstJobId = page.url().split('/').pop()!;
+  await expect(page).toHaveURL(/\/jobs\/detail\/\?id=[^&]+$/);
+  const firstJobId = new URL(page.url()).searchParams.get('id')!;
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('main')).toContainText('# LLM Reliability Report');
 
@@ -311,17 +311,17 @@ test('EN and RU locale switcher works end-to-end across frontend and backend', a
 
   // 3. Navigate to /jobs/new in RU, verify Russian backend dataset labels, create & run second job
   await header.getByRole('link', { name: 'Новая задача', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/new$/);
+  await expect(page).toHaveURL(/\/jobs\/new\/$/);
   await expect(page.getByRole('combobox', { name: 'Пресет датасета', exact: true })).toContainText('Курируемый реалистичный бенчмарк');
   await page.getByRole('combobox', { name: 'Название модели', exact: true }).selectOption('mock-noisy');
   await page.getByRole('spinbutton').last().fill('5');
   await page.getByRole('button', { name: 'Создать и запустить', exact: true }).click();
-  await expect(page).toHaveURL(/\/jobs\/(?!new$)[^/]+$/);
-  const secondJobId = page.url().split('/').pop()!;
+  await expect(page).toHaveURL(/\/jobs\/detail\/\?id=[^&]+$/);
+  const secondJobId = new URL(page.url()).searchParams.get('id')!;
   await expect(page.getByText('завершена', { exact: true })).toBeVisible({ timeout: 30_000 });
 
   // 4. Compare both runs in RU, then toggle back to EN and verify persistence
-  await page.goto(`/compare?baseline=${firstJobId}&candidate=${secondJobId}`);
+  await page.goto(`/compare/?baseline=${firstJobId}&candidate=${secondJobId}`);
   await expect(page.getByText('Доля успехов', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/В пределах шума|Статистически значим/i).first()).toBeVisible();
 

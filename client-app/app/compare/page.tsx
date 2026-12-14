@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { compareRuns, getJob, listJobs } from "@/lib/api";
 import { ApiClientError } from "@/lib/apiClient";
-import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatPValue } from "@/lib/format";
+import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatPValue, jobHref } from "@/lib/format";
 import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
@@ -203,8 +203,8 @@ function Compare() {
         <div className="btn-row">
           <button className="btn btn-secondary" type="button" disabled={!baselineId && !candidateId}
             onClick={() => updateSelection(candidateId, baselineId)}>{t("compare.swap")}</button>
-          {baseline && <Link className="btn btn-secondary" href={`/jobs/${baseline.job_id}`}>{t("compare.openBaseline")}</Link>}
-          {candidate && <Link className="btn btn-secondary" href={`/jobs/${candidate.job_id}`}>{t("compare.openCandidate")}</Link>}
+          {baseline && <Link className="btn btn-secondary" href={jobHref(baseline.job_id)}>{t("compare.openBaseline")}</Link>}
+          {candidate && <Link className="btn btn-secondary" href={jobHref(candidate.job_id)}>{t("compare.openCandidate")}</Link>}
         </div>
         {jobsResource.error && <p className="error" role="alert">{t("compare.jobsError")} {jobsResource.error}</p>}
         {!jobsResource.loading && !allJobs.length && !jobsResource.error && <p className="meta">{t("compare.noCompletedJobs")}</p>}

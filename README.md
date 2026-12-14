@@ -18,7 +18,7 @@ python3 -m venv .venv
 npm --prefix client-app ci
 ```
 
-`requirements.lock` installs the exact tested dependency set; `requirements.txt` holds runtime version ranges, and `requirements-dev.txt` adds test and development tools (`pytest`, `matplotlib`).
+`requirements.lock` is the hash-pinned, tested dependency set (Python 3.12, including the `dev` extra); version ranges live in `pyproject.toml`. Regenerate it with the `uv pip compile` command in its header.
 
 Start **two processes**, each in its own terminal at the repository root:
 
@@ -36,13 +36,33 @@ If an existing database requires a legacy timezone, stop and follow the [migrati
 env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
 ```
 
-Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to `/jobs`) and [API docs](http://127.0.0.1:8000/docs).
+Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to `/jobs/`) and [API docs](http://127.0.0.1:8000/docs).
+
+## Install (offline / packaged)
+
+One wheel bundles the static UI and serves it from a single FastAPI process, with no CDN assets and no outbound calls except the model endpoints you configure. Build once where Node is available (the wheel build fails if `client-app/out` is missing):
+
+```bash
+NEXT_PUBLIC_API_BASE_URL="" npm --prefix client-app run build
+.venv/bin/python -m pip wheel . --no-deps -w dist
+```
+
+On the target machine (Python 3.12+), install the wheel and its dependencies from a wheelhouse and start it on loopback:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links wheelhouse --require-hashes -r requirements.lock
+.venv/bin/python -m pip install --no-index --no-deps dist/llm_reliability_analytics-*.whl
+env LLM_RELIABILITY_DB_PATH="$PWD/reliability.duckdb" .venv/bin/llmrel serve
+```
+
+Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). Fill the wheelhouse on a connected machine with `pip download --require-hashes -r requirements.lock -d wheelhouse`. `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are honoured for outbound model calls.
 
 ## First Evaluation
 
 1. Open **New Job** (`/jobs/new`). The featured bundled dataset `data/raw/curated_realistic_v1.jsonl` is pre-selected alongside `mock-baseline`.
 2. Leave `repeat_count` at `3` (the default) to measure `pass^k` and `pass@k`. For real models, raise `temperature` (e.g. `0.2–0.7`) if you want to measure sampling variance — at `temperature = 0`, repeated attempts are nearly identical.
-3. Click **Create and Run** to create the job, freeze its dataset snapshot, start execution immediately, and jump to `/jobs/<job_id>` (or click **Create Draft Job** to review settings before running).
+3. Click **Create and Run** to create the job, freeze its dataset snapshot, start execution immediately, and jump to the job page (`/jobs/detail/?id=<job_id>`) (or click **Create Draft Job** to review settings before running).
 4. Inspect summary metrics, weakest categories, failed attempts, and per-attempt grader traces.
 5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% confidence intervals and exact sign-test verdicts (`improved`, `regressed`, or `within_noise`).
 
@@ -155,7 +175,7 @@ See the [MVP Runbook](docs/MVP_RUNBOOK.md) for environment variables, CORS, back
 | `src/llm_reliability_analytics/storage/` | DuckDB persistence and migrations |
 | `src/llm_reliability_analytics/runner/`, `oracles/` | Provider calls and deterministic graders |
 | `src/llm_reliability_analytics/analytics/`, `reporting/` | Metrics, statistical comparisons, and exports |
-| `tests/` | Python regression suite (install `requirements-dev.txt`; uses isolated DBs) |
+| `tests/` | Python regression suite (install `requirements.lock`; uses isolated DBs) |
 | `data/` | Bundled datasets, fixtures, and local operational data |
 
 See [Architecture](docs/ARCHITECTURE.md) for system boundaries and the [product spec](docs/PRODUCT_DIRECTION_SPEC.md) for the plan.

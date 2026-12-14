@@ -46,24 +46,24 @@ const report = {
 
 function renderDetail(reportPayload, failures = {}, jobPatch = {}) {
   const current = { ...job, ...jobPatch };
-  const { default: Page } = loadSource('../app/jobs/[jobId]/page.tsx', {
+  const { default: Page } = loadSource('../app/jobs/detail/page.tsx', {
     '@/lib/api': {}, '@/lib/apiClient': {},
     'next/link': { default: props => React.createElement('a', props) },
-    'next/navigation': { useRouter: () => ({ push() {} }), useParams: () => ({ jobId: 'job-1' }) },
+    'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams('id=job-1') },
     '@/lib/useRemoteResource': { useRemoteResource: key => ({
       loading: false, error: key?.endsWith(':report') ? failures.report || '' : '',
       data: key === 'job-1' ? current : key?.endsWith(':summary') ? { job: current, report: reportPayload } : null
     }) }
   });
-  return renderToStaticMarkup(React.createElement(Page, { params: { jobId: 'job-1' } }));
+  return renderToStaticMarkup(React.createElement(Page));
 }
 
-test('detail route reads the active client parameter without synchronous page props', () => {
-  const { default: Page } = loadSource('../app/jobs/[jobId]/page.tsx', {
+test('detail route reads the job id from the query string', () => {
+  const { default: Page } = loadSource('../app/jobs/detail/page.tsx', {
     '@/lib/api': {}, '@/lib/apiClient': {},
-    'next/navigation': { useParams: () => ({ jobId: 'active-job' }) }
+    'next/navigation': { useSearchParams: () => new URLSearchParams('id=active-job') }
   });
-  const detail = Page();
+  const detail = Page().props.children.type();
   assert.equal(detail.key, 'active-job');
   assert.equal(detail.props.jobId, 'active-job');
 });
@@ -263,16 +263,16 @@ function textOf(root) {
 function detailHarness(api, status = 'draft') {
   const harness = hookHarness();
   const revisions = [];
-  const { default: Page } = loadSource('../app/jobs/[jobId]/page.tsx', {
+  const { default: Page } = loadSource('../app/jobs/detail/page.tsx', {
     react: harness.hooks, '@/lib/api': api, '@/lib/apiClient': {},
     'next/link': { default: () => null },
-    'next/navigation': { useRouter: () => ({ push() {} }), useParams: () => ({ jobId: 'job-1' }) },
+    'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams('id=job-1') },
     '@/lib/useRemoteResource': { useRemoteResource: (key, load, refresh, pollMs) => {
       if (key === 'job-1') revisions.push({ refresh, pollMs });
       return { loading: false, error: '', data: key === 'job-1' ? { ...job, status, linked_run_id: null } : null };
     } }
   });
-  const Component = Page({ params: { jobId: 'job-1' } }).type;
+  const Component = Page().props.children.type().type;
   const render = () => harness.render(() => Component({ jobId: 'job-1' }));
   const button = (tree, label) => elements(tree).find(element => element.type === 'button' && textOf(element) === label);
   return { ...harness, render, button, revisions };
@@ -379,7 +379,7 @@ test('new job defaults to 3 repeats and Create and Run creates, starts, and navi
   await started.promise;
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, [['create', 3], ['run', 'job-new-1']]);
-  assert.equal(navigated, '/jobs/job-new-1');
+  assert.equal(navigated, '/jobs/detail/?id=job-new-1');
   harness.cleanup();
 });
 

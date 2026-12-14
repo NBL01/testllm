@@ -11,7 +11,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:13000',
+    baseURL: 'http://127.0.0.1:18000',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block'
@@ -20,20 +20,11 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile-chromium', use: { ...devices['Pixel 7'] } }
   ],
-  webServer: [
-    {
-      command: 'node e2e/server.cjs backend',
-      url: 'http://127.0.0.1:18000/health',
-      reuseExistingServer: false,
-      timeout: 30_000,
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 }
-    },
-    {
-      command: 'node e2e/server.cjs client',
-      url: 'http://127.0.0.1:13000/jobs',
-      reuseExistingServer: false,
-      timeout: 180_000,
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 }
-    }
-  ]
+  webServer: {
+    command: 'node e2e/server.cjs',
+    url: 'http://127.0.0.1:18000/jobs/',
+    reuseExistingServer: false,
+    timeout: 240_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 }
+  }
 });

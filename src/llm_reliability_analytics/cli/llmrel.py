@@ -1,0 +1,232 @@
+"""`llmrel`: serve the API, or run one evaluation job as a CI gate (exit codes in docs/MVP_RUNBOOK.md)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
+from llm_reliability_analytics.models.domain import TestResult
+from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
+from llm_reliability_analytics.workflow.evaluation_jobs import (
+    EmptyDatasetError,
+    EvaluationJobCreate,
+    create_job,
+    get_run_evidence,
+    run_job,
+)
+from llm_reliability_analytics.workflow.service import run_report_workflow
+
+SCHEMA_VERSION = 1
+EXIT_REGRESSION, EXIT_INTERRUPTED, EXIT_RUNTIME, EXIT_USAGE, EXIT_EMPTY = 1, 2, 3, 4, 5
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
+
+
+class _Exit(Exception):
+    def __init__(self, code: int, reason: str):
+        super().__init__(reason)
+        self.code, self.reason = code, reason
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="llmrel", description="LLM reliability tester.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    serve = commands.add_parser("serve", help="Start the API server.")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    run = commands.add_parser("run", help="Run one evaluation job and gate on the result.")
+    run.add_argument("--job", required=True, type=Path, help="JSON file shaped like POST /evaluation-jobs.")
+    run.add_argument("--out", required=True, type=Path, help="Where to write run.json.")
+    run.add_argument("--db", type=Path, help="DuckDB file (default: llmrel.duckdb next to the job file).")
+    run.add_argument("--baseline", type=Path, help="run.json of an earlier run to compare against.")
+    run.add_argument("--junit", type=Path)
+    run.add_argument("--summary-md", type=Path)
+    run.add_argument("--min-pass-rate", type=float)
+    run.add_argument("--min-effect", type=float, default=0.10)
+    run.add_argument("--fail-on-inconclusive", action="store_true")
+    return parser
+
+
+def _load_json(path: Path, what: str) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise _Exit(EXIT_USAGE, f"cannot read {what} {path}: {exc}") from exc
+
+
+def _load_baseline(path: Path) -> tuple[dict[str, Any], list[TestResult]]:
+    data = _load_json(path, "baseline")
+    try:
+        if data["schema_version"] != SCHEMA_VERSION:
+            raise ValueError(f"unsupported schema_version {data['schema_version']}")
+        return data["run"], [TestResult.model_validate(item) for item in data["results"]]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _Exit(EXIT_USAGE, f"baseline {path} is not a valid run.json: {exc}") from exc
+
+
+def _gate(name: str, status: str, message: str) -> dict[str, str]:
+    return {"name": name, "status": status, "message": message}
+
+
+def _pass_rate_gate(report, minimum: float) -> dict[str, str]:
+    low, high = report.pass_rate_ci_low, report.pass_rate_ci_high
+    interval = "" if low is None or high is None else f" (95% CI {low:.3f}-{high:.3f})"
+    text = f"pass rate {report.accuracy:.3f}{interval} vs minimum {minimum:.3f}"
+    return _gate("min-pass-rate", "failed" if report.accuracy < minimum else "passed", text)
+
+
+def _baseline_gate(comparison: dict[str, Any], fail_on_inconclusive: bool) -> dict[str, str]:
+    sig, paired = comparison["statistical_significance"], comparison["paired_difference"]
+    text = (f"{sig['verdict']}: {sig['regressed_cases']} cases worse, {sig['improved_cases']} better, "
+            f"sign test p={sig['p_value']}")
+    if paired:
+        text += f", mean difference {paired['mean']:+.3f} (95% CI {paired['ci_low']:+.3f} to {paired['ci_high']:+.3f})"
+    if sig["verdict"] == "regressed":
+        return _gate("baseline-regression", "failed", text)
+    if sig["verdict"] == "inconclusive":
+        return _gate("baseline-regression", "failed" if fail_on_inconclusive else "inconclusive", text)
+    return _gate("baseline-regression", "passed", text)
+
+
+def _write_junit(path: Path, gates: list[dict[str, str]]) -> None:
+    counts = {status: sum(g["status"] == status for g in gates) for status in ("failed", "error", "inconclusive")}
+    suite = ET.Element("testsuite", name="llmrel", tests=str(len(gates)), failures=str(counts["failed"]),
+                       errors=str(counts["error"]), skipped=str(counts["inconclusive"]))
+    for gate in gates:
+        case = ET.SubElement(suite, "testcase", classname="llmrel", name=gate["name"])
+        message = gate["message"]
+        if gate["status"] == "failed":
+            ET.SubElement(case, "failure", message=message).text = message
+        elif gate["status"] == "error":
+            ET.SubElement(case, "error", message=message).text = message
+        elif gate["status"] == "inconclusive":
+            ET.SubElement(case, "skipped", message=f"inconclusive: {message}")
+        if gate["status"] != "passed":
+            ET.SubElement(case, "system-out").text = message
+    ET.indent(suite)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
+
+
+def _decide(gates: list[dict[str, str]]) -> tuple[int, str]:
+    failed = [g for g in gates if g["status"] == "failed"]
+    if failed:
+        return EXIT_REGRESSION, "; ".join(f"{g['name']}: {g['message']}" for g in failed)
+    inconclusive = [g for g in gates if g["status"] == "inconclusive"]
+    if inconclusive:
+        return 0, "inconclusive, not failing: " + "; ".join(g["message"] for g in inconclusive)
+    return 0, "all gates passed"
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+
+
+def _execute(args: argparse.Namespace) -> int:
+    try:
+        payload = EvaluationJobCreate.model_validate(_load_json(args.job, "job"))
+    except ValidationError as exc:
+        raise _Exit(EXIT_USAGE, f"invalid job file {args.job}: {exc}") from exc
+    if not 0 < args.min_effect < 1 or (args.min_pass_rate is not None and not 0 <= args.min_pass_rate <= 1):
+        raise _Exit(EXIT_USAGE, "--min-effect must be in (0, 1) and --min-pass-rate in [0, 1].")
+    baseline = _load_baseline(args.baseline) if args.baseline else None
+
+    os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.job.resolve().parent / "llmrel.duckdb")
+    try:
+        job = create_job(payload)
+    except EmptyDatasetError as exc:
+        raise _Exit(EXIT_EMPTY, str(exc)) from exc
+    except ValueError as exc:
+        raise _Exit(EXIT_USAGE, f"job rejected: {exc}") from exc
+    try:
+        job = run_job(job.job_id).job
+    # Ponytail: an interrupted job stays `running` in the CLI database; API startup recovery marks it failed.
+    except Exception as exc:  # noqa: BLE001 - run_job already persisted the failure on the job
+        raise _Exit(EXIT_RUNTIME, f"run failed: {exc}") from exc
+    if job.status != "completed":
+        raise _Exit(EXIT_RUNTIME, f"run ended {job.status}: {job.failure_reason or 'no reason recorded'}")
+
+    run_row, results = get_run_evidence(job.linked_run_id)
+    if not results:
+        raise _Exit(EXIT_EMPTY, "run produced no results")
+    run_row["metadata"] = {k: v for k, v in json_object(run_row["metadata"]).items() if k != "dataset_snapshot"}
+    run_report = run_report_workflow(job.linked_run_id)
+
+    gates: list[dict[str, str]] = []
+    comparison = None
+    if args.min_pass_rate is not None:
+        gates.append(_pass_rate_gate(run_report.report, args.min_pass_rate))
+    if baseline:
+        verdict = eligibility({"baseline": baseline[0], "candidate": run_row},
+                              {"baseline": baseline[1], "candidate": results})
+        comparison = {"eligibility": verdict, "case_changes": None, "statistical_significance": None,
+                      "paired_difference": None}
+        if verdict["eligible"]:
+            comparison.update(compare_runs(baseline[1], results, args.min_effect))
+            gates.append(_baseline_gate(comparison, args.fail_on_inconclusive))
+        else:
+            gates.append(_gate("baseline-regression", "error", "baseline not eligible: " + "; ".join(verdict["issues"])))
+    if not gates:
+        gates.append(_gate("run-completed", "passed", "run completed; no gates configured"))
+
+    if any(g["status"] == "error" for g in gates):
+        code, reason = EXIT_USAGE, next(g["message"] for g in gates if g["status"] == "error")
+    else:
+        code, reason = _decide(gates)
+    _write_json(args.out, {
+        "schema_version": SCHEMA_VERSION,
+        "job": job.model_dump(mode="json", exclude={"dataset_snapshot"}),
+        "run": run_row,
+        "results": [row.model_dump(mode="json") for row in results],
+        "report": run_report.report.model_dump(mode="json"),
+        "comparison": comparison,
+        "decision": {"exit_code": code, "reason": reason},
+    })
+    if args.junit:
+        _write_junit(args.junit, gates)
+    if args.summary_md:
+        lines = [f"# Gate decision: exit {code}", "", reason, ""]
+        lines += [f"- {g['name']} ({g['status']}): {g['message']}" for g in gates] + [""]
+        args.summary_md.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_md.write_text("\n".join(lines) + append_job_context(render_markdown_report(run_report), job),
+                                   encoding="utf-8")
+    print(f"llmrel: exit {code}: {reason}", file=sys.stderr if code else sys.stdout)
+    return code
+
+
+def _run(args: argparse.Namespace) -> int:
+    try:
+        return _execute(args)
+    except (_Exit, KeyboardInterrupt) as exc:
+        code, reason = (exc.code, exc.reason) if isinstance(exc, _Exit) else (EXIT_INTERRUPTED, "interrupted")
+        if args.junit:
+            _write_junit(args.junit, [_gate("run-completed", "error", reason)])
+        print(f"llmrel: exit {code}: {reason}", file=sys.stderr)
+        return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "serve":
+        import uvicorn
+
+        uvicorn.run("llm_reliability_analytics.main:app", host=args.host, port=args.port)
+        return 0
+    return _run(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

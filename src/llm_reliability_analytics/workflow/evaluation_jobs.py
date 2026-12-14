@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
-from llm_reliability_analytics.models.domain import TestCase
+from llm_reliability_analytics.models.domain import TestCase, TestResult
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
@@ -201,9 +201,15 @@ class EvaluationJobConflictError(ValueError):
     """Raised when the job's current state rejects a lifecycle action."""
 
 
+class EmptyDatasetError(ValueError):
+    """Raised when a dataset file holds no valid cases and no invalid rows."""
+
+
 def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
     _validate_job_create_payload(payload)
     cases, summary = load_test_cases(payload.input_path)
+    if not cases and not summary.invalid_rows:
+        raise EmptyDatasetError("Dataset contains no test cases.")
     if not cases or summary.invalid_rows:
         raise ValueError(f"Dataset must contain valid cases only ({summary.invalid_rows} invalid rows).")
     if len({case.id for case in cases}) != len(cases):
@@ -423,6 +429,20 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
         raise EvaluationJobNotFoundError(f"Evaluation job not found after completion update: {job_id}")
 
     return EvaluationJobRunResult(job=completed, result=result)
+
+
+def get_run_evidence(run_id: str) -> tuple[dict[str, Any], list[TestResult]]:
+    """The stored test_runs row and attempt results of a run, as the comparison rules read them."""
+    conn = get_connection()
+    try:
+        cursor = conn.execute("SELECT * FROM test_runs WHERE id = ?", [run_id])
+        row = cursor.fetchone()
+        if row is None:
+            raise EvaluationJobNotFoundError(f"Run not found: {run_id}")
+        run = dict(zip([column[0] for column in cursor.description], row))
+    finally:
+        conn.close()
+    return run, fetch_results_for_run(run_id)
 
 
 def _execution_target(provider: str) -> tuple[str, Literal["mock", "real_local", "real_api"]]:

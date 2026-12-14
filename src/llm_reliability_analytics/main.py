@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager, contextmanager
 import fcntl
 import os
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from llm_reliability_analytics.api.routes import router
 from llm_reliability_analytics.api.internal import router as internal_router
@@ -58,3 +60,8 @@ app.add_middleware(
 
 app.include_router(router)
 app.include_router(internal_router)
+
+# Mounted last so API path operations win; skipped without a build, so the two-process dev setup still works.
+ui_dir = Path(os.getenv("LLM_RELIABILITY_UI_DIR") or Path(__file__).parent / "ui")
+if ui_dir.is_dir():
+    app.mount("/", StaticFiles(directory=ui_dir, html=True), name="ui")

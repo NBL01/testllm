@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   cancelJob, duplicateJob, getJob, getJobClientReport, getJobFailedCases, getJobFailedCasesCsv,
   getJobReport, getJobSummary, getJobTraces, retryJob, runJob
 } from "@/lib/api";
 import { saveDownload } from "@/lib/apiClient";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatModel, formatMs, formatPercent } from "@/lib/format";
+import { formatDate, formatModel, formatMs, formatPercent, jobHref } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
@@ -84,9 +84,13 @@ function Evidence({ trace }: { trace: TraceRecord }) {
 }
 
 export default function JobDetailPage() {
-  const params = useParams<{ jobId: string }>();
+  return <Suspense fallback={null}><JobDetailRoute /></Suspense>;
+}
+
+function JobDetailRoute() {
+  const jobId = useSearchParams().get("id") ?? "";
   // A route change owns fresh action locks, filters, and async lifetimes.
-  return <JobDetail key={params.jobId} jobId={params.jobId} />;
+  return jobId ? <JobDetail key={jobId} jobId={jobId} /> : null;
 }
 
 function JobDetail({ jobId }: { jobId: string }) {
@@ -154,7 +158,7 @@ function JobDetail({ jobId }: { jobId: string }) {
     try {
       const result = await execute();
       if (mounted.current && navigate) {
-        router.push(`/jobs/${(result as { job_id: string }).job_id}`);
+        router.push(jobHref((result as { job_id: string }).job_id));
         navigating = true;
       }
     } catch (error) {
@@ -254,7 +258,7 @@ function JobDetail({ jobId }: { jobId: string }) {
               duration: asDuration(job.started_at, job.completed_at, locale)
             })}. {t("detail.oracleLabelNote")} <code>{job.oracle_profile}</code> {t("detail.oracleLabelNoteEnd")}
           </p>
-          {job.source_job_id && <p className="meta">{t("detail.sourceJob")} <Link href={`/jobs/${job.source_job_id}`}><u>{job.source_job_id}</u></Link></p>}
+          {job.source_job_id && <p className="meta">{t("detail.sourceJob")} <Link href={jobHref(job.source_job_id)}><u>{job.source_job_id}</u></Link></p>}
           {job.dataset_sha256 && <p className="meta">{t("detail.datasetSha")} <code>{job.dataset_sha256}</code></p>}
           {job.failure_reason && <p className="error" role="alert">{t("detail.failureReason")} {job.failure_reason}</p>}
           {job.notes && <p className="meta">{t("detail.notes")} {job.notes}</p>}

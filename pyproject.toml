@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llm-reliability-analytics"
+version = "0.1.0"
+description = "Local reliability tester for LLM and RAG systems"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110,<1.0",
+    "uvicorn>=0.27,<1.0",
+    "pydantic>=2.6,<3.0",
+    "duckdb>=1.5,<2.0",
+    "pandas>=2.2,<3.0",
+    "httpx>=0.27,<1.0",
+    "jsonschema>=4.0,<5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "matplotlib>=3.8,<4.0",
+    "pytest>=8.0,<9.0",
+]
+
+[project.scripts]
+llmrel = "llm_reliability_analytics.cli.llmrel:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/llm_reliability_analytics"]
+
+# force-include fails the build when client-app/out is missing, so a wheel never ships without the UI.
+[tool.hatch.build.targets.wheel.force-include]
+"client-app/out" = "llm_reliability_analytics/ui"

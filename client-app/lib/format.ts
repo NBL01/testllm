@@ -44,3 +44,8 @@ export function formatPValue(p: number, locale: Locale = getActiveLocale()): str
   if (!Number.isFinite(p)) return `p = ${translate(locale, "common.na")}`;
   return p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(3)}`;
 }
+
+/** Job detail is one static page; the job id travels in the query string. */
+export function jobHref(jobId: string): string {
+  return `/jobs/detail/?id=${encodeURIComponent(jobId)}`;
+}

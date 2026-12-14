@@ -21,7 +21,6 @@ FORBIDDEN = {
 # Ponytail: known violations kept as explicit pairs; delete a line when its import is removed.
 ALLOWED = {
     ("api.internal", "storage.db"),
-    ("api.internal", "storage.duckdb_store"),
     ("api.routes", "runner.llm_client"),
     ("api.routes", "runner.ollama_client"),
     ("api.routes", "storage.duckdb_store"),

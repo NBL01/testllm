@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport, compute_reliability_report
 from llm_reliability_analytics.models.domain import TestResult
-from llm_reliability_analytics.storage.db import get_connection, get_db_path
-from llm_reliability_analytics.storage.duckdb_store import fetch_results_for_run
+from llm_reliability_analytics.storage.db import get_db_path
+from llm_reliability_analytics.workflow.evaluation_jobs import EvaluationJobNotFoundError, get_run_evidence
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
@@ -34,22 +34,14 @@ def _metric_context(run_ids: list[str]) -> tuple[dict[str, dict], dict[str, list
     if not get_db_path().is_file():
         raise HTTPException(status_code=503, detail="Backend database is unavailable.")
     try:
-        conn = get_connection()
-        try:
-            placeholders = ", ".join("?" for _ in run_ids)
-            cursor = conn.execute(f"SELECT * FROM test_runs WHERE id IN ({placeholders})", run_ids)
-            columns = [column[0] for column in cursor.description]
-            runs = {row["id"]: row for row in (dict(zip(columns, values)) for values in cursor.fetchall())}
-        finally:
-            conn.close()
-        missing = [run_id for run_id in run_ids if run_id not in runs]
-        if missing:
-            raise HTTPException(status_code=404, detail=f"Run not found: {', '.join(missing)}")
         # Ponytail: selected runs are materialized in memory; use paged aggregation for large histories.
-        results = {run_id: fetch_results_for_run(run_id) for run_id in run_ids}
+        evidence = {run_id: get_run_evidence(run_id) for run_id in run_ids}
+    except EvaluationJobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except duckdb.Error as exc:
         raise HTTPException(status_code=503, detail="Backend database could not be read.") from exc
-    return runs, results
+    return ({run_id: run for run_id, (run, _) in evidence.items()},
+            {run_id: rows for run_id, (_, rows) in evidence.items()})
 
 
 def _report_for(run_id: str, runs: dict[str, dict], results: dict[str, list[TestResult]]) -> ReliabilityReport:

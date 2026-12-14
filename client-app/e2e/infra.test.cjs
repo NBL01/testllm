@@ -17,21 +17,25 @@ test('production build fetches no remote fonts', () => {
   assert.doesNotMatch(layout, /next\/font\/google/);
 });
 
-test('backend launch always overrides inherited database and CORS settings', () => {
-  const { createBackendLaunch } = require('./server.cjs');
-  const launch = createBackendLaunch({
+test('e2e launch builds a same-origin export into a temp copy and overrides inherited settings', () => {
+  const { createLaunch } = require('./server.cjs');
+  const launch = createLaunch({
     LLM_RELIABILITY_DB_PATH: '/production/never-touch.duckdb',
-    LLM_RELIABILITY_CORS_ORIGINS: 'https://production.invalid'
+    LLM_RELIABILITY_UI_DIR: '/production/never-serve',
+    NEXT_PUBLIC_API_BASE_URL: 'https://production.invalid'
   });
   try {
     assert.equal(launch.command, path.resolve(__dirname, '../../.venv/bin/python'));
     assert.deepEqual(launch.args, ['-m', 'uvicorn', 'llm_reliability_analytics.main:app',
       '--app-dir', 'src', '--host', '127.0.0.1', '--port', '18000']);
     assert.equal(launch.cwd, path.resolve(__dirname, '../..'));
-    assert.equal(launch.env.LLM_RELIABILITY_CORS_ORIGINS, 'http://127.0.0.1:13000');
     assert.ok(launch.directory.startsWith(path.join(os.tmpdir(), 'reliability-e2e-')));
+    assert.equal(launch.buildCwd, path.join(launch.directory, 'client'));
+    assert.equal(launch.env.NEXT_PUBLIC_API_BASE_URL, '');
+    assert.equal(launch.env.LLM_RELIABILITY_UI_DIR, path.join(launch.buildCwd, 'out'));
     assert.equal(launch.env.LLM_RELIABILITY_DB_PATH, path.join(launch.directory, 'test.duckdb'));
     assert.equal(fs.existsSync(launch.env.LLM_RELIABILITY_DB_PATH), false);
+    assert.equal(fs.existsSync(path.join(launch.buildCwd, '.env.local')), false);
   } finally {
     launch.cleanup();
   }

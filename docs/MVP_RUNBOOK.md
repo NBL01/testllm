@@ -35,8 +35,9 @@ python3 -m venv .venv
 npm --prefix client-app ci
 ```
 
-`requirements.lock` installs the exact tested dependency set used by CI;
-`requirements.txt` keeps version ranges as the input for deliberate upgrades.
+`requirements.lock` is the hash-pinned dependency set used by CI (including the
+`dev` extra); `pyproject.toml` keeps the version ranges as the input for deliberate
+upgrades (`uv pip compile`, command in the lockfile header).
 
 Start each server in a separate terminal at the repository root. The supported
 stack consists of **two processes**:
@@ -49,7 +50,7 @@ env LLM_RELIABILITY_DB_PATH="$PWD/data/reliability.duckdb" .venv/bin/python -m u
 env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
 ```
 
-Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs`) and
+Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs/`) and
 [API documentation](http://127.0.0.1:8000/docs).
 Navigation in the client top bar links Jobs, Compare, and New job.
 `GET /health` confirms HTTP availability.
@@ -240,6 +241,55 @@ may differ only when both runs are real executions (`ollama` vs `openai_compatib
 comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Read the measurement notes alongside the
 headline values; mock latency is simulated, not a real provider benchmark.
+
+## CI gate
+
+`llmrel run` runs one evaluation job and exits non-zero when the gate fails:
+
+```bash
+llmrel run --job job.json --out run.json \
+  --baseline baseline/run.json --junit llmrel-junit.xml --summary-md llmrel-summary.md \
+  --min-pass-rate 0.8 [--min-effect 0.10] [--fail-on-inconclusive] [--db PATH]
+```
+
+`job.json` has the shape of `POST /evaluation-jobs`. The CLI opens its own database
+(`--db`, default `llmrel.duckdb` next to the job file), so do not run it on a database the
+API server is using; in CI use a fresh file per job. `run.json` of an accepted run is the
+next baseline; it is compared with the same eligibility rules as `/compare`.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Gate passed, or inconclusive (JUnit `<skipped>`) unless `--fail-on-inconclusive` |
+| 1 | Significant regression versus the baseline, or `--min-pass-rate` violated |
+| 2 | Interrupted |
+| 3 | Run failed (for example an unreachable endpoint); "could not measure" never exits 0 |
+| 4 | Usage or job error, unreadable baseline, or baseline not eligible (reason on stderr) |
+| 5 | Empty dataset or no results |
+
+JUnit holds one test case per active gate and a `<failure>` only for a gate violation.
+
+GitHub Actions (baseline committed at `baseline/run.json`):
+
+```yaml
+- run: llmrel run --job job.json --out run.json
+        --baseline baseline/run.json --junit llmrel-junit.xml --min-pass-rate 0.8
+- uses: actions/upload-artifact@v4
+  if: always()
+  with: {name: llmrel, path: "run.json\nllmrel-junit.xml"}
+```
+
+GitLab CI (restore the baseline from the previous pipeline's artifact or commit it):
+
+```yaml
+llmrel:
+  script:
+    - llmrel run --job job.json --out run.json
+      --baseline baseline/run.json --junit llmrel-junit.xml --min-pass-rate 0.8
+  artifacts:
+    when: always
+    paths: [run.json]
+    reports: {junit: llmrel-junit.xml}
+```
 
 ## Isolated verification
 

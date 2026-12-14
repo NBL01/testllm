@@ -1,6 +1,6 @@
 import { getActiveLocale, translate } from "./i18n";
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 type ApiErrorKind =
   | "backend_unreachable"

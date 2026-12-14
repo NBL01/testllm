@@ -7,6 +7,7 @@ import { createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/ap
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
 import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
 import { validateJobNumbers } from "@/lib/jobForm";
+import { jobHref } from "@/lib/format";
 import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
 import { Notice, PageHeader } from "@/app/ui";
 
@@ -288,7 +289,7 @@ export default function NewJobPage() {
       setSuccessJobId(job.job_id);
       if (startImmediately) {
         await runJob(job.job_id);
-        router.push(`/jobs/${job.job_id}`);
+        router.push(jobHref(job.job_id));
       }
     } catch (error) {
       if (!createdJobId) submitLock.current = false;
@@ -585,7 +586,7 @@ export default function NewJobPage() {
           <Notice tone="success" title={t("newJob.draftCreatedTitle")} role="status">
             <p className="meta">job_id: <code>{successJobId}</code></p>
             <div className="btn-row">
-              <Link className="btn btn-primary" href={`/jobs/${successJobId}`}>{t("newJob.viewJob")}</Link>
+              <Link className="btn btn-primary" href={jobHref(successJobId)}>{t("newJob.viewJob")}</Link>
             </div>
           </Notice>
         )}

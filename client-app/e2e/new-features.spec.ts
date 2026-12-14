@@ -23,7 +23,7 @@ test('failure triage chips filter failed attempts by error type and restore tota
   })).json();
   expect((await request.post(`${api}/evaluation-jobs/${job.job_id}/run?wait=true`)).ok()).toBeTruthy();
 
-  await page.goto(`/jobs/${job.job_id}`);
+  await page.goto(`/jobs/detail/?id=${job.job_id}`);
   await expect(page.getByText('completed', { exact: true })).toBeVisible();
 
   const failedSection = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Failed Attempts/ }) });
@@ -70,7 +70,7 @@ test('comparable draft duplicates job with another model and opens comparison wi
   })).json();
   expect((await request.post(`${api}/evaluation-jobs/${sourceJob.job_id}/run?wait=true`)).ok()).toBeTruthy();
 
-  await page.goto(`/jobs/${sourceJob.job_id}`);
+  await page.goto(`/jobs/detail/?id=${sourceJob.job_id}`);
   await expect(page.getByText('completed', { exact: true })).toBeVisible();
 
   const details = page.locator('details.notes', { hasText: 'Run the same evaluation with another model' });
@@ -79,15 +79,15 @@ test('comparable draft duplicates job with another model and opens comparison wi
   await details.getByLabel('Model', { exact: true }).fill('mock-baseline');
 
   await details.getByRole('button', { name: 'Create Comparable Draft', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/jobs/(?!${sourceJob.job_id})[0-9a-f-]+$`));
-  const newJobId = page.url().split('/jobs/')[1].split(/[?#]/)[0];
+  await expect(page).toHaveURL(new RegExp(`/jobs/detail/\\?id=(?!${sourceJob.job_id})[0-9a-f-]+$`));
+  const newJobId = new URL(page.url()).searchParams.get('id')!;
 
   await expect(page.getByText('draft', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Run Evaluation', exact: true }).click();
   await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole('link', { name: 'Compare with Source', exact: true }).click();
-  await expect(page).toHaveURL(`/compare?baseline=${sourceJob.job_id}&candidate=${newJobId}`);
+  await expect(page).toHaveURL(`/compare/?baseline=${sourceJob.job_id}&candidate=${newJobId}`);
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
 });
 
@@ -103,7 +103,7 @@ test('compare URL state updates on swap and shows error for unknown job', async 
   const jobA = await runJob('mock-failing');
   const jobB = await runJob('mock-baseline');
 
-  await page.goto(`/compare?baseline=${jobA}&candidate=${jobB}`);
+  await page.goto(`/compare/?baseline=${jobA}&candidate=${jobB}`);
   const baselinePicker = page.locator('label').filter({ hasText: /^Baseline/ }).locator('select');
   const candidatePicker = page.locator('label').filter({ hasText: /^Candidate/ }).locator('select');
 
@@ -112,12 +112,12 @@ test('compare URL state updates on swap and shows error for unknown job', async 
   const labelB = await candidatePicker.locator('option:checked').innerText();
 
   await page.getByRole('button', { name: 'Swap', exact: true }).click();
-  await expect(page).toHaveURL(`/compare?baseline=${jobB}&candidate=${jobA}`);
+  await expect(page).toHaveURL(`/compare/?baseline=${jobB}&candidate=${jobA}`);
   await expect(baselinePicker).toHaveValue(jobB);
   await expect(baselinePicker.locator('option:checked')).toHaveText(labelB);
 
   const unknownId = 'unknown-id-999999';
-  await page.goto(`/compare?baseline=${unknownId}&candidate=${jobB}`);
+  await page.goto(`/compare/?baseline=${unknownId}&candidate=${jobB}`);
   await expect(page.getByText(`Job ${unknownId} was not found or has no completed run.`)).toBeVisible();
 });
 
@@ -133,11 +133,11 @@ test('no horizontal overflow on completed job page and compare result page', asy
   const jobA = await runJob('mock-failing');
   const jobB = await runJob('mock-baseline');
 
-  await page.goto(`/jobs/${jobA}`);
+  await page.goto(`/jobs/detail/?id=${jobA}`);
   await expect(page.getByText('completed', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
-  await page.goto(`/compare?baseline=${jobA}&candidate=${jobB}`);
+  await page.goto(`/compare/?baseline=${jobA}&candidate=${jobB}`);
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

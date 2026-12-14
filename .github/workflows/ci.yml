@@ -26,7 +26,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.lock
       - run: python -m venv .venv
-      - run: .venv/bin/python -m pip install -r requirements.lock
+      - run: .venv/bin/python -m pip install --require-hashes -r requirements.lock
       - run: .venv/bin/python -m pytest -q --junitxml=test-results/python.xml
         env:
           # The runner context exists only at step level, not in job-level env.
@@ -60,7 +60,7 @@ jobs:
           cache-dependency-path: requirements.lock
       - run: python -m venv .venv
         working-directory: .
-      - run: .venv/bin/python -m pip install -r requirements.lock
+      - run: .venv/bin/python -m pip install --require-hashes -r requirements.lock
         working-directory: .
       - run: npm ci
       - run: npm audit --audit-level=moderate
