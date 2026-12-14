@@ -43,6 +43,8 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | User-set `model_version` label on jobs and runs; different versions are comparable | 5d1f655 |
 | Comparison logic in `analytics/comparison.py`, paired difference, MDE, `inconclusive` verdict, `tests/test_architecture.py` (WS3) | 97df1a5 |
 | Client metadata removed from form, API, board, reports and search; columns kept (WS5) | 97df1a5 |
+| Static export served by FastAPI, `pyproject.toml` wheel with the UI, hash-pinned 3.12 lock, DuckDB >= 1.5 (WS0) | f1629e7 |
+| `llmrel run` CI gate with exit codes, `run.json`, JUnit and Markdown summary (WS4) | f1629e7 |
 
 ## 2. Layers and module map
 
@@ -62,11 +64,13 @@ are further implementations of it.
 **Where the code stands (checked 2026-12-14):**
 
 - Domain is clean. `models`, `oracles` and `analytics` import only each other. Comparison
-  logic lives in `analytics/comparison.py`; `api/internal.py` only loads data (97df1a5).
+  logic lives in `analytics/comparison.py`; `api/internal.py` loads runs through
+  `workflow.get_run_evidence`, the same function the CLI gate uses.
 - `tests/test_architecture.py` enforces the table. Its allowlist holds today's known
-  violations: `api.internal` and `api.routes` import `storage`/`runner`, `cli.run_batch`
-  and `cli.generate_candidates` import `runner`, `reporting.markdown` imports
-  `workflow.service`. Delete a line when its import goes.
+  violations: `api.internal` imports `storage.db` (database path), `api.routes` imports
+  `storage`/`runner`, `cli.run_batch` and `cli.generate_candidates` import `runner`,
+  `reporting.markdown` imports `workflow.service`. `cli.llmrel` has none. Delete a line
+  when its import goes.
 
 **One runnable check:** `tests/test_architecture.py` parses imports with `ast` (no new
 dependency), enforces the table above, and holds the known violations as explicit
@@ -78,16 +82,15 @@ deleting its allowlist line.
 ```
 pyproject.toml                         # WS0: hatch build, force-include of the UI bundle, console script
 src/llm_reliability_analytics/
-  analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, permutation, holm, MDE (pure)
+  analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, MDE (pure)
   analytics/recommendation.py          # WS6: recommend() (pure)
   models/target.py                     # WS1: TargetResult (output, error, contexts, tool_calls, token_usage, latency_ms, finish_reason, session_id, raw, metadata)
   models/config.py                     # WS2: RunConfig, TargetConfig (pydantic; also source of the JSON Schema)
   runner/http_target.py                # WS1: HTTP template target
   runner/python_target.py              # WS1: module:function target (P2)
   config.py                            # WS2: YAML loader, env-name secret resolution
-  cli/run.py                           # WS4: llmrel run (gate)
+  cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
   ingestion/otlp_json.py               # WS7: OTLP-JSON mapper (P2)
-  api/static_ui.py                     # WS0: serve the bundled UI
 client-app/app/FirstRunGuide.tsx       # WS6
 ```
 
@@ -95,7 +98,26 @@ client-app/app/FirstRunGuide.tsx       # WS6
 
 Each acceptance criterion must be checked by a runnable test or command.
 
-### WS0: Packaging blockers (P0)
+### WS0: Packaging blockers (P0, done in f1629e7)
+
+**Done** with these deviations from the plan below:
+
+- `/` goes to `/jobs/` from a client page (`app/page.tsx`), not a FastAPI route, so the
+  dev setup and the packaged app behave the same.
+- Plain `StaticFiles(html=True)` mounted last in `main.py` (`LLM_RELIABILITY_UI_DIR`,
+  else the packaged `ui/`); no subclass. Every URL is an exported file (the detail page
+  takes `?id=`), so no `index.html` fallback is needed and a missing asset stays 404.
+- `pyproject.toml` is the only source of version ranges; `requirements.txt` and
+  `requirements-dev.txt` are deleted, and the lock is compiled from `pyproject.toml`.
+- No `truststore` (new dependency): httpx honours `SSL_CERT_FILE`. Ponytail: the OS
+  trust store is not read automatically. Upgrade path: a `truststore` SSL context.
+- DuckDB floor raised to 1.5. On 1.4.4, reopening a file and writing to a table with a
+  primary key leaked a 256 KiB block per connection (about 33 MiB per job; the defence
+  database reached 530 MiB, 3.8 MiB after `COPY FROM DATABASE`). `tests/test_storage_size.py`
+  fails on 1.4.4 and passes on 1.5.6.
+- Playwright now runs product mode: one FastAPI process serving the export on port 18000.
+
+**Original plan:**
 
 Without these nothing installs or runs in a locked-down network (report: "four concrete
 packaging blockers"). Verified against the code on 2026-12-11.
@@ -105,7 +127,7 @@ packaging blockers"). Verified against the code on 2026-12-11.
 | Static export | `client-app/next.config.mjs` defines `redirects()`; `app/jobs/[jobId]` is a dynamic route | Delete `redirects()`; serve `/` to `/jobs/` from a FastAPI path operation; move the detail page to `/jobs/detail?id=...` with `useSearchParams()` inside `<Suspense>`; set `output: 'export'` and `trailingSlash: true` |
 | `apiClient` fallback | `client-app/lib/apiClient.ts` line 3 uses `\|\|`, so an empty base URL falls back to `localhost:8000` | Use `??` so an empty variable means same-origin |
 | Serving | FastAPI serves no UI; CORS middleware exists for the two-process dev setup | `api/static_ui.py`: a `StaticFiles` subclass that returns `index.html` on 404 for GET (the report could not confirm `app.frontend()` on the current `fastapi>=0.110` pin). Path operations win over the static mount |
-| Lockfile | `requirements.lock` has 0 `sha256` lines and says "Resolved ... Python 3.14.10", while CI targets 3.12 | Regenerate on 3.12 with hashes (`uv pip compile requirements.txt --python-version 3.12 --generate-hashes`) |
+| Lockfile | `requirements.lock` has 0 `sha256` lines and says "Resolved ... Python 3.14.10", while CI targets 3.12 | Regenerate on 3.12 with hashes (`uv pip compile pyproject.toml --extra dev --python-version 3.12 --generate-hashes`) |
 | No `pyproject.toml` | Install is `pip install -r` plus an npm build | Add `pyproject.toml` with hatch `force-include` of `client-app/out` (it fails the build when the path is missing; `artifacts` would silently ship a UI-less wheel) and a `llmrel` console script |
 | Egress and TLS | Plain `httpx.Client` calls | Default bind `127.0.0.1`. Pass a `truststore` SSL context to the `httpx.Client` calls so corporate roots work. `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` already work through httpx. Do **not** add a `verify=False` switch |
 
@@ -173,7 +195,7 @@ failures are recorded, never fatal.
   line.
 - **Schema:** `models/config.py` is the single source. A script writes
   `docs/llmrel.schema.json` from it for the `yaml-language-server` modeline.
-- **Dependency:** PyYAML is not in `requirements.txt` today. Add it (`yaml.safe_load`
+- **Dependency:** PyYAML is not in `pyproject.toml` today. Add it (`yaml.safe_load`
   only). Ponytail: no Jinja templating beyond `{{prompt}}` and `{{seed}}` substitution
   by plain string replace. Ceiling: conditional templates. Upgrade path: Jinja2
   `SandboxedEnvironment` with `StrictUndefined`.
@@ -242,7 +264,18 @@ cluster.
 - Defence deck and cheat-sheet labels use "exact sign test" and the per-case intervals, or
   carry the caveat. Done when the owner confirms the deck.
 
-### WS4: CLI gate (P0)
+### WS4: CLI gate (P0, done in f1629e7)
+
+**Done** in `cli/llmrel.py` with these deviations from the plan below:
+
+- `--job job.json` (the `POST /evaluation-jobs` body) instead of `--config llmrel.yaml`
+  until WS2 and open question 6 settle the config format; `--min-effect` passes through to
+  `compare_runs`.
+- `--junit-items` not built; per-case outcomes are in `run.json`.
+- No retries and no cache, because `run_job` has neither; exit 3 covers a failed run.
+- Runbook has GitHub and GitLab snippets; Jenkins and Azure stay P1.
+
+**Original plan:**
 
 `llmrel run --config llmrel.yaml [--baseline baseline/run.json] --out run.json --junit
 llmrel-junit.xml --summary-md llmrel-summary.md [--junit-items FILE] [--min-pass-rate X]
@@ -395,8 +428,8 @@ app and runs the demo job.
 | Priority | Work | Depends on |
 | --- | --- | --- |
 | Done | WS3 statistics remainder and `test_architecture.py` (97df1a5) | none |
-| P0 | WS0 packaging blockers | none |
-| P0 | WS4 CLI gate | WS3 (decision logic) |
+| Done | WS0 packaging blockers (f1629e7) | none |
+| Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
 | P1 | WS2 config and dataset schema (fingerprint fix first) | none |
 | P1 | WS1 target adapters, fingerprint, config `seed` | WS2 |
