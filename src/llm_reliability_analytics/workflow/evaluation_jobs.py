@@ -18,8 +18,11 @@ import duckdb
 from pydantic import BaseModel
 
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
+from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
+from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestCase, TestResult
+from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
@@ -205,7 +208,35 @@ class EmptyDatasetError(ValueError):
     """Raised when a dataset file holds no valid cases and no invalid rows."""
 
 
+def _resolve_target(target_id: str | None) -> tuple[RunConfig | None, TargetConfig | None]:
+    """The one mode rule: built-in mode takes no target; with a config loaded every job names one."""
+    config = loaded_config()
+    if config is None:
+        if target_id is not None:
+            raise ValueError("target_id needs a config file; set LLM_RELIABILITY_CONFIG or start with `llmrel serve --config`.")
+        return None, None
+    ids = ", ".join(item.id for item in config.targets)
+    if target_id is None:
+        raise ValueError(f"target_id is required when a config is loaded; available: {ids}")
+    for target in config.targets:
+        if target.id == target_id:
+            return config, target
+    raise ValueError(f"Unknown target '{target_id}'; available: {ids}")
+
+
+def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
+    config, target = _resolve_target(payload.target_id)
+    if config is None or target is None:
+        return payload
+    if target.provider == "openai_compatible":
+        resolve_endpoint(target)  # fails early on a missing key; the resolved key is discarded
+    defaults = {name: value for name, value in config.defaults.job_fields().items() if name not in payload.model_fields_set}
+    return payload.model_copy(update={**defaults, "provider": target.provider, "model_name": target.model,
+                                      "model_version": payload.model_version or target.model_version})
+
+
 def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
+    payload = _apply_target(payload)
     _validate_job_create_payload(payload)
     cases, summary = load_test_cases(payload.input_path)
     if not cases and not summary.invalid_rows:
@@ -231,23 +262,25 @@ def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
 
 
 def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None,
-                  model_version: str | None = None) -> EvaluationJob:
-    """Copy a job's frozen snapshot and settings into a new draft; optionally swap only the model,
-    which keeps the pair comparable by construction."""
+                  model_version: str | None = None, target_id: str | None = None) -> EvaluationJob:
+    """Copy a job's frozen snapshot and settings into a new draft; optionally swap only the model
+    (or, with a config loaded, the target), which keeps the pair comparable by construction."""
     source = get_job(job_id)
+    model_name = (model_name or "").strip()
+    if target_id is not None and (provider or model_name):
+        raise ValueError("provider and model_name cannot be combined with target_id.")
     new_provider = provider or source.provider
-    if new_provider != source.provider and not (model_name or "").strip():
+    if new_provider != source.provider and not model_name:
         raise ValueError("model_name is required when changing the provider.")
-    new_model = (model_name or "").strip() or source.model_name
-    if (new_provider, new_model) != (source.provider, source.model_name):
-        _validate_model_choice(new_provider, new_model)
-    new_version = (model_version or "").strip() or source.model_version
-    _validate_model_version(new_version)
+    keep_target = not (provider or model_name)
     payload = EvaluationJobCreate(
         input_path=source.input_path,
-        provider=cast(Literal["mock", "ollama", "local", "openai_compatible"], new_provider),
-        model_name=new_model,
-        model_version=new_version,
+        provider=cast(Provider, new_provider),
+        model_name=model_name or source.model_name,
+        model_version=(model_version or "").strip() or ("" if target_id is not None else source.model_version),
+        target_id=target_id if target_id is not None else (source.target_id if keep_target else None),
+        seed=source.seed,
+        top_p=source.top_p,
         dataset_version=source.dataset_version,
         evaluation_mode=cast(
             Literal["regression", "exploratory", "adversarial", "trace_replay"],
@@ -261,6 +294,13 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
         limit=source.limit,
         notes=source.notes,
     )
+    payload = _apply_target(payload)
+    if (payload.provider, payload.model_name) != (source.provider, source.model_name):
+        if target_id is None and payload.target_id is not None:
+            raise ValueError(f"Target '{payload.target_id}' is now {payload.provider}/{payload.model_name}, but the job was created "
+                             f"for {source.provider}/{source.model_name}; pass target_id to move the copy onto it.")
+        _validate_model_choice(payload.provider, payload.model_name)
+    _validate_model_version(payload.model_version)
     if not source.dataset_snapshot:
         return create_job(payload)
     duplicated = create_evaluation_job(payload, dataset_sha256=source.dataset_sha256,
@@ -332,7 +372,6 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
         raise ValueError("This job was created before dataset snapshots existed. Duplicate it to freeze current inputs.")
     run_id = str(uuid4())
     run_name, run_group_id = f"evaluation-job-{job_id[:8]}", f"evaluation-job:{job_id}"
-    seed = 42
     started_at = datetime.now(timezone.utc)
     conn = get_connection()
     try:
@@ -352,7 +391,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             repeat_count=job.repeat_count, mode=_execution_target(job.provider)[1],
             notes=job.notes, run_group_id=run_group_id, repetition_index=1,
             metadata={"job_id": job_id, "dataset_sha256": job.dataset_sha256,
-                      "configuration": {**job.model_dump(mode="json", exclude={"dataset_snapshot"}), "seed": seed},
+                      "configuration": job.model_dump(mode="json", exclude={"dataset_snapshot"}),
                       "dataset_snapshot": job.dataset_snapshot},
             run_id=run_id, connection=conn)
         conn.execute("COMMIT")
@@ -375,6 +414,10 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
     with _progress_lock:
         _progress[job_id] = (0, len(refreshed.dataset_snapshot) * refreshed.repeat_count)
     try:
+        _, target = _resolve_target(refreshed.target_id)
+        if target is not None and (target.provider, target.model) != (refreshed.provider, refreshed.model_name):
+            raise ValueError(f"Target '{target.id}' is now {target.provider}/{target.model}, but the job was created for "
+                             f"{refreshed.provider}/{refreshed.model_name}; create a new job.")
         result = run_batch_workflow(
             input_path=refreshed.input_path,
             prepared_cases=[TestCase.model_validate(case) for case in refreshed.dataset_snapshot],
@@ -392,7 +435,9 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             run_group_id=run_group_id,
             limit=refreshed.limit,
             repeats_per_case=refreshed.repeat_count,
-            seed=seed,
+            seed=refreshed.seed,
+            top_p=refreshed.top_p,
+            target=target,
             on_attempt=_track_progress(job_id),
         )
     except Exception as exc:  # noqa: BLE001 - persist failure before bubbling error

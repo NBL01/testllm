@@ -5,6 +5,7 @@ import os
 
 import httpx
 
+from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     BaseLLMClient,
     LLMAuthenticationError,
@@ -25,6 +26,23 @@ def configured_base_url() -> str:
     return os.getenv(BASE_URL_ENV, "").strip().rstrip("/") or DEFAULT_BASE_URL
 
 
+def resolve_endpoint(target: TargetConfig) -> dict[str, str]:
+    """Client keyword arguments for a configured target; the key is read from its env var now and never stored."""
+    where = f"targets.{target.id}.api_key_env"
+    if target.api_key_env:
+        var, key_source = target.api_key_env, f"{target.api_key_env} ({where})"
+    elif target.base_url:  # The global key is only for the global endpoint; never send it to a configured host.
+        var, key_source = None, where
+    else:
+        var, key_source = API_KEY_ENV, API_KEY_ENV
+    api_key = os.getenv(var, "").strip() if var else ""
+    if target.api_key_env and not api_key:
+        raise ValueError(f"{where}: environment variable {var} is not set")
+    if not (api_key.isascii() and api_key.isprintable()):
+        raise ValueError(f"{where}: environment variable {var} must hold a printable ASCII key")
+    return {"base_url": target.base_url or configured_base_url(), "api_key": api_key, "key_source": key_source}
+
+
 @dataclass
 class OpenAICompatibleClient(BaseLLMClient):
     """Client for OpenAI-compatible chat-completions endpoints."""
@@ -33,9 +51,11 @@ class OpenAICompatibleClient(BaseLLMClient):
     temperature: float = 0.0
     max_output_tokens: int = 128
     timeout_seconds: float = 30.0
-    # The base URL and key come ONLY from server environment, never from request payloads (trust boundary: prevents the UI from redirecting a key or making the server call arbitrary hosts).
+    top_p: float | None = None
+    # Base URL and key come only from the server environment or server config, never from request payloads.
     base_url: str = field(default_factory=configured_base_url)
     api_key: str = field(default_factory=lambda: os.getenv(API_KEY_ENV, "").strip(), repr=False)
+    key_source: str = API_KEY_ENV
 
     def __post_init__(self) -> None:
         self.base_url = self.base_url.strip().rstrip("/")
@@ -54,6 +74,8 @@ class OpenAICompatibleClient(BaseLLMClient):
         }
         if seed is not None:
             request_payload["seed"] = seed
+        if self.top_p is not None:
+            request_payload["top_p"] = float(self.top_p)
         headers: dict[str, str] = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -78,7 +100,7 @@ class OpenAICompatibleClient(BaseLLMClient):
 
         if response.status_code in (401, 403):
             raise LLMAuthenticationError(
-                f"OpenAI-compatible endpoint rejected credentials (HTTP {response.status_code}); set {API_KEY_ENV}."
+                f"OpenAI-compatible endpoint rejected credentials (HTTP {response.status_code}); set {self.key_source}."
             )
         if response.status_code == 404:
             raise LLMModelNotFoundError(

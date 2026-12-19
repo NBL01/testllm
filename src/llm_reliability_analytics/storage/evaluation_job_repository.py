@@ -9,7 +9,15 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from llm_reliability_analytics.models.config import MaxOutputTokens, Provider, RepeatCount, Temperature, TimeoutSeconds
+from llm_reliability_analytics.models.config import (
+    MaxOutputTokens,
+    Provider,
+    RepeatCount,
+    Seed,
+    Temperature,
+    TimeoutSeconds,
+    TopP,
+)
 from llm_reliability_analytics.storage.db import get_connection, initialize_schema
 
 EvaluationJobStatus = Literal["draft", "queued", "running", "completed", "failed", "canceled"]
@@ -37,6 +45,9 @@ class EvaluationJob(BaseModel):
     source_job_id: str | None = None
     queued_at: datetime | None = None
     model_version: str = "n/a"
+    target_id: str | None = None
+    seed: int = 42
+    top_p: float | None = None
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -58,6 +69,17 @@ class EvaluationJobCreate(BaseModel):
     repeat_count: RepeatCount = 1
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""
+    target_id: str | None = None
+    seed: Seed = 42
+    top_p: TopP | None = None
+
+
+_JOB_COLUMNS = """
+    job_id, status, input_path, provider, model_name, dataset_version, evaluation_mode, oracle_profile,
+    temperature, max_output_tokens, timeout_seconds, repeat_count, test_case_limit, notes, linked_run_id,
+    failure_reason, created_at, started_at, completed_at, updated_at, dataset_sha256, dataset_snapshot,
+    source_job_id, queued_at, model_version, target_id, seed, top_p
+"""
 
 
 def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", dataset_snapshot=None, source_job_id=None) -> EvaluationJob:
@@ -83,34 +105,16 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
         repeat_count=int(payload.repeat_count),
         limit=payload.limit,
         notes=payload.notes.strip(),
+        target_id=payload.target_id,
+        seed=payload.seed,
+        top_p=payload.top_p,
         created_at=now,
         updated_at=now,
     )
     conn.execute(
-        """
-        INSERT INTO evaluation_jobs (
-            job_id,
-            status,
-            input_path,
-            provider,
-            model_name,
-            dataset_version,
-            evaluation_mode,
-            oracle_profile,
-            temperature,
-            max_output_tokens,
-            timeout_seconds,
-            repeat_count,
-            test_case_limit,
-            notes,
-            linked_run_id,
-            failure_reason,
-            created_at,
-            started_at,
-            completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        f"""
+        INSERT INTO evaluation_jobs ({_JOB_COLUMNS})
+        VALUES ({", ".join("?" for _ in _JOB_COLUMNS.split(","))});
         """,
         [
             job.job_id,
@@ -133,7 +137,14 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             job.started_at,
             job.completed_at,
             job.updated_at,
-            job.dataset_sha256, json.dumps(job.dataset_snapshot), job.source_job_id, job.queued_at, job.model_version,
+            job.dataset_sha256,
+            json.dumps(job.dataset_snapshot),
+            job.source_job_id,
+            job.queued_at,
+            job.model_version,
+            job.target_id,
+            job.seed,
+            job.top_p,
         ],
     )
     conn.close()
@@ -144,28 +155,8 @@ def get_evaluation_job(job_id: str) -> EvaluationJob | None:
     initialize_schema()
     conn = get_connection()
     row = conn.execute(
-        """
-        SELECT
-            job_id,
-            status,
-            input_path,
-            provider,
-            model_name,
-            dataset_version,
-            evaluation_mode,
-            oracle_profile,
-            temperature,
-            max_output_tokens,
-            timeout_seconds,
-            repeat_count,
-            test_case_limit,
-            notes,
-            linked_run_id,
-            failure_reason,
-            created_at,
-            started_at,
-            completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
+        f"""
+        SELECT {_JOB_COLUMNS}
         FROM evaluation_jobs
         WHERE job_id = ?;
         """,
@@ -213,27 +204,7 @@ def list_evaluation_jobs(
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     rows = conn.execute(
         f"""
-        SELECT
-            job_id,
-            status,
-            input_path,
-            provider,
-            model_name,
-            dataset_version,
-            evaluation_mode,
-            oracle_profile,
-            temperature,
-            max_output_tokens,
-            timeout_seconds,
-            repeat_count,
-            test_case_limit,
-            notes,
-            linked_run_id,
-            failure_reason,
-            created_at,
-            started_at,
-            completed_at,
-            updated_at, dataset_sha256, dataset_snapshot, source_job_id, queued_at, model_version
+        SELECT {_JOB_COLUMNS}
         FROM evaluation_jobs
         {where_sql}
         ORDER BY {resolved_sort_by} {resolved_sort_order}, job_id {resolved_sort_order}
@@ -361,4 +332,7 @@ def _row_to_job(row: tuple) -> EvaluationJob:
         source_job_id=row[22],
         queued_at=row[23],
         model_version=row[24] or "n/a",
+        target_id=row[25],
+        seed=int(row[26]) if row[26] is not None else 42,  # 42 was hard-coded before seed became a column
+        top_p=float(row[27]) if row[27] is not None else None,
     )

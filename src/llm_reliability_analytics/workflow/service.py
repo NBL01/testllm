@@ -23,6 +23,7 @@ from llm_reliability_analytics.analytics.reliability import (
 )
 from llm_reliability_analytics.datasets.trace_loader import load_trace_replay_test_cases
 from llm_reliability_analytics.ingestion.loader import load_test_cases
+from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.models.domain import (
     ErrorTaxonomy,
     TestCase,
@@ -90,6 +91,8 @@ def run_batch_workflow(
     prepared_cases: list[TestCase] | None = None,
     execution_run=None,
     on_attempt: Callable[[int, int], bool] | None = None,
+    top_p: float | None = None,
+    target: TargetConfig | None = None,
 ) -> RunBatchWorkflowResult:
     if repeats_per_case < 1:
         raise ValueError("repeats_per_case must be >= 1")
@@ -125,6 +128,8 @@ def run_batch_workflow(
         repeats_per_case=repeats_per_case,
         execution_run=execution_run,
         on_attempt=on_attempt,
+        top_p=top_p,
+        target=target,
     )
 
 
@@ -222,6 +227,8 @@ def _run_prepared_test_cases(
     repeats_per_case: int,
     execution_run=None,
     on_attempt: Callable[[int, int], bool] | None = None,
+    top_p: float | None = None,
+    target: TargetConfig | None = None,
 ) -> RunBatchWorkflowResult:
     effective_mock_mode = mode if mode is not None else mock_mode
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
@@ -272,6 +279,8 @@ def _run_prepared_test_cases(
             timeout_seconds=timeout_seconds,
             mock_mode=effective_mock_mode,
             seed=seed,
+            top_p=top_p,
+            target=target,
         )
         _validate_local_model_availability(
             llm_client=llm_client,

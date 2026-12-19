@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
-from llm_reliability_analytics.ingestion.config_loader import ConfigError, load_config
+from llm_reliability_analytics.ingestion.config_loader import CONFIG_ENV, ConfigError, load_config
 from llm_reliability_analytics.models.config import DatasetConfig, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="Start the API server.")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--config", type=Path, help="llmrel.yaml whose targets the API serves (sets LLM_RELIABILITY_CONFIG).")
     run = commands.add_parser("run", help="Run one evaluation job and gate on the result.")
     run.add_argument("--config", required=True, type=Path, help="llmrel.yaml (see `llmrel schema`).")
     run.add_argument("--target", help="Target id; may be omitted when the config has one target.")
@@ -72,12 +73,8 @@ def _select(items: list[Any], wanted: str | None, kind: str) -> Any:
     raise _Exit(EXIT_USAGE, f"{why}; available: {', '.join(item.id for item in items)}")
 
 
-def _job_payload(config: RunConfig, target: TargetConfig, dataset: DatasetConfig) -> EvaluationJobCreate:
-    return EvaluationJobCreate(
-        input_path=dataset.path, dataset_version=dataset.version, limit=dataset.limit,
-        provider=target.provider, model_name=target.model, model_version=target.model_version,
-        temperature=config.defaults.temperature, max_output_tokens=config.defaults.max_tokens,
-        repeat_count=config.defaults.repeat_count, timeout_seconds=config.defaults.timeout)
+def _job_payload(target: TargetConfig, dataset: DatasetConfig) -> EvaluationJobCreate:
+    return EvaluationJobCreate(input_path=dataset.path, dataset_version=dataset.version, limit=dataset.limit, target_id=target.id)
 
 
 def _load_json(path: Path, what: str) -> Any:
@@ -161,12 +158,13 @@ def _execute(args: argparse.Namespace) -> int:
         config = load_config(args.config)
     except ConfigError as exc:
         raise _Exit(EXIT_USAGE, str(exc)) from exc
-    payload = _job_payload(config, _select(config.targets, args.target, "target"),
+    payload = _job_payload(_select(config.targets, args.target, "target"),
                            _select(config.datasets, args.dataset, "dataset"))
     if not 0 < args.min_effect < 1 or (args.min_pass_rate is not None and not 0 <= args.min_pass_rate <= 1):
         raise _Exit(EXIT_USAGE, "--min-effect must be in (0, 1) and --min-pass-rate in [0, 1].")
     baseline = _load_baseline(args.baseline) if args.baseline else None
 
+    os.environ[CONFIG_ENV] = str(args.config.resolve())
     os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.config.resolve().parent / "llmrel.duckdb")
     try:
         job = create_job(payload)
@@ -246,6 +244,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
+        if args.config:
+            try:
+                load_config(args.config)
+            except ConfigError as exc:
+                print(f"llmrel: exit {EXIT_USAGE}: {exc}", file=sys.stderr)
+                return EXIT_USAGE
+            os.environ[CONFIG_ENV] = str(args.config.resolve())
         uvicorn.run("llm_reliability_analytics.main:app", host=args.host, port=args.port)
         return 0
     if args.command == "schema":

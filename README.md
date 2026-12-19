@@ -80,6 +80,8 @@ For `openai_compatible`, configure the server environment (never the browser):
 - `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`)
 - `LLM_RELIABILITY_OPENAI_API_KEY` (optional Bearer token; never sent to the browser or echoed in errors)
 
+For several endpoints, start the API with `llmrel serve --config llmrel.yaml` (sets `LLM_RELIABILITY_CONFIG`): each `openai_compatible` target then carries its own `base_url` and `api_key_env` (an env var name), and jobs select a target by id. See `docs/MVP_RUNBOOK.md`.
+
 There is no automatic fallback to mock when a real provider fails: missing models, bad credentials, or unreachable endpoints fail the job while keeping any attempts already scored, and timeouts record as failed attempts.
 
 Bundled datasets listed by the API catalog:
@@ -146,7 +148,7 @@ Headline metrics are disaggregated with no composite score:
 
 `pass^k` and `pass@k` require `k >= 2` attempts per case (otherwise `N/A`).
 
-Run comparison (`/compare`) computes per-case flips and an exact two-sided sign test on cases whose pass count changed (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). It also reports the paired difference (mean per-case pass-fraction change with a 95% t-interval) and the minimum detectable difference (MDE, 80% power); the verdict is `inconclusive` instead of `within_noise` when the sign test is not significant and either the MDE exceeds the effect you care about (`min_effect`, default 10 points) or fewer than 6 cases changed, and `cases_needed` estimates how many cases would detect that effect. The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
+Run comparison (`/compare`) computes per-case flips and an exact two-sided sign test on cases whose pass count changed (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). It also reports the paired difference (mean per-case pass-fraction change with a 95% t-interval) and the minimum detectable difference (MDE, 80% power); the verdict is `inconclusive` instead of `within_noise` when the sign test is not significant and either the MDE exceeds the effect you care about (`min_effect`, default 10 points) or fewer than 6 cases changed, and `cases_needed` estimates how many cases would detect that effect. The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, top_p, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
 
 ## Operational Details, Queue CLI & Report Semantics
 

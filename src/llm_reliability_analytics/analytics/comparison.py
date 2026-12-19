@@ -49,6 +49,8 @@ def eligibility(runs: dict[str, dict], results: dict[str, list[TestResult]]) -> 
             issues.append(f"unknown {key}")
         elif any(value != values[0] for value in values[1:]):
             issues.append(key)
+    if len({config.get("top_p") for config in configurations}) > 1:  # unset on both sides is equal, so old runs stay comparable
+        issues.append("top_p")
 
     evidence = []
     oracle_configs = []

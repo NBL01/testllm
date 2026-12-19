@@ -64,6 +64,7 @@ Navigation in the client top bar links Jobs, Compare, and New job.
 | `LLM_RELIABILITY_CORS_ORIGINS` | API | Comma-separated origins; defaults to `http://localhost:3000,http://127.0.0.1:3000`. |
 | `LLM_RELIABILITY_OPENAI_BASE_URL` | API | Base URL for `openai_compatible` provider; defaults to `http://127.0.0.1:11434/v1` (local Ollama). |
 | `LLM_RELIABILITY_OPENAI_API_KEY` | API | Optional Bearer token for `openai_compatible` provider; default empty. Read only by the backend server, never from requests or the browser; not echoed in errors. Paid endpoints are opt-in. |
+| `LLM_RELIABILITY_CONFIG` | API | Path to an `llmrel.yaml` (see CI gate below), set by `llmrel serve --config FILE` after validating it. With it, jobs must name a `target_id`; targets supply provider, model, endpoint and key. Unset: the built-in providers above, unchanged. |
 | `NEXT_PUBLIC_API_BASE_URL` | Next.js browser client | `http://localhost:8000`; configure before starting development or building production assets. |
 | `LLM_RELIABILITY_API_BASE_URL` | Queue CLI only | `http://127.0.0.1:8000`. |
 | `LLM_RELIABILITY_API_ACTION_TIMEOUT_SECONDS` | Queue CLI only | `3600`; transport timeout for synchronous queue processing (`?wait=true`). |
@@ -86,7 +87,7 @@ Supported providers:
 - `mock-noisy`: Seeded answer perturbations; some normalize to the same scored answer.
 - `mock-failing`: Simulated per-attempt generation errors, useful for evidence/export checks.
 - `ollama` / `local`: Native Ollama API at `127.0.0.1:11434`; the chosen model must be installed and reachable.
-- `openai_compatible`: POST `{base}/chat/completions` on any OpenAI-compatible server (vLLM, LM Studio, OpenAI, OpenRouter, Ollama `/v1`). Base URL from `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`), optional key from `LLM_RELIABILITY_OPENAI_API_KEY` sent as a Bearer token. Both read only from the API server environment, never from requests or the browser; the key is not echoed in errors. Paid endpoints are opt-in. Model names are free text in the create form. Live check on 2026-11-21: `qwen2.5:0.5b` on local Ollama completed 10/10 attempts both natively and via `openai_compatible` through the async path.
+- `openai_compatible`: POST `{base}/chat/completions` on any OpenAI-compatible server (vLLM, LM Studio, OpenAI, OpenRouter, Ollama `/v1`). Base URL from `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`), optional key from `LLM_RELIABILITY_OPENAI_API_KEY` sent as a Bearer token. Both read only from the API server environment, never from requests or the browser; the key is not echoed in errors. Paid endpoints are opt-in. Model names are free text in the create form. With a config loaded, a target's own `base_url` and `api_key_env` replace these two variables (below). Live check on 2026-11-21: `qwen2.5:0.5b` on local Ollama completed 10/10 attempts both natively and via `openai_compatible` through the async path.
 
 Job creation saves the effective normalized case snapshot and SHA-256. The hash
 describes the snapshot after limit and version resolution, not source-file bytes.
@@ -236,7 +237,7 @@ category, and per-case regressions/improvements. Internal metrics run behind Fas
 reusing persisted results through `fetch_results_for_run` and shared analytics.
 The backend refuses non-comparable runs with HTTP 409 (mismatches in dataset hash/version,
 evaluation mode, per-case oracle configuration, temperature, max tokens, repeat count,
-timeout, seed, or case coverage), and the page explains the reasons. Provider and mode
+timeout, seed, top_p, or case coverage), and the page explains the reasons. Provider and mode
 may differ only when both runs are real executions (`ollama` vs `openai_compatible`);
 comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Read the measurement notes alongside the
@@ -261,6 +262,43 @@ targets:
 datasets:
   - {id: curated, path: data/raw/curated_realistic_v1.jsonl}
 ```
+
+Targets and defaults:
+
+- An `openai_compatible` target may set `base_url`: a literal `http(s)` URL with no embedded
+  credentials, query, fragment or whitespace. Omitted, the target uses
+  `LLM_RELIABILITY_OPENAI_BASE_URL`, then local Ollama.
+- `api_key_env` is the NAME of the environment variable that holds the key, in upper snake case
+  such as `VLLM_KEY`; never the key itself. A target with a `base_url` and no `api_key_env` sends
+  no key. The global `LLM_RELIABILITY_OPENAI_API_KEY` is sent only to a target without a `base_url`.
+- Job creation, `llmrel run` (exit 4) and the run itself fail when the named variable is unset or
+  empty (`targets.ID.api_key_env: environment variable NAME is not set`) or holds anything but
+  printable ASCII (`... must hold a printable ASCII key`). The key value is never printed.
+- `defaults.seed` (default 42) is the base seed: attempt n sends `seed + n - 1`. `defaults.top_p`
+  is sent only when set. Both are stored with the run and checked by the comparison rules; two
+  runs that both leave `top_p` unset stay comparable. A seed does not guarantee determinism on
+  batching servers (vLLM, llama.cpp), so measure the noise floor with `repeat_count`.
+
+The API server reads the same file: start it with `llmrel serve --config llmrel.yaml`, or set
+`LLM_RELIABILITY_CONFIG`. With a config loaded:
+
+- Every job names a target: `target_id` on job creation, and optionally on
+  `/evaluation-jobs/{id}/duplicate` to move the copy onto another target. The target decides
+  provider, model and endpoint. The bundled UI form does not select targets yet.
+- The config `defaults` (temperature, max tokens, repeat count, timeout, seed, `top_p`) fill
+  every field the request leaves out.
+- `GET /evaluation-jobs/options` lists `targets` (id, provider, model and model version only) and
+  `defaults`. A request can never set a URL or a key, and keys are never returned. A failure
+  reason may name the endpoint URL and the key variable.
+- The file is re-read on every job create, duplicate, run and options call, so edits apply
+  without a restart. An invalid file makes the options call return 503 with the `file:line`
+  reason, and job calls fail with the same reason.
+- A job runs, and is retried or duplicated as it is, only while its target still has the same
+  provider and model. After the target changes or is removed, the job fails with the reason, and
+  a copy needs an explicit `target_id`, which takes the target's current model and version label.
+- A job without a target (made before the config) cannot be run or retried; duplicate it with a
+  `target_id` to move it onto a target. Without a config, a job that names a target cannot be run
+  or retried either; duplicate it with a provider and model.
 
 Unknown keys, duplicate keys and bad values are rejected with `file:line: dotted.key: reason`.
 `--target` and `--dataset` may be omitted only when the config lists one of each; otherwise

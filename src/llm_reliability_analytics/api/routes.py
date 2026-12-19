@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from llm_reliability_analytics.i18n import resolve_locale
+from llm_reliability_analytics.models.config import Provider
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 
 from llm_reliability_analytics.runner.llm_client import (
@@ -151,9 +152,10 @@ def create_evaluation_job_endpoint(request: EvaluationJobCreate) -> EvaluationJo
 
 class EvaluationJobDuplicateRequest(BaseModel):
     """Optional model swap; everything else, including the frozen dataset, is copied."""
-    provider: Literal["mock", "ollama", "local", "openai_compatible"] | None = None
+    provider: Provider | None = None
     model_name: str | None = None
     model_version: str | None = None
+    target_id: str | None = None
 
 
 @router.post("/evaluation-jobs/{job_id}/duplicate", response_model=EvaluationJob, status_code=201)
@@ -161,7 +163,8 @@ def duplicate_evaluation_job_endpoint(job_id: str, request: EvaluationJobDuplica
     try:
         return duplicate_job(job_id, provider=request.provider if request else None,
                              model_name=request.model_name if request else None,
-                             model_version=request.model_version if request else None)
+                             model_version=request.model_version if request else None,
+                             target_id=request.target_id if request else None)
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -213,7 +216,10 @@ def evaluation_job_options_endpoint(
 ) -> EvaluationJobOptionsResponse:
     locale = resolve_locale(accept_language, lang)
     response.headers["Content-Language"] = locale
-    return get_evaluation_job_options(locale=locale)
+    try:
+        return get_evaluation_job_options(locale=locale)
+    except ValueError as exc:  # a config edited invalid after startup
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/evaluation-jobs/{job_id}", response_model=EvaluationJobView)

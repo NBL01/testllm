@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, localize, normalize_locale
 from llm_reliability_analytics.models.domain import EvaluationMode
 from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, RECOMMENDED_OLLAMA_MODELS
@@ -45,6 +46,13 @@ class DatasetOption(BaseModel):
     evaluation_mode: str
 
 
+class TargetOption(BaseModel):
+    id: str
+    provider: str
+    model: str
+    model_version: str
+
+
 class EvaluationJobOptionsResponse(BaseModel):
     providers: list[str]
     models_by_provider: dict[str, list[str]]
@@ -52,6 +60,8 @@ class EvaluationJobOptionsResponse(BaseModel):
     oracle_profiles: list[str]
     evaluation_modes: list[str]
     openai_compatible_base_url: str
+    targets: list[TargetOption] = Field(default_factory=list)
+    defaults: dict[str, float | int | None] | None = None
     locale: str = DEFAULT_LOCALE
     supported_locales: list[str] = Field(default_factory=lambda: list(SUPPORTED_LOCALES))
 
@@ -67,6 +77,7 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         "openai_compatible": [],  # Free-text model names; the configured endpoint decides what exists.
     }
     evaluation_modes = [mode.value for mode in EvaluationMode]
+    config = loaded_config()
     return EvaluationJobOptionsResponse(
         providers=providers,
         models_by_provider=models_by_provider,
@@ -117,6 +128,9 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,
         openai_compatible_base_url=configured_base_url(),
+        targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version)
+                 for t in config.targets] if config else [],
+        defaults=config.defaults.job_fields() if config else None,
         locale=active_locale,
         supported_locales=list(SUPPORTED_LOCALES),
     )

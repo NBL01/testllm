@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     DEFAULT_LOCAL_MODEL,
     BaseLLMClient,
@@ -9,7 +10,7 @@ from llm_reliability_analytics.runner.llm_client import (
 )
 from llm_reliability_analytics.runner.mock_client import MockLLMClient
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
-from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient
+from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient, resolve_endpoint
 
 MockMode = Literal["deterministic", "semi_random"]
 
@@ -24,6 +25,8 @@ def build_llm_client(
     mock_mode: MockMode = "deterministic",
     seed: int = 42,
     failure_rate: float = 0.0,
+    top_p: float | None = None,
+    target: TargetConfig | None = None,
 ) -> BaseLLMClient:
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
 
@@ -36,6 +39,8 @@ def build_llm_client(
             temperature=temperature,
             max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds,
+            top_p=top_p,
+            **(resolve_endpoint(target) if target is not None else {}),
         )
 
     if execution_mode == "real_local":
@@ -45,6 +50,7 @@ def build_llm_client(
             temperature=temperature,
             max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds,
+            top_p=top_p,
         )
 
     if model_name == "mock-noisy":

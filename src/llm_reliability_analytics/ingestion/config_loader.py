@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,9 @@ import yaml
 from pydantic import ValidationError
 
 from llm_reliability_analytics.models.config import RunConfig
+
+
+CONFIG_ENV = "LLM_RELIABILITY_CONFIG"
 
 
 class ConfigError(ValueError):
@@ -63,7 +67,7 @@ def load_config(path: str | Path) -> RunConfig:
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         problem = getattr(exc, "problem", None) or str(exc)
-        raise ConfigError(f"{path}:{mark.line + 1 if mark else 1}: invalid YAML: {problem}") from exc
+        raise ConfigError(f"{path}:{mark.line + 1 if mark else 1}: invalid YAML: {problem}") from None  # the chained PyYAML error prints the source line
     if not isinstance(data, dict) or root is None:
         raise ConfigError(f"{path}:1: the top level must be a mapping with version, targets and datasets")
     duplicates = _duplicate_keys(root)
@@ -78,3 +82,9 @@ def load_config(path: str | Path) -> RunConfig:
     base = path.resolve().parent
     return config.model_copy(update={"datasets": [
         dataset.model_copy(update={"path": str(base / dataset.path)}) for dataset in config.datasets]})
+
+
+def loaded_config() -> RunConfig | None:
+    """The config named by LLM_RELIABILITY_CONFIG, read fresh each call; None when unset."""
+    path = os.getenv(CONFIG_ENV, "").strip()
+    return load_config(path) if path else None

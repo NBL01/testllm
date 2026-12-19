@@ -4,10 +4,19 @@ targets:
   - id: mock
     provider: mock
     model: mock-baseline
+  # A served model: base_url is a literal URL, api_key_env is the NAME of the env var holding the key.
+  # - id: vllm
+  #   provider: openai_compatible
+  #   model: meta-llama/Llama-3.1-8B-Instruct
+  #   model_version: "0.01"
+  #   base_url: http://gpu-box:8000/v1
+  #   api_key_env: VLLM_API_KEY
 defaults:
   temperature: 0
   max_tokens: 128
   repeat_count: 3
+  seed: 42
+  # top_p: 0.9
 datasets:
   - id: curated
     path: ../data/raw/curated_realistic_v1.jsonl

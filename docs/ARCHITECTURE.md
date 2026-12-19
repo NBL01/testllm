@@ -110,14 +110,15 @@ defaults unless the case config requests stricter behavior.
 Mock job IDs have distinct behavior: baseline deterministic rules/hash fallback,
 noisy seeded perturbations, and failing simulated generation errors. Reproducibility
 depends on the seed and ordered prompts/attempts. New job execution records and
-passes use seed `42` explicitly; older/direct batch records may lack that field.
+passes use the job's seed (default `42`) explicitly; older/direct batch records may lack that field.
 Mock latency must not be compared to real-provider performance as though measured
 on the same basis.
 
 For `openai_compatible`, the base URL is configured via `LLM_RELIABILITY_OPENAI_BASE_URL`
 (default `http://127.0.0.1:11434/v1`), and an optional key is read from
 `LLM_RELIABILITY_OPENAI_API_KEY` sent as a Bearer token. Both are read only from the API
-server environment, never from requests or the browser; the key is not echoed in errors.
+server environment or, with a config loaded, from the target's `base_url` / `api_key_env`,
+never from requests or the browser; the key is not echoed in errors.
 Paid endpoints are opt-in by setting these variables. Model names are free text in the create form.
 and via `openai_compatible` through the async path.
 
@@ -156,7 +157,7 @@ category, and per-case regressions/improvements. Internal metrics run behind Fas
 reusing persisted results through `fetch_results_for_run` and shared analytics.
 The backend refuses non-comparable runs with HTTP 409 (mismatches in dataset hash/version,
 evaluation mode, per-case oracle configuration, temperature, max tokens, repeat count,
-timeout, seed, or case coverage), and the page explains the reasons. Provider and mode
+timeout, seed, top_p, or case coverage), and the page explains the reasons. Provider and mode
 may differ only when both runs are real executions (`ollama` vs `openai_compatible`);
 comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Per-model synthetic medians no longer exist.

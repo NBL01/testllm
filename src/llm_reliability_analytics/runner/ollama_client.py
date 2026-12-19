@@ -23,6 +23,7 @@ class OllamaLLMClient(BaseLLMClient):
     max_output_tokens: int = 128
     timeout_seconds: float = 30.0
     base_url: str = "http://127.0.0.1:11434"
+    top_p: float | None = None
 
     def generate(self, prompt: str) -> str:
         return self.generate_with_metadata(prompt).text
@@ -39,6 +40,8 @@ class OllamaLLMClient(BaseLLMClient):
         }
         if seed is not None:
             payload["options"]["seed"] = seed
+        if self.top_p is not None:
+            payload["options"]["top_p"] = float(self.top_p)
 
         try:
             with httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds) as client:
