@@ -46,6 +46,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | Static export served by FastAPI, `pyproject.toml` wheel with the UI, hash-pinned 3.12 lock, DuckDB >= 1.5 (WS0) | f1629e7 |
 | `llmrel run` CI gate with exit codes, `run.json`, JUnit and Markdown summary (WS4) | f1629e7 |
 | `llmrel.yaml` config with `file:line` errors and JSON Schema, `llmrel run --config`, dataset `status` (WS2) | 4885f52 |
+| Targets selected by id from the server-side config: per-target `base_url` and `api_key_env`, config `seed`/`top_p`/defaults on every job (WS1 slice A) | 83f3e7a |
 
 ## 2. Layers and module map
 
@@ -142,7 +143,30 @@ packaging blockers"). Verified against the code on 2026-12-11.
 - Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
   two processes still works.
 
-### WS1: Target adapters and model fingerprint (P1, seed part done)
+### WS1: Target adapters and model fingerprint (P1, slice A done in 83f3e7a)
+
+**Slices.** A: configured targets, backend and CLI (done). B: target picker in the UI form.
+C: `http` target and the normalized result. D: fingerprint. E: test connection.
+
+**Slice A as built** (decided 2026-12-19: config plus built-in fallback):
+
+- The server reads the config named by `LLM_RELIABILITY_CONFIG` (`llmrel serve --config`,
+  `llmrel run --config`). No config: the built-in providers work as before, so a first run
+  needs no file, and the global OpenAI env path stays as that fallback. Config loaded: every
+  job names a `target_id`; the rule lives in one function that create, duplicate and run call.
+- `targets[].base_url` is a literal URL (no credentials, query or fragment) and
+  `targets[].api_key_env` is an upper-snake-case env-var NAME. This deviates from "base-URL
+  env name" in the table below: URLs are literal for `http` targets too, and only secrets
+  need the indirection. A target with a `base_url` never receives the global key.
+- `defaults.seed` and `defaults.top_p` exist; the config `defaults` fill every job field a
+  request leaves out, for API and CLI alike. `top_p` joins the comparison rules (both unset
+  is equal).
+- Jobs store `target_id`, `seed`, `top_p`; provider and model are copied from the target at
+  creation. A job runs, and is retried or copied as it is, only while its target keeps that
+  provider and model; moving it takes an explicit `target_id`.
+- Targets and defaults are listed by `GET /evaluation-jobs/options` (no new route), never
+  with a URL, env name or key. An invalid file returns 503 with the `file:line` reason.
+- Not built: a per-target system prompt (no consumer yet).
 
 **Normalized result (`models/target.py`).** `output`, `error`, `contexts[]`,
 `tool_calls[]`, `token_usage`, `latency_ms`, `finish_reason`, `session_id`, `raw`,
@@ -179,12 +203,10 @@ failures are recorded, never fatal.
   never returns a key or a URL with credentials.
 - A "test connection" action shows the raw response beside the extracted fields.
 - The fingerprint is stored with `weak=true` when only `/v1/models` answered.
-- Done already: per-attempt seed on Ollama and OpenAI-compatible (bd3ace5). Remaining
-  gap: `run_job` still hard-codes `seed = 42` (`workflow/evaluation_jobs.py` line 325);
-  make it a config value, default 42. The `http` target forwards the seed only if its
-  template contains a `{{seed}}` slot.
-- Moved from WS2: `seed` and `top_p` in `defaults`, per-target base-URL and key env names,
-  and the "missing env var fails naming the key" check.
+- Done: per-attempt seed on Ollama and OpenAI-compatible (bd3ace5); `seed` and `top_p`
+  from the config, per-target endpoint and key, and the "missing env var fails naming the
+  key" check (slice A). The `http` target forwards the seed only if its template contains
+  a `{{seed}}` slot.
 - Known engine caveat to document: seed is not a determinism guarantee on batching
   servers (vLLM and llama.cpp differ in their defaults), so the noise floor is measured
   with repeats.
@@ -210,7 +232,7 @@ failures are recorded, never fatal.
   `provenance` and a dataset `schema_version` wait for their consumers (WS1, WS7).
 - Fingerprint uses `exclude_none=True`; it keeps `None` values inside `metadata`, and the
   bundled dataset hashes are frozen in `tests/test_dataset_status.py`.
-- The API and UI still create jobs from the form; reading the config server-side is WS1.
+- Reading the config server-side came with WS1 slice A.
 
 **Original plan:**
 
@@ -457,7 +479,7 @@ app and runs the demo job.
 | Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
 | Done | WS2 config and dataset schema (4885f52) | none |
-| P1 | WS1 target adapters, fingerprint, config `seed` | WS2 |
+| P1 | WS1 target adapters and fingerprint (slice A done, 83f3e7a; B to E open) | WS2 |
 | P1 | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
@@ -488,14 +510,11 @@ config reference, offline install).
    non-HTTP RAG or agent system needs it on day one; one with an HTTP API does not.
    *Recommended:* ship `openai_compatible` and `http` first, `python` right after, unless
    the first pilot client has no HTTP surface.
-2. **Should the UI keep a form for the legacy `ollama` and global OpenAI env provider?**
-   *Recommended:* keep both working as development stand-ins until the config targets land
-   (WS1), then expose them as targets named in the config and remove the global env path.
-3. **Where does the baseline for the gate live by default?** *Recommended:* a committed
+2. **Where does the baseline for the gate live by default?** *Recommended:* a committed
    `baseline/run.json`, reviewable like code; a main-branch CI artifact is the zero-file
    alternative and is documented too.
-4. **Old metadata columns:** keep them indefinitely, or drop them in a later migration?
+3. **Old metadata columns:** keep them indefinitely, or drop them in a later migration?
    *Recommended:* keep (nullable, unwritten) until a schema change touches those tables
    anyway.
-5. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
+4. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
    settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
