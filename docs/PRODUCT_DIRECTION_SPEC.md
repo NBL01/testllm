@@ -22,7 +22,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: a reverse proxy with SSO in front (report: Defer). |
 | D2 | **Trust boundary stays:** endpoint base URLs, API keys, CA paths and request templates come from server-side config (env or config file), never from UI request payloads. The UI selects targets by id. | Stops the UI from redirecting a key or making the server call arbitrary hosts. Every HTTP target must keep this property. | None. Not simplified away. |
 | D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
-| D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
+| D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. YAML via PyYAML (`safe_load` only), decided 2026-12-19. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
 | D5 | The **CLI gate** is the CI integration: exit codes 0 to 5, `run.json`, JUnit that fails only on gate violations. | Across CI systems the exit code is the only reliable gate. No surveyed tool gates on a statistical test. | More CI recipes only as docs. |
 | D6 | **Traces come in as files (OTLP-JSON import) before any live receiver.** | OTel GenAI conventions are still Development status. File import needs no new dependency and works air-gapped. | Same parser can later back a JSON `/v1/traces` endpoint. |
 | D7 | **One Python wheel with the static Next.js UI bundled**, served by one FastAPI process. Offline wheelhouse with hashes. No telemetry, no CDN assets, no outbound calls except configured endpoints. | Competitors need 4 to 8 services or a SaaS control plane. Air-gapped buyers can follow only a single wheel. | Single-file binaries and containers are P2 or Defer. |
@@ -45,6 +45,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | Client metadata removed from form, API, board, reports and search; columns kept (WS5) | 97df1a5 |
 | Static export served by FastAPI, `pyproject.toml` wheel with the UI, hash-pinned 3.12 lock, DuckDB >= 1.5 (WS0) | f1629e7 |
 | `llmrel run` CI gate with exit codes, `run.json`, JUnit and Markdown summary (WS4) | f1629e7 |
+| `llmrel.yaml` config with `file:line` errors and JSON Schema, `llmrel run --config`, dataset `status` (WS2) | 4885f52 |
 
 ## 2. Layers and module map
 
@@ -85,10 +86,10 @@ src/llm_reliability_analytics/
   analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, MDE (pure)
   analytics/recommendation.py          # WS6: recommend() (pure)
   models/target.py                     # WS1: TargetResult (output, error, contexts, tool_calls, token_usage, latency_ms, finish_reason, session_id, raw, metadata)
-  models/config.py                     # WS2: RunConfig, TargetConfig (pydantic; also source of the JSON Schema)
+  models/config.py                     # WS2: RunConfig and the job bounds shared with EvaluationJobCreate (source of the JSON Schema)
   runner/http_target.py                # WS1: HTTP template target
   runner/python_target.py              # WS1: module:function target (P2)
-  config.py                            # WS2: YAML loader, env-name secret resolution
+  ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
   ingestion/otlp_json.py               # WS7: OTLP-JSON mapper (P2)
 client-app/app/FirstRunGuide.tsx       # WS6
@@ -182,11 +183,36 @@ failures are recorded, never fatal.
   gap: `run_job` still hard-codes `seed = 42` (`workflow/evaluation_jobs.py` line 325);
   make it a config value, default 42. The `http` target forwards the seed only if its
   template contains a `{{seed}}` slot.
+- Moved from WS2: `seed` and `top_p` in `defaults`, per-target base-URL and key env names,
+  and the "missing env var fails naming the key" check.
 - Known engine caveat to document: seed is not a determinism guarantee on batching
   servers (vLLM and llama.cpp differ in their defaults), so the noise floor is measured
   with repeats.
 
-### WS2: Config and dataset schema (P1)
+### WS2: Config and dataset schema (P1, done in 4885f52)
+
+**Done** with these deviations from the plan below:
+
+- Keys only for what the runner does today: targets `{id, provider, model, model_version}`,
+  `defaults` `{temperature, max_tokens, repeat_count, timeout}`, datasets `{id, path,
+  version, limit}`. `seed`, `top_p` and env-name secrets moved to WS1 (the runner reads one
+  global env and hard-codes seed 42, so the keys would do nothing); `run.concurrency`
+  dropped (parallel provider calls are out of scope). Unknown keys are rejected, so WS1 adds
+  keys without breaking version-1 files.
+- Loader in `ingestion/config_loader.py` (file reading is an outbound adapter). It also
+  rejects duplicate YAML keys, which `safe_load` silently overwrites. `models/config.py`
+  holds the job bounds as `Annotated` types that `EvaluationJobCreate` reuses.
+- Schema from `llmrel schema` (no separate script), committed as `docs/llmrel.schema.json`;
+  `docs/llmrel.example.yaml` carries the modeline. Tests keep both in sync.
+- `llmrel run --config` replaced `--job`; `--target` and `--dataset` pick entries and may be
+  omitted when there is one. Relative dataset paths resolve against the config file.
+- Rows gain only `status`, the one field with a consumer. `messages`, `context`, `tags`,
+  `provenance` and a dataset `schema_version` wait for their consumers (WS1, WS7).
+- Fingerprint uses `exclude_none=True`; it keeps `None` values inside `metadata`, and the
+  bundled dataset hashes are frozen in `tests/test_dataset_status.py`.
+- The API and UI still create jobs from the form; reading the config server-side is WS1.
+
+**Original plan:**
 
 - **Config:** `llmrel.yaml` with `version: 1`, `targets`, `defaults` (`temperature`,
   `top_p`, `max_tokens`, `seed`, `repeat_count`, `timeout`), `datasets`, and `run`
@@ -268,9 +294,8 @@ cluster.
 
 **Done** in `cli/llmrel.py` with these deviations from the plan below:
 
-- `--job job.json` (the `POST /evaluation-jobs` body) instead of `--config llmrel.yaml`
-  until WS2 and open question 6 settle the config format; `--min-effect` passes through to
-  `compare_runs`.
+- Shipped with `--job job.json`; WS2 replaced it with `--config llmrel.yaml`.
+  `--min-effect` passes through to `compare_runs`.
 - `--junit-items` not built; per-case outcomes are in `run.json`.
 - No retries and no cache, because `run_job` has neither; exit 3 covers a failed run.
 - Runbook has GitHub and GitLab snippets; Jenkins and Azure stay P1.
@@ -431,7 +456,7 @@ app and runs the demo job.
 | Done | WS0 packaging blockers (f1629e7) | none |
 | Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
-| P1 | WS2 config and dataset schema (fingerprint fix first) | none |
+| Done | WS2 config and dataset schema (4885f52) | none |
 | P1 | WS1 target adapters, fingerprint, config `seed` | WS2 |
 | P1 | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
@@ -474,7 +499,3 @@ config reference, offline install).
    anyway.
 5. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
    settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
-6. **Config format: YAML (PyYAML, new dependency) or TOML (stdlib `tomllib`, none)?**
-   YAML is what clients know from promptfoo and CI files; TOML costs no dependency and
-   no wheelhouse entry. *Recommended:* YAML with `yaml.safe_load` only, because the format
-   is the integration surface clients read most; TOML if adding a dependency is refused.
