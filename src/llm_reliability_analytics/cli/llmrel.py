@@ -1,4 +1,4 @@
-"""`llmrel`: serve the API, or run one evaluation job as a CI gate (exit codes in docs/MVP_RUNBOOK.md)."""
+"""`llmrel`: serve the API, or run one configured evaluation as a CI gate (exit codes in docs/MVP_RUNBOOK.md)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
-
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
+from llm_reliability_analytics.ingestion.config_loader import ConfigError, load_config
+from llm_reliability_analytics.models.config import DatasetConfig, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.workflow.evaluation_jobs import (
@@ -47,16 +47,37 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     run = commands.add_parser("run", help="Run one evaluation job and gate on the result.")
-    run.add_argument("--job", required=True, type=Path, help="JSON file shaped like POST /evaluation-jobs.")
+    run.add_argument("--config", required=True, type=Path, help="llmrel.yaml (see `llmrel schema`).")
+    run.add_argument("--target", help="Target id; may be omitted when the config has one target.")
+    run.add_argument("--dataset", help="Dataset id; may be omitted when the config has one dataset.")
     run.add_argument("--out", required=True, type=Path, help="Where to write run.json.")
-    run.add_argument("--db", type=Path, help="DuckDB file (default: llmrel.duckdb next to the job file).")
+    run.add_argument("--db", type=Path, help="DuckDB file (default: llmrel.duckdb next to the config file).")
     run.add_argument("--baseline", type=Path, help="run.json of an earlier run to compare against.")
     run.add_argument("--junit", type=Path)
     run.add_argument("--summary-md", type=Path)
     run.add_argument("--min-pass-rate", type=float)
     run.add_argument("--min-effect", type=float, default=0.10)
     run.add_argument("--fail-on-inconclusive", action="store_true")
+    commands.add_parser("schema", help="Print the JSON Schema of llmrel.yaml.")
     return parser
+
+
+def _select(items: list[Any], wanted: str | None, kind: str) -> Any:
+    if wanted is None and len(items) == 1:
+        return items[0]
+    for item in items:
+        if item.id == wanted:
+            return item
+    why = f"unknown {kind} '{wanted}'" if wanted else f"--{kind} is required"
+    raise _Exit(EXIT_USAGE, f"{why}; available: {', '.join(item.id for item in items)}")
+
+
+def _job_payload(config: RunConfig, target: TargetConfig, dataset: DatasetConfig) -> EvaluationJobCreate:
+    return EvaluationJobCreate(
+        input_path=dataset.path, dataset_version=dataset.version, limit=dataset.limit,
+        provider=target.provider, model_name=target.model, model_version=target.model_version,
+        temperature=config.defaults.temperature, max_output_tokens=config.defaults.max_tokens,
+        repeat_count=config.defaults.repeat_count, timeout_seconds=config.defaults.timeout)
 
 
 def _load_json(path: Path, what: str) -> Any:
@@ -137,14 +158,16 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def _execute(args: argparse.Namespace) -> int:
     try:
-        payload = EvaluationJobCreate.model_validate(_load_json(args.job, "job"))
-    except ValidationError as exc:
-        raise _Exit(EXIT_USAGE, f"invalid job file {args.job}: {exc}") from exc
+        config = load_config(args.config)
+    except ConfigError as exc:
+        raise _Exit(EXIT_USAGE, str(exc)) from exc
+    payload = _job_payload(config, _select(config.targets, args.target, "target"),
+                           _select(config.datasets, args.dataset, "dataset"))
     if not 0 < args.min_effect < 1 or (args.min_pass_rate is not None and not 0 <= args.min_pass_rate <= 1):
         raise _Exit(EXIT_USAGE, "--min-effect must be in (0, 1) and --min-pass-rate in [0, 1].")
     baseline = _load_baseline(args.baseline) if args.baseline else None
 
-    os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.job.resolve().parent / "llmrel.duckdb")
+    os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.config.resolve().parent / "llmrel.duckdb")
     try:
         job = create_job(payload)
     except EmptyDatasetError as exc:
@@ -224,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
         import uvicorn
 
         uvicorn.run("llm_reliability_analytics.main:app", host=args.host, port=args.port)
+        return 0
+    if args.command == "schema":
+        print(json.dumps(RunConfig.model_json_schema(), indent=2))
         return 0
     return _run(args)
 

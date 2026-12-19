@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -66,6 +66,7 @@ class TestCase(BaseModel):
     expected_answer: str
     oracle_type: OracleType
     metadata: dict[str, Any] = Field(default_factory=dict)
+    status: Literal["draft", "approved", "archived"] | None = None
 
 
 class TestRun(BaseModel):

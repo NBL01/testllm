@@ -130,6 +130,9 @@ def _validate_row(raw_row: Any) -> TestCase:
     if "id" in row and (row["id"] is None or str(row["id"]).strip() == ""):
         row.pop("id")
 
+    if row.get("status") in (None, ""):
+        row.pop("status", None)
+
     row["metadata"] = _parse_metadata(row.get("metadata"))
     return TestCase.model_validate(row)
 

@@ -214,6 +214,9 @@ def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
         raise ValueError(f"Dataset must contain valid cases only ({summary.invalid_rows} invalid rows).")
     if len({case.id for case in cases}) != len(cases):
         raise ValueError("Dataset contains duplicate test case IDs.")
+    cases = [case for case in cases if case.status in (None, "approved")]
+    if not cases:
+        raise EmptyDatasetError("Dataset contains no approved test cases.")
     if payload.limit is not None:
         cases = cases[:payload.limit]
     if payload.dataset_version:
@@ -222,7 +225,7 @@ def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
     elif len({case.dataset_version for case in cases}) != 1:
         raise ValueError("Dataset has mixed versions; provide an explicit dataset_version.")
     payload = payload.model_copy(update={"dataset_version": cases[0].dataset_version})
-    snapshot = [case.model_dump(mode="json") for case in cases]
+    snapshot = [case.model_dump(mode="json", exclude_none=True) for case in cases]
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return create_evaluation_job(payload, dataset_sha256=fingerprint, dataset_snapshot=snapshot)
 

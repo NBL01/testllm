@@ -9,20 +9,32 @@ from pathlib import Path
 
 import pytest
 
-SRC = str(Path(__file__).resolve().parents[1] / "src")
+ROOT = Path(__file__).resolve().parents[1]
+SRC = str(ROOT / "src")
+RAW = ROOT / "data" / "raw"
 SAMPLE = {"input_path": "sample_test_cases.jsonl", "limit": 12, "repeat_count": 2}
 CURATED = {"input_path": "curated_realistic_v1.jsonl", "limit": 30, "repeat_count": 2}
 
 
-def llmrel(tmp_path: Path, name: str, job: dict | None, *flags: str, env: dict | None = None):
-    job_file = tmp_path / f"{name}-job.json"
-    job_file.write_text(json.dumps(job))
+def run_config(tmp_path: Path, name: str, config: dict, *flags: str, env: dict | None = None):
+    config_file = tmp_path / f"{name}-llmrel.yaml"
+    config_file.write_text(json.dumps(config))  # JSON is valid YAML
     out = tmp_path / f"{name}.json"
-    command = [sys.executable, "-m", "llm_reliability_analytics.cli.llmrel", "run", "--job", str(job_file),
+    command = [sys.executable, "-m", "llm_reliability_analytics.cli.llmrel", "run", "--config", str(config_file),
                "--out", str(out), "--db", str(tmp_path / f"{name}.duckdb"), *flags]
     process = subprocess.run(command, capture_output=True, text=True, timeout=300,
                              env={**os.environ, "PYTHONPATH": SRC, **(env or {})})
     return process, out
+
+
+def llmrel(tmp_path: Path, name: str, job: dict, *flags: str, env: dict | None = None):
+    dataset = {"id": "d", "path": str(RAW / job.get("input_path", "sample_test_cases.jsonl"))}
+    dataset.update({"limit": job["limit"]} if "limit" in job else {})
+    config = {"version": 1,
+              "targets": [{"id": "t", "provider": job.get("provider", "mock"),
+                           "model": job.get("model_name", "mock-baseline")}],
+              "defaults": {"repeat_count": job.get("repeat_count", 1)}, "datasets": [dataset]}
+    return run_config(tmp_path, name, config, *flags, env=env)
 
 
 def junit(path: Path) -> ET.Element:
@@ -88,14 +100,29 @@ def test_exit_3_unreachable_endpoint(tmp_path):
     assert junit(tmp_path / "j.xml").find(".//error") is not None
 
 
-def test_exit_4_bad_flag_missing_baseline_and_bad_job(tmp_path):
+def test_exit_4_bad_flag_missing_baseline_and_bad_config(tmp_path):
     job = {**SAMPLE, "limit": 2, "model_name": "mock-baseline"}
     assert llmrel(tmp_path, "flag", job, "--no-such-flag")[0].returncode == 4
     assert subprocess.run([sys.executable, "-m", "llm_reliability_analytics.cli.llmrel"],
                           capture_output=True, env={**os.environ, "PYTHONPATH": SRC}).returncode == 4
     missing, _ = llmrel(tmp_path, "nobase", job, "--baseline", str(tmp_path / "absent.json"))
     assert missing.returncode == 4 and "baseline" in missing.stderr
-    assert llmrel(tmp_path, "badjob", {"provider": "nope"})[0].returncode == 4
+    bad = llmrel(tmp_path, "badconfig", {"provider": "nope"})[0]
+    assert bad.returncode == 4 and "badconfig-llmrel.yaml:1: targets.0.provider" in bad.stderr
+
+
+def test_exit_4_multiple_targets_need_a_choice_and_pick_by_id(tmp_path):
+    dataset = {"id": "d", "path": str(RAW / "sample_test_cases.jsonl"), "limit": 2}
+    config = {"version": 1, "targets": [{"id": "a", "provider": "mock", "model": "mock-baseline"},
+                                        {"id": "b", "provider": "mock", "model": "mock-failing"}],
+              "datasets": [dataset]}
+    process, _ = run_config(tmp_path, "multi", config)
+    assert process.returncode == 4 and "--target is required; available: a, b" in process.stderr
+    wrong, _ = run_config(tmp_path, "wrong", config, "--target", "c")
+    assert wrong.returncode == 4 and "unknown target 'c'" in wrong.stderr
+    chosen, out = run_config(tmp_path, "chosen", config, "--target", "b")
+    assert chosen.returncode == 0, chosen.stderr
+    assert json.loads(out.read_text())["job"]["model_name"] == "mock-failing"
 
 
 def test_exit_4_baseline_not_eligible(tmp_path, baseline):

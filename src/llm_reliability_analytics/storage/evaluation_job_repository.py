@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from llm_reliability_analytics.models.config import MaxOutputTokens, Provider, RepeatCount, Temperature, TimeoutSeconds
 from llm_reliability_analytics.storage.db import get_connection, initialize_schema
 
 EvaluationJobStatus = Literal["draft", "queued", "running", "completed", "failed", "canceled"]
@@ -45,16 +46,16 @@ class EvaluationJob(BaseModel):
 class EvaluationJobCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False)
     input_path: str = Field(default="sample_test_cases.jsonl", min_length=1)
-    provider: Literal["mock", "ollama", "local", "openai_compatible"] = "mock"
+    provider: Provider = "mock"
     model_name: str = Field(default="mock-baseline", min_length=1)
     model_version: str = ""
     dataset_version: str | None = None
     evaluation_mode: Literal["regression", "exploratory", "adversarial", "trace_replay"] = "regression"
     oracle_profile: Literal["default"] = "default"
-    temperature: float = Field(default=0.0, ge=0)
-    max_output_tokens: int = Field(default=128, ge=1, le=1024)
-    timeout_seconds: float = Field(default=30.0, ge=5.0, le=300.0)
-    repeat_count: int = Field(default=1, ge=1, le=100)  # each repeat multiplies every case
+    temperature: Temperature = 0.0
+    max_output_tokens: MaxOutputTokens = 128
+    timeout_seconds: TimeoutSeconds = 30.0
+    repeat_count: RepeatCount = 1
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""
 
