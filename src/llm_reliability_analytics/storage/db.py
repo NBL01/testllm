@@ -82,6 +82,7 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
         "error_taxonomy",
         "critical_error_flag",
         "normalized_answer",
+        "target_result_json",
     ],
     "evaluation_traces": [
         "trace_id",
@@ -212,6 +213,7 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
         "error_taxonomy": "TEXT",
         "critical_error_flag": "BOOLEAN",
         "normalized_answer": "TEXT",
+        "target_result_json": "TEXT",
     },
     "evaluation_traces": {
         "trace_id": "TEXT",
@@ -347,6 +349,7 @@ CREATE_TABLE_SQL: dict[str, str] = {
             error_taxonomy TEXT,
             critical_error_flag BOOLEAN,
             normalized_answer TEXT,
+            target_result_json TEXT,
             PRIMARY KEY (run_id, test_case_id, attempt_index)
         );
     """,

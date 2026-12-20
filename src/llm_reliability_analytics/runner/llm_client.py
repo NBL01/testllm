@@ -23,6 +23,8 @@ DEFAULT_LOCAL_MODEL = RECOMMENDED_OLLAMA_MODELS[0]
 class LLMClientError(RuntimeError):
     """Base error for model client failures."""
 
+    generation: LLMGeneration | None = None  # what the target returned before the failure, when it answered
+
 
 class LLMServiceUnavailableError(LLMClientError):
     """Raised when the local model service is unavailable."""
@@ -54,6 +56,9 @@ class LLMGeneration:
     text: str
     latency_ms: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    raw: str | None = None
+    contexts: list[Any] | None = None
+    tool_calls: list[Any] | None = None
 
 
 class BaseLLMClient(ABC):
@@ -72,7 +77,7 @@ def resolve_execution_mode(provider: str, mode: str) -> Literal["mock", "real_lo
     normalized_provider = provider.strip().lower()
     normalized_mode = mode.strip().lower()
 
-    if normalized_provider == "openai_compatible":
+    if normalized_provider in {"openai_compatible", "http"}:
         return "real_api"
 
     if normalized_provider in {"ollama", "local"}:

@@ -301,6 +301,39 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
   `target_id` to move it onto a target. Without a config, a job that names a target cannot be run
   or retried either; duplicate it with a provider and model.
 
+### `http` targets (your own API)
+
+A system behind your own HTTP API (a RAG service, an agent, a gateway) is a target with
+`provider: http`, a `model` label that is never sent, and an `http:` block; see the commented
+example in `docs/llmrel.example.yaml`.
+
+- `url` is literal; `method` is POST (default), PUT or PATCH; `headers` are literal and must
+  not carry credentials (names like `Authorization`, `Cookie`, `*token*`, `*api-key*` are refused).
+- `body` is a JSON template. Quoted `"{{prompt}}"` and `"{{seed}}"` slots are filled per attempt;
+  a lone `"{{seed}}"` is sent as a number, and no `{{seed}}` slot means no seed is sent.
+  Temperature, max tokens and `top_p` are recorded on the job but not sent.
+- `response` paths use dotted keys and `[n]` indices (`data.items[0].text`, `$` for the whole
+  body): `output` is required, `contexts` and `tool_calls` are optional arrays. A missing key or a
+  null output is a per-attempt error that names what was expected and quotes the start of the body.
+- `auth` names env vars, never values: `{type: bearer, token_env: X}`,
+  `{type: api_key, header: X-API-Key, token_env: X}` or
+  `{type: basic, username_env: U, password_env: P}`. The secret is read at job creation and at
+  run start, and is replaced by `[redacted]` in every stored response.
+- The job timeout is the request timeout. 429, 502, 503, 504 and dropped connections are re-sent
+  at most twice (after 1 s, then 2 s); timeouts are never re-sent. A re-sent POST can repeat an
+  action, so point agents with side effects at a test environment.
+- 401, 403 and 404 stop the run after one request; list a status in `validate_status` (default:
+  any 2xx) when your API answers it per prompt. Other statuses fail only that attempt.
+- Proxy variables are honoured: for an internal host a proxy cannot reach, set `NO_PROXY`.
+  `ca_bundle` (absolute path) replaces the default trust store for this target; `client_cert` and
+  `client_key` (absolute paths, unencrypted key) enable mutual TLS. Python 3.13+ verifies strictly:
+  a private CA needs `keyUsage: keyCertSign` and the server certificate an
+  `authorityKeyIdentifier`.
+- Each attempt stores the response body (cut at 65,536 characters), contexts and tool calls in
+  `test_results.target_result_json`. The traces API returns them only with
+  `?include_target_result=true`; `run.json` never contains them. The bodies hold whatever your
+  API returned, including retrieved documents, so treat the database file accordingly.
+
 Unknown keys, duplicate keys and bad values are rejected with `file:line: dotted.key: reason`.
 `--target` and `--dataset` may be omitted only when the config lists one of each; otherwise
 the CLI exits 4 and lists the ids. `llmrel schema` prints the JSON Schema; it is committed

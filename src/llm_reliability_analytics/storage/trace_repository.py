@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.storage.db import get_connection, initialize_schema, transaction_connection
@@ -29,6 +29,7 @@ class TraceEvidence(TypedDict):
     expected_answer: str | None
     oracle_details: dict[str, Any]
     oracle_config: dict[str, Any] | None
+    target_result: NotRequired[dict[str, Any] | None]
 
 
 def _parse_oracle_details(value: str | None) -> dict[str, Any]:
@@ -119,6 +120,7 @@ def fetch_traces_page(
     only_failed: bool = False,
     max_rows: int = 500,
     offset: int = 0,
+    include_target_result: bool = False,
 ) -> tuple[int, list[TraceEvidence]]:
     initialize_schema()
     conn = get_connection()
@@ -138,6 +140,7 @@ def fetch_traces_page(
         conditions.append("t.is_correct = FALSE")
 
     where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    extra_column = ", r.target_result_json" if include_target_result else ""
     total_row = conn.execute(
         f"SELECT COUNT(*) FROM evaluation_traces t {where_clause};",
         params,
@@ -164,7 +167,7 @@ def fetch_traces_page(
             t.explanation,
             t.created_at,
             r.expected_answer,
-            r.oracle_details_json
+            r.oracle_details_json{extra_column}
         FROM evaluation_traces t
         LEFT JOIN test_results r
             ON r.run_id = t.run_id AND r.test_case_id = t.test_case_id
@@ -201,4 +204,6 @@ def fetch_traces_page(
             "oracle_details": details,
             "oracle_config": config if isinstance(config, dict) else None,
         })
+        if include_target_result:
+            items[-1]["target_result"] = _parse_oracle_details(row[17]) or None
     return total, items

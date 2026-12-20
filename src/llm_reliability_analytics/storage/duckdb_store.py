@@ -238,6 +238,7 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 result.error_taxonomy.value,
                 result.critical_error_flag,
                 result.normalized_answer,
+                result.target_result_json,
             )
             for result in results
         ]
@@ -267,9 +268,10 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 oracle_details_json,
                 error_taxonomy,
                 critical_error_flag,
-                normalized_answer
+                normalized_answer,
+                target_result_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             rows,
         )

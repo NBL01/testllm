@@ -370,6 +370,7 @@ def evaluation_job_traces_endpoint(
     offset: int = Query(default=0, ge=0),
     only_failed: bool = Query(default=True),
     test_case_id: str | None = Query(default=None),
+    include_target_result: bool = Query(default=False),
 ) -> EvaluationJobTracesResponse:
     try:
         result: EvaluationJobTracesResult = get_job_traces(
@@ -378,6 +379,7 @@ def evaluation_job_traces_endpoint(
             offset=offset,
             only_failed=only_failed,
             test_case_id=test_case_id,
+            include_target_result=include_target_result,
         )
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

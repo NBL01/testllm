@@ -101,6 +101,223 @@
       "title": "Defaults",
       "type": "object"
     },
+    "HttpAuth": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "bearer",
+            "api_key",
+            "basic"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "token_env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_][A-Z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Env"
+        },
+        "header": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Header"
+        },
+        "username_env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_][A-Z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Username Env"
+        },
+        "password_env": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z_][A-Z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Password Env"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "HttpAuth",
+      "type": "object"
+    },
+    "HttpResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "title": "Output",
+          "type": "string"
+        },
+        "contexts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contexts"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Calls"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "title": "HttpResponse",
+      "type": "object"
+    },
+    "HttpTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "method": {
+          "default": "POST",
+          "enum": [
+            "POST",
+            "PUT",
+            "PATCH"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "headers": {
+          "patternProperties": {
+            "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$": {
+              "type": "string"
+            }
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "response": {
+          "$ref": "#/$defs/HttpResponse"
+        },
+        "auth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpAuth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ca_bundle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ca Bundle"
+        },
+        "client_cert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Cert"
+        },
+        "client_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Key"
+        },
+        "validate_status": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 599,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validate Status"
+        }
+      },
+      "required": [
+        "url",
+        "body",
+        "response"
+      ],
+      "title": "HttpTarget",
+      "type": "object"
+    },
     "TargetConfig": {
       "additionalProperties": false,
       "properties": {
@@ -114,7 +331,8 @@
             "mock",
             "ollama",
             "local",
-            "openai_compatible"
+            "openai_compatible",
+            "http"
           ],
           "title": "Provider",
           "type": "string"
@@ -153,6 +371,17 @@
           ],
           "default": null,
           "title": "Api Key Env"
+        },
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

@@ -117,6 +117,7 @@ class TestResult(BaseModel):
     error_taxonomy: ErrorTaxonomy = ErrorTaxonomy.NONE
     critical_error_flag: bool = False
     normalized_answer: str | None = None
+    target_result_json: str | None = Field(default=None, exclude=True)
 
 
 class CategoryLevelReport(BaseModel):

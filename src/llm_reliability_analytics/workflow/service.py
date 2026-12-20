@@ -232,7 +232,7 @@ def _run_prepared_test_cases(
 ) -> RunBatchWorkflowResult:
     effective_mock_mode = mode if mode is not None else mock_mode
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
-    normalized_provider = {"real_local": "ollama", "real_api": "openai_compatible"}.get(execution_mode, "mock")
+    normalized_provider = "http" if provider == "http" else {"real_local": "ollama", "real_api": "openai_compatible"}.get(execution_mode, "mock")
     # A remote model has no safe default: an empty name is rejected by the client factory.
     resolved_model_name = (model_name or "").strip() or (
         DEFAULT_LOCAL_MODEL if execution_mode == "real_local" else "" if execution_mode == "real_api" else "mock-baseline"
@@ -393,7 +393,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         if result.error_type is not None and not (result.actual_answer or "").strip():
             result.is_correct = False
             result.score = 0.0
-            result.explanation = f"Model generation failed before oracle evaluation: {result.error_type}"
+            result.explanation = f"Model generation failed before oracle evaluation: {result.error_type}" + (
+                f": {result.explanation}" if result.explanation else "")
             result.oracle_details_json = json.dumps(
                 {
                     "evaluation_skipped": True,

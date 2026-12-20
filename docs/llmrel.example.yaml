@@ -11,6 +11,23 @@ targets:
   #   model_version: "0.01"
   #   base_url: http://gpu-box:8000/v1
   #   api_key_env: VLLM_API_KEY
+  # A system behind your own HTTP API. Quote the slots ("{{prompt}}", "{{seed}}"); a lone "{{seed}}" is sent as a number, and no slot means no seed.
+  # Secrets are env-var NAMES. For an internal host that a proxy cannot reach, set NO_PROXY. A failed 429/502/503/504 or dropped connection is re-sent twice.
+  # - id: support-rag
+  #   provider: http
+  #   model: support-rag          # label of the system under test; never sent
+  #   model_version: "0.01"
+  #   http:
+  #     url: https://rag.internal.example/api/v1/ask
+  #     method: POST              # POST (default), PUT or PATCH
+  #     headers: {X-Tenant: support}
+  #     body: {question: "{{prompt}}", top_k: 5, seed: "{{seed}}"}
+  #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional
+  #     auth: {type: bearer, token_env: RAG_API_TOKEN}    # or {type: api_key, header: X-API-Key, token_env: ...} or {type: basic, username_env: ..., password_env: ...}
+  #     ca_bundle: /etc/llmrel/corp-root-ca.pem           # replaces the default trust store for this target
+  #     # client_cert: /etc/llmrel/client.pem             # absolute paths; client_key needs client_cert
+  #     # client_key: /etc/llmrel/client.key
+  #     # validate_status: [200]                          # default: any 2xx
 defaults:
   temperature: 0
   max_tokens: 128

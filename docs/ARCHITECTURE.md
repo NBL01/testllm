@@ -34,7 +34,7 @@ compatibility setting, not an access-control mechanism.
 | --- | --- |
 | `evaluation_jobs` | Requested configuration, state, dataset snapshot/hash, source-job linkage and execution timestamps |
 | `test_runs` | Execution artifact, status, provider/model/settings and metadata |
-| `test_results` | Attempt-level input/output, scoring, error and latency evidence |
+| `test_results` | Attempt-level input/output, scoring, error and latency evidence; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
 | `evaluation_traces` | Review/replay evidence with original expected answer and oracle configuration |
 | `test_cases` | Reusable current case inventory; not authoritative truth for historical attempts |
 | `candidate_test_cases`, `candidate_review_events` | Human-curated candidate state and review history |
@@ -97,7 +97,8 @@ affect runs.
    a provider selected by `runner/client_factory.py`. Supported providers are `mock`,
    `ollama` / `local` (native Ollama API at `127.0.0.1:11434`), and `openai_compatible`
    (POST `{base}/chat/completions` on any OpenAI-compatible server such as vLLM, LM Studio,
-   OpenAI, OpenRouter, or Ollama `/v1`).
+   OpenAI, OpenRouter, or Ollama `/v1`), plus `http` (`runner/http_target.py`: a JSON body
+   template and response paths from a config target; run mode `real_api`).
 4. `oracles/engine.py` scores exact, regex, keyword, numeric-tolerance and JSON-schema
    checks using dataset-defined settings.
 5. Storage persists run/result/trace evidence; Python analytics and reporting derive
@@ -158,7 +159,7 @@ reusing persisted results through `fetch_results_for_run` and shared analytics.
 The backend refuses non-comparable runs with HTTP 409 (mismatches in dataset hash/version,
 evaluation mode, per-case oracle configuration, temperature, max tokens, repeat count,
 timeout, seed, top_p, or case coverage), and the page explains the reasons. Provider and mode
-may differ only when both runs are real executions (`ollama` vs `openai_compatible`);
+may differ only when both runs are real executions (`ollama`, `openai_compatible`, `http`);
 comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Per-model synthetic medians no longer exist.
 

@@ -1,10 +1,23 @@
+import json
 from collections.abc import Callable
 from time import perf_counter
 from uuid import uuid4
 
 from llm_reliability_analytics.models.domain import TestCase, TestResult
-from llm_reliability_analytics.runner.llm_client import FATAL_PROVIDER_ERRORS, BaseLLMClient
+from llm_reliability_analytics.runner.llm_client import FATAL_PROVIDER_ERRORS, BaseLLMClient, LLMGeneration
 from llm_reliability_analytics.runner.mock_client import MockLLMClient
+
+RAW_LIMIT = 65_536
+
+
+def _target_result_json(generation: LLMGeneration | None) -> str | None:
+    if generation is None or (generation.raw is None and generation.contexts is None and generation.tool_calls is None):
+        return None
+    raw = generation.raw
+    if raw is not None and len(raw) > RAW_LIMIT:
+        raw = f"{raw[:RAW_LIMIT]}... [truncated, {len(raw)} characters in total]"
+    parts = {"raw": raw, "contexts": generation.contexts, "tool_calls": generation.tool_calls, "metadata": generation.metadata}
+    return json.dumps({name: value for name, value in parts.items() if value is not None}, ensure_ascii=False)
 
 
 class RunAborted(RuntimeError):
@@ -50,6 +63,8 @@ class TestRunner:
                 start = perf_counter()
                 actual_answer: str | None = None
                 error_type: str | None = None
+                explanation: str | None = None
+                generation: LLMGeneration | None = None
                 latency_source = "measured"
                 latency_ms = 0.0
 
@@ -68,6 +83,8 @@ class TestRunner:
                     raise RunAborted(exc, results) from exc
                 except Exception as exc:  # noqa: BLE001 - per-attempt failures are evidence
                     error_type = type(exc).__name__
+                    generation = getattr(exc, "generation", None)
+                    explanation = str(exc)[:1000] if generation is not None else None
                     latency_ms = (perf_counter() - start) * 1000
 
                 result = TestResult(
@@ -84,6 +101,8 @@ class TestRunner:
                     latency_ms=latency_ms,
                     latency_source=latency_source,
                     error_type=error_type,
+                    explanation=explanation,
+                    target_result_json=_target_result_json(generation),
                 )
                 results.append(result)
                 if on_result is not None:

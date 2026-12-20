@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from llm_reliability_analytics.models.config import TargetConfig
+from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.llm_client import (
     DEFAULT_LOCAL_MODEL,
     BaseLLMClient,
@@ -28,6 +29,11 @@ def build_llm_client(
     top_p: float | None = None,
     target: TargetConfig | None = None,
 ) -> BaseLLMClient:
+    if provider == "http":
+        if target is None or target.http is None:
+            raise ValueError("provider http needs its configured target.")
+        return build_http_client(target, timeout_seconds)
+
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
 
     if execution_mode == "real_api":

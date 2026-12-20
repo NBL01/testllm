@@ -22,6 +22,7 @@ from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
 from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestCase, TestResult
+from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
@@ -227,9 +228,13 @@ def _resolve_target(target_id: str | None) -> tuple[RunConfig | None, TargetConf
 def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
     config, target = _resolve_target(payload.target_id)
     if config is None or target is None:
+        if payload.provider == "http":
+            raise ValueError("provider http is only available through a configured target; pass target_id.")
         return payload
     if target.provider == "openai_compatible":
         resolve_endpoint(target)  # fails early on a missing key; the resolved key is discarded
+    elif target.provider == "http":
+        build_http_client(target)  # fails early on a missing secret or unreadable TLS file; the client is discarded
     defaults = {name: value for name, value in config.defaults.job_fields().items() if name not in payload.model_fields_set}
     return payload.model_copy(update={**defaults, "provider": target.provider, "model_name": target.model,
                                       "model_version": payload.model_version or target.model_version})
@@ -497,8 +502,8 @@ def _execution_target(provider: str) -> tuple[str, Literal["mock", "real_local",
     """Stored run provider and execution mode for a job provider."""
     if provider in {"ollama", "local"}:
         return "ollama", "real_local"
-    if provider == "openai_compatible":
-        return "openai_compatible", "real_api"
+    if provider in {"openai_compatible", "http"}:
+        return provider, "real_api"
     return "mock", "mock"
 
 
@@ -678,6 +683,7 @@ def get_job_traces(
     offset: int = 0,
     only_failed: bool = True,
     test_case_id: str | None = None,
+    include_target_result: bool = False,
 ) -> EvaluationJobTracesResult:
     job = get_job(job_id)
     run_id = _require_run_id(job)
@@ -689,6 +695,7 @@ def get_job_traces(
         test_case_id=normalized_test_case_id,
         max_rows=limit,
         offset=effective_offset,
+        include_target_result=include_target_result,
     )
     return EvaluationJobTracesResult(
         total=total,
@@ -761,7 +768,7 @@ def _validate_model_version(version: str) -> None:
 
 
 def _validate_model_choice(provider: str, model_name: str) -> None:
-    if provider not in {"mock", "ollama", "local", "openai_compatible"}:
+    if provider not in {"mock", "ollama", "local", "openai_compatible", "http"}:
         raise ValueError(f"Unsupported provider: {provider}")
     if provider == "mock" and model_name not in {"mock-baseline", "mock-noisy", "mock-failing"}:
         raise ValueError("Unsupported mock model.")

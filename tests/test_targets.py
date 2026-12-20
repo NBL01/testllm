@@ -23,8 +23,8 @@ from llm_reliability_analytics.runner.llm_client import LLMAuthenticationError
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.storage.evaluation_job_repository import EvaluationJobCreate, get_evaluation_job
 from llm_reliability_analytics.workflow.evaluation_jobs import create_job, duplicate_job, get_job, run_job
+from support import RAW, everything_stored, isolated, use_config  # noqa: F401 - isolated is an autouse fixture
 
-RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
 KEY = "sk-secret-value-123"
 
 
@@ -63,12 +63,6 @@ def fake():
     server.server.server_close()
 
 
-@pytest.fixture(autouse=True)
-def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "targets.duckdb"))
-    monkeypatch.setenv("no_proxy", "127.0.0.1")
-
-
 def write_config(tmp_path: Path, fake_url: str, *, defaults: dict | None = None, targets: list | None = None) -> Path:
     config = {
         "version": 1,
@@ -83,19 +77,6 @@ def write_config(tmp_path: Path, fake_url: str, *, defaults: dict | None = None,
     path = tmp_path / "llmrel.yaml"
     path.write_text(json.dumps(config))  # JSON is valid YAML
     return path
-
-
-def use_config(monkeypatch, path: Path) -> None:
-    monkeypatch.setenv("LLM_RELIABILITY_CONFIG", str(path))
-
-
-def everything_stored(db: Path) -> str:
-    conn = duckdb.connect(str(db), read_only=True)
-    try:
-        tables = [row[0] for row in conn.execute("SELECT table_name FROM information_schema.tables").fetchall()]
-        return "".join(repr(conn.execute(f'SELECT * FROM "{table}"').fetchall()) for table in tables)
-    finally:
-        conn.close()
 
 
 def test_cli_run_hits_the_configured_endpoint_with_key_seed_and_top_p(monkeypatch, tmp_path, fake):
