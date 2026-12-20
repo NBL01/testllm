@@ -48,6 +48,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | `llmrel.yaml` config with `file:line` errors and JSON Schema, `llmrel run --config`, dataset `status` (WS2) | 4885f52 |
 | Targets selected by id from the server-side config: per-target `base_url` and `api_key_env`, config `seed`/`top_p`/defaults on every job (WS1 slice A) | 83f3e7a |
 | Target picker in the UI: one target select on New Job with config defaults prefilled, "run with another target" on the job page, a configured second e2e server (WS1 slice B) | 496911f |
+| `http` target: JSON body template, path extraction, env-var auth, CA/mTLS, bounded re-sends; raw body, contexts and tool calls stored per attempt (WS1 slice C) | b64156d |
 
 ## 2. Layers and module map
 
@@ -87,9 +88,8 @@ pyproject.toml                         # WS0: hatch build, force-include of the 
 src/llm_reliability_analytics/
   analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, MDE (pure)
   analytics/recommendation.py          # WS6: recommend() (pure)
-  models/target.py                     # WS1: TargetResult (output, error, contexts, tool_calls, token_usage, latency_ms, finish_reason, session_id, raw, metadata)
   models/config.py                     # WS2: RunConfig and the job bounds shared with EvaluationJobCreate (source of the JSON Schema)
-  runner/http_target.py                # WS1: HTTP template target
+  runner/http_target.py                # WS1: HTTP template target (result: LLMGeneration raw/contexts/tool_calls)
   runner/python_target.py              # WS1: module:function target (P2)
   ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
@@ -144,10 +144,10 @@ packaging blockers"). Verified against the code on 2026-12-11.
 - Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
   two processes still works.
 
-### WS1: Target adapters and model fingerprint (P1, slices A and B done)
+### WS1: Target adapters and model fingerprint (P1, slices A to C done)
 
 **Slices.** A: configured targets, backend and CLI (done, 83f3e7a). B: target picker in the UI (done, 496911f).
-C: `http` target and the normalized result. D: fingerprint. E: test connection.
+C: `http` target and the normalized result (done, b64156d). D: fingerprint. E: test connection.
 
 **Slice A as built** (decided 2026-12-19: config plus built-in fallback):
 
@@ -169,7 +169,29 @@ C: `http` target and the normalized result. D: fingerprint. E: test connection.
   with a URL, env name or key. An invalid file returns 503 with the `file:line` reason.
 - Not built: a per-target system prompt (no consumer yet).
 
-**Normalized result (`models/target.py`).** `output`, `error`, `contexts[]`,
+**Slice C as built** (`http` target; operator reference in `docs/MVP_RUNBOOK.md`):
+
+- `provider: http` with a nested `http:` block (url, method, headers, JSON `body` template,
+  `response` paths, `auth`, `ca_bundle`/`client_cert`/`client_key`, `validate_status`). Run mode
+  is `real_api`, so it compares with other real runs. Only `{{prompt}}` and `{{seed}}` exist;
+  temperature, max tokens and `top_p` are recorded but not sent.
+- `LLMGeneration` gains `raw`, `contexts`, `tool_calls`; a failing call attaches its generation
+  to the error. No `models/target.py`. One nullable column, `test_results.target_result_json`
+  (raw cut at 65,536 characters, contexts, tool calls, status code, tries), returned by the traces
+  API only with `include_target_result=true` and never in `run.json`. Error text reaches
+  `explanation` only for errors that carry a generation, so existing providers store exactly
+  what they did before.
+- Deviations from the table below: the timeout is the job's `timeout_seconds`; re-sends are
+  constants (two, 1 s then 2 s) and never follow a timeout; 401, 403 and 404 stop the run unless
+  listed in `validate_status`; a null output is a per-attempt error; a 1 MiB response limit;
+  literal headers with credential-like names are refused; TLS paths are absolute and keys
+  unencrypted.
+- Deferred: the concurrency semaphore (one worker), `[*]` in paths, `token_usage`,
+  `finish_reason`, `session_id`, a `retries` key, `Retry-After`, GET and query parameters,
+  auth lists, showing `target_result` in the job page (with slice E), a hash of the target
+  definition on the run (with slice D).
+
+**Normalized result.** `output`, `error`, `contexts[]`,
 `tool_calls[]`, `token_usage`, `latency_ms`, `finish_reason`, `session_id`, `raw`,
 `metadata`. Store the raw body, because shape mismatches are the top failure in every tool
 the report examined. The existing `LLMGeneration` in `runner/llm_client.py` is extended
@@ -480,7 +502,7 @@ app and runs the demo job.
 | Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
 | Done | WS2 config and dataset schema (4885f52) | none |
-| P1 | WS1 target adapters and fingerprint (slices A and B done, 83f3e7a and 496911f; C to E open) | WS2 |
+| P1 | WS1 target adapters and fingerprint (slices A to C done, 83f3e7a, 496911f, b64156d; D and E open) | WS2 |
 | P1 | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
