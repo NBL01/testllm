@@ -47,6 +47,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | `llmrel run` CI gate with exit codes, `run.json`, JUnit and Markdown summary (WS4) | f1629e7 |
 | `llmrel.yaml` config with `file:line` errors and JSON Schema, `llmrel run --config`, dataset `status` (WS2) | 4885f52 |
 | Targets selected by id from the server-side config: per-target `base_url` and `api_key_env`, config `seed`/`top_p`/defaults on every job (WS1 slice A) | 83f3e7a |
+| Target picker in the UI: one target select on New Job with config defaults prefilled, "run with another target" on the job page, a configured second e2e server (WS1 slice B) | 496911f |
 
 ## 2. Layers and module map
 
@@ -143,9 +144,9 @@ packaging blockers"). Verified against the code on 2026-12-11.
 - Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
   two processes still works.
 
-### WS1: Target adapters and model fingerprint (P1, slice A done in 83f3e7a)
+### WS1: Target adapters and model fingerprint (P1, slices A and B done)
 
-**Slices.** A: configured targets, backend and CLI (done). B: target picker in the UI form.
+**Slices.** A: configured targets, backend and CLI (done, 83f3e7a). B: target picker in the UI (done, 496911f).
 C: `http` target and the normalized result. D: fingerprint. E: test connection.
 
 **Slice A as built** (decided 2026-12-19: config plus built-in fallback):
@@ -479,7 +480,7 @@ app and runs the demo job.
 | Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
 | Done | WS2 config and dataset schema (4885f52) | none |
-| P1 | WS1 target adapters and fingerprint (slice A done, 83f3e7a; B to E open) | WS2 |
+| P1 | WS1 target adapters and fingerprint (slices A and B done, 83f3e7a and 496911f; C to E open) | WS2 |
 | P1 | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |

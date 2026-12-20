@@ -65,7 +65,7 @@ The project has one plan: `docs/PRODUCT_DIRECTION_SPEC.md`, grounded in the rese
 
 - Unrelated refactors, formatting sweeps, generic infrastructure, or "future-proofing."
 - New dependencies merely for coverage or test convenience.
-- Committing secrets, environment files, generated files, local databases, or the git-ignored agent files (AGENTS.md, .agents/, skills-lock.json, MVP_REVIEW_PLAN.md, docs/MVP_IMPLEMENTATION_REVIEW.md).
+- Committing secrets, environment files, generated files, local databases, or the git-ignored agent files (AGENTS.md, .agents/, skills-lock.json, docs/MVP_IMPLEMENTATION_REVIEW.md).
 - Force-pushes, history rewrites, or other destructive git/file operations.
 - Overwriting or deleting a database without a backup in `data/db_backups/`.
 - Guessing schema.
