@@ -20,6 +20,7 @@ test('production build fetches no remote fonts', () => {
 test('e2e launch builds a same-origin export into a temp copy and overrides inherited settings', () => {
   const { createLaunch } = require('./server.cjs');
   const launch = createLaunch({
+    LLM_RELIABILITY_CONFIG: '/production/never-load.yaml',
     LLM_RELIABILITY_DB_PATH: '/production/never-touch.duckdb',
     LLM_RELIABILITY_UI_DIR: '/production/never-serve',
     NEXT_PUBLIC_API_BASE_URL: 'https://production.invalid'
@@ -36,6 +37,14 @@ test('e2e launch builds a same-origin export into a temp copy and overrides inhe
     assert.equal(launch.env.LLM_RELIABILITY_DB_PATH, path.join(launch.directory, 'test.duckdb'));
     assert.equal(fs.existsSync(launch.env.LLM_RELIABILITY_DB_PATH), false);
     assert.equal(fs.existsSync(path.join(launch.buildCwd, '.env.local')), false);
+    const configured = launch.configured;
+    assert.deepEqual(configured.args, ['-m', 'uvicorn', 'llm_reliability_analytics.main:app',
+      '--app-dir', 'src', '--host', '127.0.0.1', '--port', '18001']);
+    assert.equal(configured.env.LLM_RELIABILITY_CONFIG, path.join(launch.directory, 'llmrel.yaml'));
+    assert.equal(configured.env.LLM_RELIABILITY_DB_PATH, path.join(launch.directory, 'targets.duckdb'));
+    assert.equal(configured.env.LLM_RELIABILITY_UI_DIR, launch.env.LLM_RELIABILITY_UI_DIR);
+    assert.equal(launch.env.LLM_RELIABILITY_CONFIG, '');
+    assert.match(fs.readFileSync(configured.config, 'utf8'), /id: baseline[\s\S]*id: noisy[\s\S]*repeat_count: 2/);
   } finally {
     launch.cleanup();
   }

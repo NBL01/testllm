@@ -10,6 +10,11 @@ export function formatModel(job: { model_name: string; model_version?: string })
   return job.model_version && job.model_version !== "n/a" ? `${job.model_name} · ${job.model_version}` : job.model_name;
 }
 
+/** Option text for a configured target: id, provider and model with its version label. */
+export function formatTarget(target: { id: string; provider: string; model: string; model_version?: string }): string {
+  return `${target.id} — ${target.provider} / ${formatModel({ model_name: target.model, model_version: target.model_version })}`;
+}
+
 export function formatPercent(rate: number, digits = 0, locale: Locale = getActiveLocale()): string {
   return Number.isFinite(rate) ? `${(rate * 100).toFixed(digits)}%` : translate(locale, "common.na");
 }

@@ -1,12 +1,12 @@
 const { spawn } = require('node:child_process');
-const { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync } = require('node:fs');
+const { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 const client = path.join(root, 'client-app');
 
-// Product mode: build the static export with a same-origin API URL, then serve it from one FastAPI process.
+// Product mode: one static export served by FastAPI on 18000 (built-in providers) and 18001 (temp llmrel.yaml).
 function createLaunch(env = process.env) {
   const directory = mkdtempSync(path.join(tmpdir(), 'reliability-e2e-'));
   const build = path.join(directory, 'client');
@@ -21,41 +21,78 @@ function createLaunch(env = process.env) {
     rmSync(directory, { recursive: true, force: true });
     throw error;
   }
-  return {
+  const uvicorn = port => ['-m', 'uvicorn', 'llm_reliability_analytics.main:app', '--app-dir', 'src',
+    '--host', '127.0.0.1', '--port', String(port)];
+  const launch = {
     directory,
     buildCwd: build,
     command: path.join(root, '.venv/bin/python'),
-    args: ['-m', 'uvicorn', 'llm_reliability_analytics.main:app', '--app-dir', 'src',
-      '--host', '127.0.0.1', '--port', '18000'],
+    args: uvicorn(18000),
     cwd: root,
     env: { ...env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_API_BASE_URL: '',
-      LLM_RELIABILITY_DB_PATH: path.join(directory, 'test.duckdb'),
+      LLM_RELIABILITY_DB_PATH: path.join(directory, 'test.duckdb'), LLM_RELIABILITY_CONFIG: '',
       LLM_RELIABILITY_UI_DIR: path.join(build, 'out') },
     cleanup: () => rmSync(directory, { recursive: true, force: true })
   };
+  const config = path.join(directory, 'llmrel.yaml');
+  writeFileSync(config, `version: 1
+targets:
+  - {id: baseline, provider: mock, model: mock-baseline}
+  - {id: noisy, provider: mock, model: mock-noisy}
+defaults: {repeat_count: 2}
+datasets:
+  - {id: sample, path: ${JSON.stringify(path.join(root, 'data/raw/sample_test_cases.jsonl'))}}
+`);
+  launch.configured = { args: uvicorn(18001), config,
+    env: { ...launch.env, LLM_RELIABILITY_DB_PATH: path.join(directory, 'targets.duckdb'), LLM_RELIABILITY_CONFIG: config } };
+  return launch;
+}
+
+async function untilUp(url) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    try { if ((await fetch(url)).ok) return; } catch { /* not listening yet */ }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`${url} did not come up`);
 }
 
 function serve(launch) {
-  let child;
+  const children = new Set();
   let stopping = false;
-  function start(command, args, cwd, onSuccess) {
-    child = spawn(command, args, { cwd, env: launch.env, stdio: 'inherit' });
+  function stop(signal = 'SIGTERM') {
+    stopping = true;
+    for (const child of children) child.kill(signal);
+  }
+  function end(child) {
+    children.delete(child);
+    stop();
+    if (!children.size) launch.cleanup();
+  }
+  function start(command, args, cwd, env, onSuccess) {
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit' });
+    children.add(child);
     child.once('error', error => {
       console.error(error);
-      launch.cleanup();
       process.exitCode = 1;
+      end(child);
     });
     child.once('exit', (code, signal) => {
-      if (!stopping && code === 0 && onSuccess) return onSuccess();
-      launch.cleanup();
-      process.exitCode = stopping ? 0 : code ?? (signal ? 1 : 0);
+      if (!stopping && code === 0 && onSuccess) {
+        children.delete(child);
+        return onSuccess();
+      }
+      if (!stopping) process.exitCode = code ?? (signal ? 1 : 0);
+      end(child);
     });
   }
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-    stopping = true;
-    child?.kill(signal);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop(signal));
+  start('npm', ['run', 'build'], launch.buildCwd, launch.env, () => {
+    start(launch.command, launch.args, launch.cwd, launch.env);
+    // The configured server starts once the plain one answers, so its readiness implies both.
+    untilUp('http://127.0.0.1:18000/health')
+      .then(() => start(launch.command, launch.configured.args, launch.cwd, launch.configured.env))
+      .catch(error => { console.error(error); process.exitCode = 1; stop(); });
   });
-  start('npm', ['run', 'build'], launch.buildCwd, () => start(launch.command, launch.args, launch.cwd));
 }
 
 module.exports = { createLaunch };

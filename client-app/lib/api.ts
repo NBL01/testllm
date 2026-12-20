@@ -60,8 +60,9 @@ export function createJob(payload: Record<string, unknown>): Promise<EvaluationJ
   return requestJson<EvaluationJob>("/evaluation-jobs", { method: "POST", body: payload });
 }
 
-/** Copies the frozen dataset and settings; an optional provider/model swap keeps the pair comparable. */
-export function duplicateJob(jobId: string, swap?: { provider: string; model_name: string; model_version?: string }): Promise<EvaluationJob> {
+/** Copies the frozen dataset and settings; an optional provider/model (or, with a server config, target) swap keeps the pair comparable. */
+export function duplicateJob(jobId: string, swap?: { provider: string; model_name: string; model_version?: string }
+  | { target_id: string; model_version?: string }): Promise<EvaluationJob> {
   return requestJson<EvaluationJob>(`/evaluation-jobs/${jobId}/duplicate`, { method: "POST", ...(swap ? { body: swap } : {}) });
 }
 

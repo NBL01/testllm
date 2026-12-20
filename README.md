@@ -80,7 +80,7 @@ For `openai_compatible`, configure the server environment (never the browser):
 - `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`)
 - `LLM_RELIABILITY_OPENAI_API_KEY` (optional Bearer token; never sent to the browser or echoed in errors)
 
-For several endpoints, start the API with `llmrel serve --config llmrel.yaml` (sets `LLM_RELIABILITY_CONFIG`): each `openai_compatible` target then carries its own `base_url` and `api_key_env` (an env var name), and jobs select a target by id. See `docs/MVP_RUNBOOK.md`.
+For several endpoints, start the API with `llmrel serve --config llmrel.yaml` (sets `LLM_RELIABILITY_CONFIG`): each `openai_compatible` target then carries its own `base_url` and `api_key_env` (an env var name), and jobs select a target by id (the New Job form then shows a target select in place of provider and model). See `docs/MVP_RUNBOOK.md`.
 
 There is no automatic fallback to mock when a real provider fails: missing models, bad credentials, or unreachable endpoints fail the job while keeping any attempts already scored, and timeouts record as failed attempts.
 

@@ -44,7 +44,7 @@ const report = {
   repeat_k: 2, pass_at_k: 1, pass_hat_k: 0.5, p50_latency_ms: 10, p95_latency_ms: 20
 };
 
-function renderDetail(reportPayload, failures = {}, jobPatch = {}) {
+function renderDetail(reportPayload, failures = {}, jobPatch = {}, options = null) {
   const current = { ...job, ...jobPatch };
   const { default: Page } = loadSource('../app/jobs/detail/page.tsx', {
     '@/lib/api': {}, '@/lib/apiClient': {},
@@ -52,7 +52,7 @@ function renderDetail(reportPayload, failures = {}, jobPatch = {}) {
     'next/navigation': { useRouter: () => ({ push() {} }), useSearchParams: () => new URLSearchParams('id=job-1') },
     '@/lib/useRemoteResource': { useRemoteResource: key => ({
       loading: false, error: key?.endsWith(':report') ? failures.report || '' : '',
-      data: key === 'job-1' ? current : key?.endsWith(':summary') ? { job: current, report: reportPayload } : null
+      data: key === 'job-options' ? options : key === 'job-1' ? current : key?.endsWith(':summary') ? { job: current, report: reportPayload } : null
     }) }
   });
   return renderToStaticMarkup(React.createElement(Page));
@@ -446,4 +446,78 @@ test('compare fetches jobs beyond 200 with getJob and warns on missing/unknown i
   const html = renderToStaticMarkup(React.createElement(ComparePage));
   assert.match(html, /value="job-201"/);
   assert.match(html, /Job unknown-job was not found or has no completed run\./);
+});
+
+const configOptions = {
+  providers: ['mock'], evaluation_modes: ['regression'], oracle_profiles: ['default'],
+  models_by_provider: { mock: ['mock-baseline'] },
+  datasets: [{ id: 'curated', label: 'Curated', input_path: 'data/raw/curated_realistic_v1.jsonl', dataset_version: 'v1', evaluation_mode: 'regression' }],
+  targets: [{ id: 'baseline', provider: 'mock', model: 'mock-baseline', model_version: '' },
+    { id: 'vllm', provider: 'openai_compatible', model: 'qwen', model_version: '0.02' }],
+  defaults: { temperature: 0.3, max_output_tokens: 64, repeat_count: 2, timeout_seconds: 45, seed: 42, top_p: null }
+};
+
+test('detail with configured targets shows the job target and offers another target, not provider/model', () => {
+  const html = renderDetail(report, {}, { target_id: 'baseline' }, configOptions);
+  assert.match(html, /mock \/ <code>mock-baseline<\/code> · target <code>baseline<\/code>/);
+  assert.match(html, /Run the same evaluation with another target/);
+  assert.match(html, /<option value="vllm" selected="">vllm — openai_compatible \/ qwen · 0\.02<\/option>/);
+  assert.match(html, /Model version \(optional\)<input class="input" placeholder="0\.01"/);
+  assert.doesNotMatch(html, /another model|e\.g\. llama3/);
+  const builtIn = renderDetail(report);
+  assert.match(builtIn, /Run the same evaluation with another model/);
+  assert.doesNotMatch(builtIn, /· target </);
+});
+
+test('new job with configured targets prefills defaults once and submits target_id without provider or model', async () => {
+  const harness = hookHarness();
+  const created = [];
+  const { default: Page } = loadSource('../app/jobs/new/page.tsx', {
+    react: { ...harness.hooks, useMemo: calculate => calculate() },
+    '@/lib/api': {
+      getJobOptions: () => Promise.resolve(configOptions),
+      getHealth: () => Promise.resolve({ status: 'ok' }),
+      getModels: () => Promise.resolve({ ollama_reachable: false, installed_models: [], available_models: [] }),
+      createJob: payload => { created.push(payload); return Promise.resolve({ job_id: 'job-t' }); },
+      runJob: () => Promise.resolve({})
+    },
+    '@/lib/apiClient': { API_BASE_URL: 'http://localhost:8000', ApiClientError: class extends Error {} },
+    'next/link': { default: () => null },
+    'next/navigation': { useRouter: () => ({ push() {} }) }
+  });
+  harness.render(Page);
+  harness.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  harness.render(Page);
+  harness.flush();
+  let tree = harness.render(Page);
+  const labels = elements(tree).filter(el => el.type === 'label').map(el => textOf(el).trim());
+  assert.ok(!labels.some(label => /^(Provider|Model name)/.test(label)));
+  const input = name => elements(elements(tree).find(el => el.type === 'label' && textOf(el).trim() === name)).find(el => el.type === 'input');
+  assert.equal(input('Repeat count').props.value, 2);
+  assert.equal(input('Temperature').props.value, 0.3);
+  assert.equal(input('Max output tokens').props.value, 64);
+  assert.equal(input('Timeout seconds').props.value, 45);
+  const select = elements(elements(tree).find(el => el.type === 'label' && textOf(el).trim().startsWith('Target'))).find(el => el.type === 'select');
+  assert.equal(select.props.value, 'baseline');
+  assert.match(textOf(select), /vllm — openai_compatible \/ qwen · 0\.02/);
+  input('Repeat count').props.onChange({ target: { valueAsNumber: 7 } });
+  harness.render(Page);
+  elements(harness.render(Page)).find(el => el.type === 'button' && textOf(el) === 'Recheck Status and Options').props.onClick();
+  harness.render(Page);
+  harness.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  harness.render(Page);
+  harness.flush();
+  tree = harness.render(Page);
+  assert.equal(input('Repeat count').props.value, 7);
+  assert.equal(input('Timeout seconds').props.value, 45);
+  elements(tree).find(el => el.type === 'button' && textOf(el) === 'Create Draft Job').props.onClick?.();
+  elements(tree).find(el => el.type === 'form').props.onSubmit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(created.length, 1);
+  assert.equal(created[0].target_id, 'baseline');
+  assert.equal(created[0].repeat_count, 7);
+  assert.ok(!('provider' in created[0]) && !('model_name' in created[0]));
+  harness.cleanup();
 });

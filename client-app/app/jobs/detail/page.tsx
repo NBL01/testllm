@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   cancelJob, duplicateJob, getJob, getJobClientReport, getJobFailedCases, getJobFailedCasesCsv,
-  getJobReport, getJobSummary, getJobTraces, retryJob, runJob
+  getJobOptions, getJobReport, getJobSummary, getJobTraces, retryJob, runJob
 } from "@/lib/api";
 import { saveDownload } from "@/lib/apiClient";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatModel, formatMs, formatPercent, jobHref } from "@/lib/format";
+import { formatDate, formatModel, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
@@ -101,6 +101,7 @@ function JobDetail({ jobId }: { jobId: string }) {
   const [altProvider, setAltProvider] = useState("ollama");
   const [altModel, setAltModel] = useState("");
   const [altVersion, setAltVersion] = useState("");
+  const [altTarget, setAltTarget] = useState("");
   const [failedFilter, setFailedFilter] = useState<{ kind: "errorType" | "category"; value: string } | null>(null);
   const [tracesOffset, setTracesOffset] = useState(0);
   const [traceCaseInput, setTraceCaseInput] = useState("");
@@ -119,6 +120,10 @@ function JobDetail({ jobId }: { jobId: string }) {
 
   const jobResource = useRemoteResource(jobId, () => getJob(jobId), refresh, action || poll ? 3000 : 0);
   const job = jobResource.data;
+  const optionsResource = useRemoteResource("job-options", getJobOptions, refresh);
+  const targets = optionsResource.data?.targets ?? [];
+  const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
+    : (targets.find(target => target.id !== job?.target_id) ?? targets[0])?.id ?? "";
   // Results are written when a run ends, so there is no evidence to fetch while it executes.
   const reviewKey = job?.linked_run_id && !["queued", "running"].includes(job.status) ? `${jobId}:${job.linked_run_id}` : null;
   const reviewPoll = action || poll ? 3000 : 0;
@@ -240,7 +245,7 @@ function JobDetail({ jobId }: { jobId: string }) {
               progress={{ label: t("detail.runProgress"), now: job.progress_done ?? 0, max: job.progress_total }} />
           </div>}
           <div className="form-grid">
-            <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{formatModel(job)}</code></div></div>
+            <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{formatModel(job)}</code>{job.target_id && <> · {t("detail.target")} <code>{job.target_id}</code></>}</div></div>
             <div><strong>{t("detail.datasetMode")}</strong><div className="meta"><code>{job.input_path}</code><br />{job.dataset_version || t("common.datasetDefined")} / {job.evaluation_mode}</div></div>
             <div><strong>{t("detail.runSettings")}</strong><div className="meta">{t("detail.runSettingsValue", {
               repeat: job.repeat_count,
@@ -262,9 +267,24 @@ function JobDetail({ jobId }: { jobId: string }) {
           {job.dataset_sha256 && <p className="meta">{t("detail.datasetSha")} <code>{job.dataset_sha256}</code></p>}
           {job.failure_reason && <p className="error" role="alert">{t("detail.failureReason")} {job.failure_reason}</p>}
           {job.notes && <p className="meta">{t("detail.notes")} {job.notes}</p>}
+          <PanelError label={t("detail.panelLabel.targets")} error={optionsResource.error} />
           <details className="notes">
-            <summary>{t("detail.altModelSummary")}</summary>
-            <div className="toolbar">
+            <summary>{targets.length ? t("detail.altTargetSummary") : t("detail.altModelSummary")}</summary>
+            {targets.length ? <div className="toolbar">
+              <label>{t("detail.altTarget")}
+                <select value={altTargetId} onChange={event => setAltTarget(event.target.value)}>
+                  {targets.map(target => <option key={target.id} value={target.id}>{formatTarget(target)}</option>)}
+                </select>
+              </label>
+              <label className="search">{t("newJob.modelVersion")}
+                <input className="input" value={altVersion} placeholder="0.01"
+                  onChange={event => setAltVersion(event.target.value)} />
+              </label>
+              <button className="btn btn-secondary" type="button" disabled={busy || !altTargetId}
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { target_id: altTargetId, model_version: altVersion.trim() }), true)}>
+                {t("detail.createComparableDraft")}
+              </button>
+            </div> : <div className="toolbar">
               <label>{t("detail.altProvider")}
                 <select value={altProvider} onChange={event => setAltProvider(event.target.value)}>
                   {["mock", "ollama", "openai_compatible"].map(provider => <option key={provider} value={provider}>{provider}</option>)}
@@ -281,8 +301,8 @@ function JobDetail({ jobId }: { jobId: string }) {
                 onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim(), model_version: altVersion.trim() }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
-            </div>
-            <p className="meta">{t("detail.altModelHint")}</p>
+            </div>}
+            <p className="meta">{targets.length ? t("detail.altTargetHint") : t("detail.altModelHint")}</p>
           </details>
         </section>
 

@@ -284,7 +284,8 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
 
 - Every job names a target: `target_id` on job creation, and optionally on
   `/evaluation-jobs/{id}/duplicate` to move the copy onto another target. The target decides
-  provider, model and endpoint. The bundled UI form does not select targets yet.
+  provider, model and endpoint. The bundled UI then shows one target select on New Job (with the
+  config defaults prefilled) and "Run the same evaluation with another target" on the job page.
 - The config `defaults` (temperature, max tokens, repeat count, timeout, seed, `top_p`) fill
   every field the request leaves out.
 - `GET /evaluation-jobs/options` lists `targets` (id, provider, model and model version only) and

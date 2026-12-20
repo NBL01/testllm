@@ -22,7 +22,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node e2e/server.cjs',
-    url: 'http://127.0.0.1:18000/jobs/',
+    url: 'http://127.0.0.1:18001/health', // started after 18000 answers, so ready means both
     reuseExistingServer: false,
     timeout: 240_000,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 }

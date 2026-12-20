@@ -7,7 +7,7 @@ import { createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/ap
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
 import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
 import { validateJobNumbers } from "@/lib/jobForm";
-import { jobHref } from "@/lib/format";
+import { formatTarget, jobHref } from "@/lib/format";
 import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
 import { Notice, PageHeader } from "@/app/ui";
 
@@ -134,6 +134,9 @@ export default function NewJobPage() {
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [apiError, setApiError] = useState<UiError | null>(null);
   const [successJobId, setSuccessJobId] = useState<string>("");
+  const [targetId, setTargetId] = useState("");
+  const targets = options?.targets ?? [];
+  const configMode = targets.length > 0;
   const selectedDataset = options?.datasets.find(dataset => dataset.id === datasetPreset);
   const effectiveDataset = datasetSource === "preset" ? selectedDataset : {
     input_path: state.input_path.trim(), dataset_version: state.dataset_version.trim() || null,
@@ -164,12 +167,12 @@ export default function NewJobPage() {
 
   const validationErrors = (() => {
     const errors = validateJobNumbers(state, locale);
-    if (!state.provider.trim()) errors.push(t("validation.providerRequired"));
-    if (!state.model_name.trim()) errors.push(t("validation.modelRequired"));
+    if (!configMode && !state.provider.trim()) errors.push(t("validation.providerRequired"));
+    if (!configMode && !state.model_name.trim()) errors.push(t("validation.modelRequired"));
     if (!effectiveDataset?.input_path.trim()) errors.push(t("validation.datasetRequired"));
     if (effectiveDataset?.input_path && !/\.(jsonl|csv)$/i.test(effectiveDataset.input_path)) errors.push(t("validation.datasetExt"));
-    if (options && !options.providers.includes(state.provider)) errors.push(t("validation.providerUnsupported"));
-    if (!freeTextModel && !modelChoices.includes(state.model_name)) errors.push(t("validation.modelCatalog"));
+    if (!configMode && options && !options.providers.includes(state.provider)) errors.push(t("validation.providerUnsupported"));
+    if (!configMode && !freeTextModel && !modelChoices.includes(state.model_name)) errors.push(t("validation.modelCatalog"));
     return errors;
   })();
 
@@ -184,6 +187,14 @@ export default function NewJobPage() {
         const loaded = await getJobOptions();
         if (!active) return;
         setOptions(loaded);
+        const first = loaded.targets?.[0];
+        setTargetId(previous => loaded.targets?.some(item => item.id === previous) ? previous : first?.id ?? "");
+        if (first && loaded.defaults) {
+          const defaults = loaded.defaults;
+          const keys = ["temperature", "max_output_tokens", "repeat_count", "timeout_seconds"] as const;
+          // Only fields the user has not edited yet take the config default.
+          setState(previous => ({ ...previous, ...Object.fromEntries(keys.filter(key => previous[key] === defaultState[key]).map(key => [key, defaults[key]])) }));
+        }
         setDatasetPreset(previous => previous || loaded.datasets[0]?.id || "");
       } catch (error) {
         if (active) setApiError(toUiError(error, t));
@@ -274,7 +285,7 @@ export default function NewJobPage() {
 
     let createdJobId = "";
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         ...state,
         input_path: effectiveDataset.input_path,
         dataset_version: effectiveDataset.dataset_version,
@@ -284,6 +295,11 @@ export default function NewJobPage() {
         oracle_profile: "default",
         limit: state.limit > 0 ? state.limit : null
       };
+      if (configMode) {
+        delete payload.provider;
+        delete payload.model_name;
+        payload.target_id = targetId;
+      }
       const job = await createJob(payload);
       createdJobId = job.job_id;
       setSuccessJobId(job.job_id);
@@ -356,7 +372,14 @@ export default function NewJobPage() {
         <section className="grid">
           <h2>{t("newJob.section.target")}</h2>
           <div className="form-grid">
-            <label>
+            {configMode ? <label>
+              {t("newJob.target")}
+              <select value={targetId} onChange={event => setTargetId(event.target.value)}>
+                {targets.map(target => (
+                  <option key={target.id} value={target.id}>{formatTarget(target)}</option>
+                ))}
+              </select>
+            </label> : <><label>
               {t("newJob.provider")}
               <select
                 value={state.provider}
@@ -388,7 +411,7 @@ export default function NewJobPage() {
                   </option>
                 ))}
               </select>}
-            </label>
+            </label></>}
             <label>
               {t("newJob.modelVersion")}
               <input className="input" placeholder="0.01" value={state.model_version}
@@ -417,11 +440,11 @@ export default function NewJobPage() {
               </select>
             </label>
           </div>
-          {freeTextModel && <p className="meta">
+          {!configMode && freeTextModel && <p className="meta">
             {t("newJob.openAiHintBefore")} <code>{options?.openai_compatible_base_url ?? t("newJob.openAiHintFallback")}</code>{t("newJob.openAiHintMiddle")}{" "}
             <code>LLM_RELIABILITY_OPENAI_BASE_URL</code> {t("newJob.openAiHintAnd")} <code>LLM_RELIABILITY_OPENAI_API_KEY</code>{t("newJob.openAiHintEnd")}
           </p>}
-          {selectedModelMayBeMissing && (
+          {!configMode && selectedModelMayBeMissing && (
             <p className="error" role="alert">
               {t("newJob.ollamaMissingBefore")} <code>ollama pull {state.model_name}</code>.
             </p>

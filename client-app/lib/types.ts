@@ -7,6 +7,9 @@ export type EvaluationJob = {
   provider: string;
   model_name: string;
   model_version?: string;
+  target_id?: string | null;
+  seed?: number;
+  top_p?: number | null;
   dataset_version: string | null;
   evaluation_mode: string;
   oracle_profile: string;
@@ -164,6 +167,13 @@ type DatasetOption = {
   evaluation_mode: string;
 };
 
+export type JobTarget = {
+  id: string;
+  provider: string;
+  model: string;
+  model_version: string;
+};
+
 export type JobOptionsResponse = {
   providers: string[];
   models_by_provider: Record<string, string[]>;
@@ -171,6 +181,10 @@ export type JobOptionsResponse = {
   oracle_profiles: string[];
   evaluation_modes: string[];
   openai_compatible_base_url?: string;
+  /** Non-empty only when the server runs with a config file; jobs then select a target by id. */
+  targets?: JobTarget[];
+  defaults?: { temperature: number; max_output_tokens: number; repeat_count: number; timeout_seconds: number;
+    seed: number; top_p: number | null } | null;
 };
 
 export type HealthResponse = {
