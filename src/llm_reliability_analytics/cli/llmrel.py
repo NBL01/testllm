@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
+from llm_reliability_analytics.analytics.reliability import compute_reliability_report
 from llm_reliability_analytics.ingestion.config_loader import CONFIG_ENV, ConfigError, load_config
 from llm_reliability_analytics.models.config import DatasetConfig, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestResult
@@ -202,8 +203,8 @@ def _execute(args: argparse.Namespace) -> int:
         raise _Exit(EXIT_USAGE, str(exc)) from exc
     if args.target is None and len(config.targets) > 1:
         return _execute_study(args, config)
-    payload = _job_payload(_select(config.targets, args.target, "target"),
-                           _select(config.datasets, args.dataset, "dataset"))
+    dataset = _select(config.datasets, args.dataset, "dataset")
+    payload = _job_payload(_select(config.targets, args.target, "target"), dataset)
     if not 0 < args.min_effect < 1 or (args.min_pass_rate is not None and not 0 <= args.min_pass_rate <= 1):
         raise _Exit(EXIT_USAGE, "--min-effect must be in (0, 1) and --min-pass-rate in [0, 1].")
     baseline = _load_baseline(args.baseline) if args.baseline else None
@@ -229,22 +230,32 @@ def _execute(args: argparse.Namespace) -> int:
     run_row["metadata"] = {k: v for k, v in json_object(run_row["metadata"]).items() if k != "dataset_snapshot"}
     run_report = run_report_workflow(job.linked_run_id)
 
+    quarantined = sorted(set(dataset.quarantine) & {row.test_case_id for row in results})
+    unknown = sorted(set(dataset.quarantine) - set(quarantined))
+    if unknown:
+        print(f"llmrel: warning: quarantined ids not in this run: {', '.join(unknown)}", file=sys.stderr)
+    gated = [row for row in results if row.test_case_id not in quarantined]
+    if not gated:
+        raise _Exit(EXIT_EMPTY, "every case is quarantined")
+
     gates: list[dict[str, str]] = []
     comparison = None
     if args.min_pass_rate is not None:
-        gates.append(_pass_rate_gate(run_report.report, args.min_pass_rate))
+        gates.append(_pass_rate_gate(compute_reliability_report(gated), args.min_pass_rate))
     if baseline:
         verdict = eligibility({"baseline": baseline[0], "candidate": run_row},
                               {"baseline": baseline[1], "candidate": results})
         comparison = {"eligibility": verdict, "case_changes": None, "statistical_significance": None,
                       "paired_difference": None}
         if verdict["eligible"]:
-            comparison.update(compare_runs(baseline[1], results, args.min_effect))
+            comparison.update(compare_runs([row for row in baseline[1] if row.test_case_id not in quarantined], gated, args.min_effect))
             gates.append(_baseline_gate(comparison, args.fail_on_inconclusive))
         else:
             gates.append(_gate("baseline-regression", "error", "baseline not eligible: " + "; ".join(verdict["issues"])))
     if not gates:
         gates.append(_gate("run-completed", "passed", "run completed; no gates configured"))
+    if quarantined:
+        gates = [{**gate, "message": f"{gate['message']} ({len(quarantined)} quarantined cases left out)"} for gate in gates]
 
     if any(g["status"] == "error" for g in gates):
         code, reason = EXIT_USAGE, next(g["message"] for g in gates if g["status"] == "error")
@@ -256,6 +267,7 @@ def _execute(args: argparse.Namespace) -> int:
         "run": run_row,
         "results": [row.model_dump(mode="json") for row in results],
         "report": run_report.report.model_dump(mode="json"),
+        "quarantined": quarantined,
         "comparison": comparison,
         "decision": {"exit_code": code, "reason": reason},
     })

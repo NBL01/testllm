@@ -63,6 +63,16 @@ def _case_interval(outcomes: dict[str, list[bool]], k: int | None) -> tuple[floa
     return max(0.0, center - margin), min(1.0, center + margin)
 
 
+class FlakyCase(BaseModel):
+    """A case that passed some repeats and failed others in one run."""
+
+    test_case_id: str
+    category: str
+    passed: int = Field(ge=1)
+    attempts: int = Field(ge=2)
+    flip_rate: float = Field(gt=0.0, le=1.0, description="Chance that two of the case's attempts disagree.")
+
+
 class ReliabilityReport(BaseModel):
     run_id: str = "unknown-run"
     dataset_version: str = "v1"
@@ -87,6 +97,7 @@ class ReliabilityReport(BaseModel):
     category_reports: list[CategoryLevelReport] = Field(default_factory=list)
     oracle_type_pass_rate: dict[str, float] = Field(default_factory=dict)
     error_distribution: dict[str, int] = Field(default_factory=dict)
+    flaky_cases: list[FlakyCase] = Field(default_factory=list)
     measurement_notes: list[str] = Field(default_factory=list)
 
 
@@ -134,6 +145,7 @@ def compute_reliability_report(
         category_reports=_compute_category_reports(results),
         oracle_type_pass_rate=_pass_rates(results, lambda result: result.oracle_type or "unknown"),
         error_distribution=dict(Counter(result.error_type for result in results if result.error_type)),
+        flaky_cases=_flaky_cases(results, outcomes),
         measurement_notes=_measurement_notes(repeat_k, pass_rate_ci_low is None, bool(schema_results), latency_sources),
     )
 
@@ -186,6 +198,17 @@ def _group_outcomes(results: list[TestResult]) -> dict[str, list[bool]]:
     for result in results:
         outcomes[result.test_case_id].append(result.is_correct)
     return outcomes
+
+
+def _flaky_cases(results: list[TestResult], outcomes: dict[str, list[bool]]) -> list[FlakyCase]:
+    categories = {result.test_case_id: result.category or "unknown" for result in results}
+    flaky = []
+    for case_id, case in outcomes.items():
+        passed, attempts = sum(case), len(case)
+        if 0 < passed < attempts:
+            flaky.append(FlakyCase(test_case_id=case_id, category=categories[case_id], passed=passed, attempts=attempts,
+                                   flip_rate=2 * passed * (attempts - passed) / (attempts * (attempts - 1))))
+    return sorted(flaky, key=lambda item: (-item.flip_rate, item.test_case_id))
 
 
 def _uniform_k(outcomes: dict[str, list[bool]]) -> int | None:

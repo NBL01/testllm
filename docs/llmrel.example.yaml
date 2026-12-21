@@ -37,3 +37,4 @@ defaults:
 datasets:
   - id: curated
     path: ../data/raw/curated_realistic_v1.jsonl
+    # quarantine: [case-017]      # still run and reported, but not counted in the `llmrel run` gates

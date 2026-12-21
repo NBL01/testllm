@@ -345,6 +345,13 @@ function JobDetail({ jobId }: { jobId: string }) {
                 detail: count === 1 ? t("detail.attemptSingular", { count }) : t("detail.attemptPlural", { count })
               }))} />
             </>}
+            {!!summary.report.flaky_cases?.length && <>
+              <h3 className="section-title">{t("detail.flakyCases", { count: summary.report.flaky_cases.length })}</h3>
+              <p className="meta">{t("detail.flakyHint")}{summary.report.flaky_cases.length > 10 && ` ${t("detail.flakyMore", { count: summary.report.flaky_cases.length })}`}</p>
+              <Bars neutral rows={summary.report.flaky_cases.slice(0, 10).map(item => ({
+                label: item.test_case_id, rate: item.flip_rate, detail: `${formatPercent(item.flip_rate, 0, locale)} · ${item.passed}/${item.attempts}`
+              }))} />
+            </>}
             <details className="notes">
               <summary>{t("detail.howComputed")}</summary>
               <p className="meta">{t("detail.howComputedBody")}</p>

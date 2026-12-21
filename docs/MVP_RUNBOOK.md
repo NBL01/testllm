@@ -227,6 +227,8 @@ Headline metrics are disaggregated:
 - **pass@k** (share of unique cases with at least one passing attempt)
 - **Schema-only pass rate** (pass rate on `json_schema` attempts only)
 - **Latency p50 and p95**
+- **Unstable cases**: cases that passed some repeats and failed others, each with its flip rate
+  (the chance that two of its attempts disagree). Needs 2 or more repeats.
 
 `pass^k` and `pass@k` are N/A unless every case has the same k ≥ 2 attempts. There is
 no composite score.
@@ -389,7 +391,24 @@ next baseline; it is compared with the same eligibility rules as `/compare`.
 | 4 | Usage or config error, unreadable baseline, or baseline not eligible (reason on stderr) |
 | 5 | Empty dataset or no results |
 
-JUnit holds one test case per active gate and a `<failure>` only for a gate violation.
+JUnit holds one test case per active gate and a `<failure>` only for a gate violation. The exit
+code is the gate; the JUnit file is for display.
+
+**Quarantine.** List the ids of unstable cases under the dataset. They still run and stay in
+`run.json` and the report, but neither gate counts them, on the baseline side either:
+
+```yaml
+datasets:
+  - {id: support, path: support.jsonl, quarantine: [case-017, case-042]}
+```
+
+Pick them from the report's "Unstable Cases" table. An id that is not in the run prints a warning,
+and a run with every case quarantined exits 5. Studies ignore the list: an unstable case is
+evidence about a candidate.
+
+**Baseline.** Commit `baseline/run.json` so that a change to it is reviewed. Replace it with the
+`run.json` of a good main-branch run after the dataset or the run settings change; an old one is
+then refused as not eligible (exit 4).
 
 GitHub Actions (baseline committed at `baseline/run.json`):
 
@@ -413,6 +432,36 @@ llmrel:
     paths: [run.json]
     reports: {junit: llmrel-junit.xml}
 ```
+
+Jenkins (declarative; `sh` fails the build on a non-zero exit, `junit` alone only marks it unstable):
+
+```groovy
+stage('LLM gate') {
+  steps {
+    sh 'llmrel run --config llmrel.yaml --out run.json --baseline baseline/run.json --junit llmrel-junit.xml --min-pass-rate 0.8'
+  }
+  post {
+    always {
+      junit 'llmrel-junit.xml'
+      archiveArtifacts artifacts: 'run.json', allowEmptyArchive: true
+    }
+  }
+}
+```
+
+Azure Pipelines:
+
+```yaml
+- script: >
+    llmrel run --config llmrel.yaml --out run.json
+    --baseline baseline/run.json --junit llmrel-junit.xml --min-pass-rate 0.8
+- task: PublishTestResults@2
+  condition: succeededOrFailed()
+  inputs: {testResultsFormat: JUnit, testResultsFiles: llmrel-junit.xml}
+```
+
+The runner must reach the model endpoint, and the variables named by `api_key_env` or
+`http.auth` must come from the CI system's secret store.
 
 ## Isolated verification
 

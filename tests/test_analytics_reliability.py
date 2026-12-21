@@ -60,9 +60,12 @@ def test_pass_at_k_and_pass_hat_k_are_per_case_and_only_for_uniform_repeats() ->
     assert report.pass_at_k == pytest.approx(1.0)        # every case passed at least once
     assert report.pass_hat_k == pytest.approx(1 / 3)     # only "a" passed all three
     assert report.schema_pass_rate == pytest.approx(2 / 3)
+    assert [(item.test_case_id, item.passed, item.attempts) for item in report.flaky_cases] == [("b", 1, 3), ("s", 2, 3)]
+    assert report.flaky_cases[0].flip_rate == pytest.approx(2 / 3)  # 2 of the 3 attempt pairs disagree
     assert report.p50_latency_ms == 20.0 and report.p95_latency_ms == 50.0  # nearest rank over 9 attempts
 
     single = compute_reliability_report([_attempt("a", 1, True, 1.0), _attempt("b", 1, False, 1.0)], run_id="run-1")
+    assert single.flaky_cases == []
     assert (single.repeat_k, single.pass_at_k, single.pass_hat_k, single.schema_pass_rate) == (None, None, None, None)
     partial = compute_reliability_report(results[:5], run_id="run-p")   # "b" has only 2 attempts
     assert partial.pass_hat_k is None

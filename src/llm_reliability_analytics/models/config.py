@@ -195,6 +195,8 @@ class DatasetConfig(_Section):
     path: str = Field(min_length=1)
     version: str | None = None
     limit: int | None = Field(default=None, ge=1)
+    quarantine: list[Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=list, description="Case ids that run and are reported but do not count in the `llmrel run` gates.")
 
 
 class RunConfig(_Section):

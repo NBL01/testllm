@@ -138,6 +138,14 @@ test('zero eligible cases are not measured and markdown failure cannot hide metr
   assert.match(html, /Unique cases<\/div><div class="kpi-value">3<\/div>/);
 });
 
+test('unstable cases show their flip rate, and the section is absent without them', () => {
+  const html = renderDetail({ ...report, flaky_cases: [{ test_case_id: 'case-7', category: 'math', passed: 1, attempts: 3, flip_rate: 2 / 3 }] });
+  assert.match(html, /Unstable Cases \(1\)/);
+  assert.match(html, /case-7/);
+  assert.match(html, /67% · 1\/3/);
+  assert.doesNotMatch(renderDetail(report), /Unstable Cases/);
+});
+
 // Deterministic hook lifecycle harness. Effects flush separately to expose the
 // render-to-effect window; no browser or dependency installation is required.
 function hookHarness() {

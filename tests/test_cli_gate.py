@@ -29,7 +29,7 @@ def run_config(tmp_path: Path, name: str, config: dict, *flags: str, env: dict |
 
 def llmrel(tmp_path: Path, name: str, job: dict, *flags: str, env: dict | None = None):
     dataset = {"id": "d", "path": str(RAW / job.get("input_path", "sample_test_cases.jsonl"))}
-    dataset.update({"limit": job["limit"]} if "limit" in job else {})
+    dataset.update({key: job[key] for key in ("limit", "quarantine") if key in job})
     config = {"version": 1,
               "targets": [{"id": "t", "provider": job.get("provider", "mock"),
                            "model": job.get("model_name", "mock-baseline")}],
@@ -147,6 +147,24 @@ def test_run_json_round_trips_as_baseline(tmp_path, baseline):
     assert document["comparison"]["eligibility"]["eligible"] is True
     assert document["comparison"]["case_changes"] == {"regressions": [], "improvements": []}
     assert "dataset_snapshot" not in document["job"]
+
+
+def test_quarantined_cases_run_but_do_not_gate(tmp_path, baseline):
+    rows = json.loads(baseline.read_text())["results"]
+    passing = sorted({row["test_case_id"] for row in rows if row["is_correct"]})
+    failing = sorted({row["test_case_id"] for row in rows if not row["is_correct"]})
+    floor, out = llmrel(tmp_path, "floor", {**SAMPLE, "quarantine": [*failing, "no-such-case"]}, "--min-pass-rate", "1.0")
+    assert floor.returncode == 0, floor.stderr
+    assert "not in this run: no-such-case" in floor.stderr
+    document = json.loads(out.read_text())
+    assert document["quarantined"] == failing and document["report"]["failed"] > 0
+
+    # The same run fails the baseline gate in test_exit_1_regression_against_baseline.
+    regressed, _ = llmrel(tmp_path, "regressed", {**SAMPLE, "model_name": "mock-failing", "quarantine": passing},
+                          "--baseline", str(baseline))
+    assert regressed.returncode == 0, regressed.stderr
+    everything, _ = llmrel(tmp_path, "everything", {**SAMPLE, "quarantine": passing + failing})
+    assert everything.returncode == 5
 
 
 def test_two_targets_without_a_choice_print_the_recommendation(tmp_path):

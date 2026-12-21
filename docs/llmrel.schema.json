@@ -37,6 +37,15 @@
           ],
           "default": null,
           "title": "Limit"
+        },
+        "quarantine": {
+          "description": "Case ids that run and are reported but do not count in the `llmrel run` gates.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Quarantine",
+          "type": "array"
         }
       },
       "required": [

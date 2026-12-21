@@ -155,6 +155,7 @@ export type JobSummaryResult = {
     schema_attempt_count?: number;
     category_reports?: { category: string; total_test_cases: number; passed: number; failed: number; accuracy: number }[];
     error_distribution?: Record<string, number>;
+    flaky_cases?: { test_case_id: string; category: string; passed: number; attempts: number; flip_rate: number }[];
   };
 };
 

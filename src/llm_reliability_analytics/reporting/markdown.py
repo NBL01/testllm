@@ -35,6 +35,7 @@ def render_markdown_report(run_report: RunReportResult, locale: str = DEFAULT_LO
             "", "## Область измерения", "", *(f"- {note}" for note in report.measurement_notes),
             "", "## Разбивка по категориям", "", *_build_category_breakdown(report, active_locale),
             "", "## Типы ошибок", "", *_build_error_breakdown(report, active_locale),
+            "", "## Нестабильные кейсы", "", *_build_flaky_cases(report, active_locale),
             "", "## Сводка задержек", "", *_build_latency_summary(report, active_locale),
             "", "## Выводы", "", *_build_findings(report, active_locale),
         ]
@@ -55,6 +56,7 @@ def render_markdown_report(run_report: RunReportResult, locale: str = DEFAULT_LO
         "", "## Measurement Notes", "", *(f"- {note}" for note in report.measurement_notes),
         "", "## Pass Rate by Category", "", *_build_category_breakdown(report),
         "", "## Failure Types", "", *_build_error_breakdown(report),
+        "", "## Unstable Cases", "", *_build_flaky_cases(report),
         "", "## Latency", "", *_build_latency_summary(report),
         "", "## Findings", "", *_build_findings(report),
     ]
@@ -198,6 +200,19 @@ def _build_error_breakdown(report: ReliabilityReport, locale: str = DEFAULT_LOCA
     for error_type, count in sorted(report.error_distribution.items(), key=lambda item: (-item[1], item[0])):
         lines.append(f"| {_markdown_text(error_type)} | {count} | {_pct(count / report.total_test_cases if report.total_test_cases else 0.0)} |")
     return lines
+
+
+def _build_flaky_cases(report: ReliabilityReport, locale: str = DEFAULT_LOCALE) -> list[str]:
+    if not report.flaky_cases and report.repeat_k is None:
+        return [_optional_pct(None, None, locale).capitalize()]
+    if not report.flaky_cases:
+        return ["Нет кейсов, которые прошли одни повторы и провалили другие." if locale == "ru"
+                else "No case passed some repeats and failed others."]
+    header = ("| Кейс | Категория | Успешные попытки | Доля расхождений |" if locale == "ru"
+              else "| Case | Category | Passed attempts | Flip rate |")
+    return [header, "| --- | --- | ---: | ---: |", *(
+        f"| {_markdown_text(item.test_case_id)} | {_markdown_text(item.category)} | {item.passed}/{item.attempts} | {_pct(item.flip_rate)} |"
+        for item in report.flaky_cases)]
 
 
 def _build_latency_summary(report: ReliabilityReport, locale: str = DEFAULT_LOCALE) -> list[str]:

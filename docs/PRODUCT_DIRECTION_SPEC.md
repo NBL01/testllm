@@ -357,7 +357,9 @@ cluster.
   `--min-effect` passes through to `compare_runs`.
 - `--junit-items` not built; per-case outcomes are in `run.json`.
 - No retries and no cache, because `run_job` has neither; exit 3 covers a failed run.
-- Runbook has GitHub and GitLab snippets; Jenkins and Azure stay P1.
+- Runbook has GitHub, GitLab, Jenkins and Azure snippets (the last two not run on real servers).
+- Added after WS4: `flaky_cases` in the report (per-case flip rate: the chance that two repeats
+  disagree) and `datasets[].quarantine`, case ids that run and are reported but count in neither gate.
 
 **Original plan:**
 
@@ -533,7 +535,7 @@ app and runs the demo job.
 | Done | WS2 config and dataset schema (4885f52) | none |
 | Done | WS1 target adapters and fingerprint (83f3e7a, 496911f, b64156d, 431b853) | WS2 |
 | Done | WS6 advisor and first-run guide | WS1, WS3 |
-| P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
+| Done | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
 | P2 | WS8 distribution bundles; `python` and `exec` targets | WS0, WS1 |
 | Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
