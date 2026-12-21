@@ -94,7 +94,7 @@ src/llm_reliability_analytics/
   runner/python_target.py              # WS1: module:function target (P2)
   ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
-  ingestion/otlp_json.py               # WS7: OTLP-JSON mapper (P2)
+  ingestion/otlp_json.py               # WS7: OTLP-JSON mapper
   workflow/studies.py                  # WS6: study creation, start, read view, first-run guide
 client-app/app/jobs/Guide.tsx          # WS6
 client-app/app/advisor/page.tsx        # WS6
@@ -484,7 +484,18 @@ list of buttons with completion stated in text.
 - One Playwright journey: new user, demo run, guide step done, dismiss, gone after reload;
   and one for a study over two mock targets reaching the verdict card.
 
-### WS7: OTLP-JSON trace import (P2)
+### WS7: OTLP-JSON trace import (P2, done)
+
+**Done**, with these deviations from the plan below:
+
+- CLI only (`llmrel import-traces FILE --out drafts.jsonl`). No API route: nothing in the UI
+  would call it, and approval happens by editing the written file. Add a route with a review page.
+- `provenance` is a new optional `TestCase` field and also holds the traced model. Existing
+  dataset hashes do not change.
+- Spans with `gen_ai.prompt*` count as LLM spans even without `gen_ai.operation.name` (older
+  instrumentors omit it), and content on span events is read too.
+- Multi-turn conversations become one labelled text until cases have a `messages` field.
+- Tested on fixtures built from the published attribute names, not on a real exporter's output.
 
 `ingestion/otlp_json.py` reads an OTLP-JSON document or a Collector file-exporter JSONL
 with stdlib `json`, and turns LLM spans into **draft** cases.
@@ -536,7 +547,7 @@ app and runs the demo job.
 | Done | WS1 target adapters and fingerprint (83f3e7a, 496911f, b64156d, 431b853) | WS2 |
 | Done | WS6 advisor and first-run guide | WS1, WS3 |
 | Done | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
-| P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
+| Done | WS7 OTLP-JSON import | WS2 (`status`) |
 | P2 | WS8 distribution bundles; `python` and `exec` targets | WS0, WS1 |
 | Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 

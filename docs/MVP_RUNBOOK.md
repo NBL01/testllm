@@ -245,6 +245,31 @@ comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Read the measurement notes alongside the
 headline values; mock latency is simulated, not a real provider benchmark.
 
+## Test cases from production traces
+
+`llmrel import-traces` turns the LLM spans of an OpenTelemetry export into draft cases, offline:
+
+```bash
+llmrel import-traces traces.jsonl --out data/raw/from_traces.jsonl [--dataset-version traces-0.01]
+```
+
+- Input is OTLP-JSON: one document, or the JSONL of the Collector's `file` exporter. SDKs send
+  protobuf by default, so put a Collector in front, or set
+  `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/json` where the SDK supports it.
+- Both attribute vocabularies are read: `gen_ai.*` (current and older names) and OpenInference.
+- Instrumentation leaves prompts and answers out by default. Spans without them are listed with
+  the variable to set: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only` for the
+  Python instrumentors, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY` in the
+  specification. Captured text can hold personal data; treat the export and the dataset alike.
+- The answer in a trace is what the model said, not what is right. Every case is written with
+  `status: draft`, and jobs ignore drafts. Review each row: correct `expected_answer` (`||`
+  separates alternatives), choose `oracle_type` (`exact_match` is only a placeholder), set
+  `category`, then set `status` to `approved`.
+- Repeated prompt and answer pairs are imported once. A system prompt or a multi-turn
+  conversation becomes one text with `System:` / `User:` labels.
+- Exit codes: 0 drafts written, 4 unreadable input or an `--out` file that already exists (it is
+  never overwritten), 5 no usable LLM span.
+
 ## Choosing between models (studies)
 
 A study runs every candidate on one frozen dataset and says whether the best one is really

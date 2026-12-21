@@ -1,4 +1,4 @@
-"""`llmrel`: serve the API, or run one configured evaluation as a CI gate (exit codes in docs/MVP_RUNBOOK.md)."""
+"""`llmrel`: serve the API, run a configured evaluation as a CI gate, or import traces (exit codes in docs/MVP_RUNBOOK.md)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import Any
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report
 from llm_reliability_analytics.ingestion.config_loader import CONFIG_ENV, ConfigError, load_config
+from llm_reliability_analytics.ingestion.otlp_json import import_traces
 from llm_reliability_analytics.models.config import DatasetConfig, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
@@ -61,6 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--min-pass-rate", type=float)
     run.add_argument("--min-effect", type=float, default=0.10)
     run.add_argument("--fail-on-inconclusive", action="store_true")
+    traces = commands.add_parser("import-traces", help="Turn an OTLP-JSON trace export into draft test cases.")
+    traces.add_argument("file", type=Path, help="OTLP-JSON document, or the Collector file exporter's JSONL.")
+    traces.add_argument("--out", required=True, type=Path, help="New JSONL dataset to write; an existing file is never overwritten.")
+    traces.add_argument("--dataset-version", default="traces-0.01")
     commands.add_parser("schema", help="Print the JSON Schema of llmrel.yaml.")
     return parser
 
@@ -294,6 +299,25 @@ def _run(args: argparse.Namespace) -> int:
         return code
 
 
+def _import_traces(args: argparse.Namespace) -> int:
+    try:
+        result = import_traces(args.file, args.dataset_version)
+        for item in result.skipped:
+            print(f"llmrel: skipped {item.ref}: {item.reason}", file=sys.stderr)
+        if not result.cases:
+            print(f"llmrel: exit {EXIT_EMPTY}: no usable LLM spans ({result.other_spans} other spans)", file=sys.stderr)
+            return EXIT_EMPTY
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("x", encoding="utf-8") as handle:
+            handle.writelines(case.model_dump_json(exclude_none=True) + "\n" for case in result.cases)
+    except (OSError, ValueError) as exc:
+        print(f"llmrel: exit {EXIT_USAGE}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    print(f"llmrel: {len(result.cases)} draft cases in {args.out} ({len(result.skipped)} skipped, {result.duplicates} duplicates, "
+          f"{result.other_spans} other spans). Review each answer and oracle_type, then set status to approved.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "serve":
@@ -308,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
             os.environ[CONFIG_ENV] = str(args.config.resolve())
         uvicorn.run("llm_reliability_analytics.main:app", host=args.host, port=args.port)
         return 0
+    if args.command == "import-traces":
+        return _import_traces(args)
     if args.command == "schema":
         print(json.dumps(RunConfig.model_json_schema(), indent=2))
         return 0

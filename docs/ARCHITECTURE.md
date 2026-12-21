@@ -91,7 +91,8 @@ affect runs.
 ## Python Evaluation Pipeline
 
 1. `ingestion/loader.py` parses validated case inputs. The job layer applies stricter
-   creation checks and freezes the effective selection.
+   creation checks and freezes the effective selection. `ingestion/otlp_json.py` writes draft
+   cases from OTLP-JSON trace exports (`llmrel import-traces`); drafts never enter a job.
 2. `workflow/evaluation_jobs.py` manages product state, claims, recovery and read views.
 3. `workflow/service.py` and `runner/test_runner.py` execute the prepared cases with
    a provider selected by `runner/client_factory.py`. Supported providers are `mock`,

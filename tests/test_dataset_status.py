@@ -40,7 +40,7 @@ def test_bundled_dataset_fingerprints_are_frozen(name, sha, count):
 def test_none_values_inside_metadata_keep_their_hash():
     case = Case(id="x", category="c", difficulty="easy", prompt="p", expected_answer="a",
                     oracle_type="exact_match", metadata={"k": None})
-    legacy = {key: value for key, value in case.model_dump(mode="json").items() if key != "status"}
+    legacy = {key: value for key, value in case.model_dump(mode="json").items() if key not in {"status", "provenance"}}
     assert case.model_dump(mode="json", exclude_none=True) == legacy
 
 

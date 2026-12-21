@@ -56,6 +56,14 @@ class ErrorTaxonomy(str, Enum):
     UNKNOWN = "unknown"
 
 
+class Provenance(BaseModel):
+    """Where an imported case came from."""
+
+    kind: Literal["trace"]
+    ref: str
+    model: str | None = None
+
+
 class TestCase(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
     test_source: TestSource = TestSource.REGRESSION
@@ -67,6 +75,7 @@ class TestCase(BaseModel):
     oracle_type: OracleType
     metadata: dict[str, Any] = Field(default_factory=dict)
     status: Literal["draft", "approved", "archived"] | None = None
+    provenance: Provenance | None = None
 
 
 class TestRun(BaseModel):

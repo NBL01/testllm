@@ -110,6 +110,8 @@ Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Rel
 | `metadata` | Optional | JSON object (JSON string in CSV) | Grader-specific options (defaults to `{}`). |
 | `dataset_version` | Optional | `string` | Defaults to `"v1"`. |
 | `test_source` | Optional | `regression` \| `trace_replay` \| `adversarial` \| `synthetic` | Defaults to `"regression"`. |
+| `status` | Optional | `draft` \| `approved` \| `archived` | Only `approved` rows and rows without a status enter a job. |
+| `provenance` | Optional | `{"kind": "trace", "ref": "<traceId>/<spanId>", "model": "..."}` | Written by `llmrel import-traces` (see the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces)). |
 
 Example JSONL row:
 
