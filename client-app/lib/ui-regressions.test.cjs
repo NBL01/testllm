@@ -521,3 +521,65 @@ test('new job with configured targets prefills defaults once and submits target_
   assert.ok(!('provider' in created[0]) && !('model_name' in created[0]));
   harness.cleanup();
 });
+
+test('test connection shows the backend result and ignores a late answer for another target', async () => {
+  const harness = hookHarness();
+  const calls = [];
+  const { default: Page } = loadSource('../app/jobs/new/page.tsx', {
+    react: { ...harness.hooks, useMemo: calculate => calculate() },
+    '@/lib/api': {
+      getJobOptions: () => Promise.resolve(configOptions),
+      getHealth: () => Promise.resolve({ status: 'ok' }),
+      getModels: () => Promise.resolve({ ollama_reachable: false, installed_models: [], available_models: [] }),
+      checkTarget: target => { const call = deferred(); calls.push({ target, ...call }); return call.promise; }
+    },
+    '@/lib/apiClient': { API_BASE_URL: 'http://localhost:8000', ApiClientError: class extends Error {} },
+    'next/link': { default: () => null },
+    'next/navigation': { useRouter: () => ({ push() {} }) }
+  });
+  harness.render(Page);
+  harness.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  harness.render(Page);
+  harness.flush();
+  const tree = () => elements(harness.render(Page));
+  const button = () => tree().find(el => el.type === 'button' && textOf(el) === 'Test connection');
+  const outcome = () => {
+    const found = tree().find(el => el.type?.name === 'CheckOutcome');
+    return found ? renderToStaticMarkup(found) : '';
+  };
+  const select = () => elements(tree().find(el => el.type === 'label' && textOf(el).trim().startsWith('Target'))).find(el => el.type === 'select');
+  const answer = { ok: true, error_type: null, error: null, latency_ms: 12, output: 'OK', contexts: ['alpha'], tool_calls: null, raw: '{"answer":"OK"}' };
+
+  assert.equal(button().props.type, 'button');
+  button().props.onClick();
+  assert.match(outcome(), /Testing connection/);
+  assert.equal(button().props.disabled, true);
+  calls[0].resolve(answer);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(outcome(), /Connection ok.*Latency: 12 ms.*<pre>OK<\/pre>.*Contexts.*alpha.*<summary>Raw response<\/summary>/s);
+  assert.doesNotMatch(outcome(), /Tool calls/);
+
+  button().props.onClick();
+  select().props.onChange({ target: { value: 'vllm' } });
+  assert.equal(outcome(), '');
+  select().props.onChange({ target: { value: 'baseline' } });
+  calls[1].resolve(answer);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(outcome(), '');
+
+  button().props.onClick();
+  calls[2].resolve({ ...answer, ok: false, error_type: 'LLMRequestError', error: 'received HTTP 500', output: null, contexts: null });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(outcome(), /Connection failed.*LLMRequestError: received HTTP 500/s);
+  assert.doesNotMatch(outcome(), /Output/);
+  harness.cleanup();
+});
+
+test('detail shows the server fingerprint and marks a weak one', () => {
+  const fingerprint = { server_kind: 'ollama', server_version: '0.17.4', quantization: 'Q8_0', digest: 'baf6a787fdffffff', model_as_sent: 'llama3.2:1b', weak: false };
+  assert.match(renderDetail(report, {}, { fingerprint }), /Server: ollama 0\.17\.4 · Q8_0 · digest baf6a787fdff · llama3\.2:1b</);
+  assert.match(renderDetail(report, {}, { fingerprint: { server_kind: 'http', model_as_sent: 'rag', weak: true } }),
+    /Server: http · rag · weak: the server exposes no build details</);
+  assert.doesNotMatch(renderDetail(report), /Server:/);
+});

@@ -64,6 +64,8 @@ class LLMGeneration:
 class BaseLLMClient(ABC):
     """Simple client interface used by the batch runner."""
 
+    last_response: str | None = None  # text of the latest generation response, when the client keeps it
+
     @abstractmethod
     def generate(self, prompt: str) -> str:
         """Generate one text output for a prompt."""

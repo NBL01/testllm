@@ -244,6 +244,13 @@ function JobDetail({ jobId }: { jobId: string }) {
             <Meter tone="brand" rate={(job.progress_done ?? 0) / job.progress_total}
               progress={{ label: t("detail.runProgress"), now: job.progress_done ?? 0, max: job.progress_total }} />
           </div>}
+          {job.fingerprint && <p className="meta">{t("detail.server", { details: [
+            [job.fingerprint.server_kind, job.fingerprint.server_version].filter(Boolean).join(" "),
+            job.fingerprint.quantization,
+            job.fingerprint.digest && t("detail.serverDigest", { digest: job.fingerprint.digest.slice(0, 12) }),
+            job.fingerprint.response_model ?? job.fingerprint.model_as_sent,
+            job.fingerprint.weak && t("detail.serverWeak")
+          ].filter(Boolean).join(" · ") })}</p>}
           <div className="form-grid">
             <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{formatModel(job)}</code>{job.target_id && <> · {t("detail.target")} <code>{job.target_id}</code></>}</div></div>
             <div><strong>{t("detail.datasetMode")}</strong><div className="meta"><code>{job.input_path}</code><br />{job.dataset_version || t("common.datasetDefined")} / {job.evaluation_mode}</div></div>

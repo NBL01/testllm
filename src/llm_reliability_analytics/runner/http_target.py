@@ -89,7 +89,7 @@ def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0) -> Ht
         secrets = [token]
         key_source = f"{auth.token_env} ({key_source}.token_env)"
     return HttpTargetClient(
-        target_id=target.id, http=http, timeout_seconds=timeout_seconds, key_source=key_source,
+        target_id=target.id, model_name=target.model, http=http, timeout_seconds=timeout_seconds, key_source=key_source,
         auth_headers=headers, secrets=sorted(secrets, key=len, reverse=True), verify=_ssl_context(target.id, http))
 
 
@@ -167,6 +167,7 @@ class HttpTargetClient(BaseLLMClient):
     """Sends the configured JSON request per prompt; credentials come from env vars and are scrubbed from every response."""
 
     target_id: str
+    model_name: str
     http: HttpTarget
     timeout_seconds: float
     key_source: str

@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
+import { checkTarget, createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
-import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
+import type { JobOptionsResponse, ModelsResponse, TargetCheckResult } from "@/lib/types";
 import { validateJobNumbers } from "@/lib/jobForm";
-import { formatTarget, jobHref } from "@/lib/format";
+import { formatMs, formatTarget, jobHref } from "@/lib/format";
 import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
 import { Notice, PageHeader } from "@/app/ui";
 
@@ -118,6 +118,26 @@ function toUiError(error: unknown, t: LocaleContextValue["t"]): UiError {
   };
 }
 
+type TargetCheck = { targetId: string; result?: TargetCheckResult; error?: UiError };
+
+function CheckOutcome({ check, locale, t }: { check: TargetCheck; locale: LocaleContextValue["locale"]; t: LocaleContextValue["t"] }) {
+  const { result, error } = check;
+  if (error) return <Notice tone="error" title={error.title} role="alert"><p className="meta"><code>{error.technicalDetail}</code></p></Notice>;
+  if (!result) return <p className="meta" role="status">{t("newJob.testing")}</p>;
+  const parts = [["newJob.checkOutput", result.output], ["newJob.checkContexts", result.contexts], ["newJob.checkToolCalls", result.tool_calls]] as const;
+  return (
+    <Notice tone={result.ok ? "success" : "error"} title={t(result.ok ? "newJob.checkOk" : "newJob.checkFailed")} role="status">
+      <p className="meta">{t("newJob.checkLatency", { latency: formatMs(result.latency_ms, locale) })}</p>
+      {result.error && <p className="error">{result.error_type}: {result.error}</p>}
+      {parts.map(([label, value]) => value !== null && <div key={label}>
+        <strong>{t(label)}</strong>
+        <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+      </div>)}
+      {result.raw !== null && <details><summary>{t("newJob.checkRaw")}</summary><pre>{result.raw}</pre></details>}
+    </Notice>
+  );
+}
+
 export default function NewJobPage() {
   const { locale, t } = useLocale();
   const router = useRouter();
@@ -135,6 +155,8 @@ export default function NewJobPage() {
   const [apiError, setApiError] = useState<UiError | null>(null);
   const [successJobId, setSuccessJobId] = useState<string>("");
   const [targetId, setTargetId] = useState("");
+  const [targetCheck, setTargetCheck] = useState<TargetCheck | null>(null);
+  const checkSequence = useRef(0);
   const targets = options?.targets ?? [];
   const configMode = targets.length > 0;
   const selectedDataset = options?.datasets.find(dataset => dataset.id === datasetPreset);
@@ -267,6 +289,28 @@ export default function NewJobPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.provider, modelChoices.join("|")]);
 
+  function selectTarget(nextTarget: string) {
+    checkSequence.current += 1;
+    setTargetId(nextTarget);
+    setTargetCheck(null);
+  }
+
+  async function testConnection() {
+    const sequence = ++checkSequence.current;
+    const checked = targetId;
+    setTargetCheck({ targetId: checked });
+    let outcome: TargetCheck;
+    try {
+      outcome = { targetId: checked, result: await checkTarget(checked) };
+    } catch (error) {
+      outcome = { targetId: checked, error: toUiError(error, t) };
+    }
+    if (checkSequence.current === sequence) setTargetCheck(outcome);
+  }
+
+  const shownCheck = targetCheck?.targetId === targetId ? targetCheck : null;
+  const checking = !!shownCheck && !shownCheck.result && !shownCheck.error;
+
   function applyDatasetPreset(nextPreset: string) {
     setDatasetPreset(nextPreset);
     setDatasetSource("preset");
@@ -372,14 +416,19 @@ export default function NewJobPage() {
         <section className="grid">
           <h2>{t("newJob.section.target")}</h2>
           <div className="form-grid">
-            {configMode ? <label>
-              {t("newJob.target")}
-              <select value={targetId} onChange={event => setTargetId(event.target.value)}>
-                {targets.map(target => (
-                  <option key={target.id} value={target.id}>{formatTarget(target)}</option>
-                ))}
-              </select>
-            </label> : <><label>
+            {configMode ? <div>
+              <label>
+                {t("newJob.target")}
+                <select value={targetId} onChange={event => selectTarget(event.target.value)}>
+                  {targets.map(target => (
+                    <option key={target.id} value={target.id}>{formatTarget(target)}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="btn-row">
+                <button className="btn btn-secondary" type="button" disabled={checking} onClick={() => void testConnection()}>{t("newJob.testConnection")}</button>
+              </div>
+            </div> : <><label>
               {t("newJob.provider")}
               <select
                 value={state.provider}
@@ -440,6 +489,7 @@ export default function NewJobPage() {
               </select>
             </label>
           </div>
+          {configMode && shownCheck && <CheckOutcome check={shownCheck} locale={locale} t={t} />}
           {!configMode && freeTextModel && <p className="meta">
             {t("newJob.openAiHintBefore")} <code>{options?.openai_compatible_base_url ?? t("newJob.openAiHintFallback")}</code>{t("newJob.openAiHintMiddle")}{" "}
             <code>LLM_RELIABILITY_OPENAI_BASE_URL</code> {t("newJob.openAiHintAnd")} <code>LLM_RELIABILITY_OPENAI_API_KEY</code>{t("newJob.openAiHintEnd")}

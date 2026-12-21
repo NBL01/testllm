@@ -43,6 +43,7 @@ class OllamaLLMClient(BaseLLMClient):
         if self.top_p is not None:
             payload["options"]["top_p"] = float(self.top_p)
 
+        self.last_response = None
         try:
             with httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds) as client:
                 response = client.post("/api/generate", json=payload)
@@ -57,7 +58,7 @@ class OllamaLLMClient(BaseLLMClient):
         except httpx.HTTPError as exc:
             raise LLMRequestError(f"Ollama request failed: {exc}") from exc
 
-        response_text = response.text
+        response_text = self.last_response = response.text
         if response.status_code >= 400:
             normalized = response_text.lower()
             if response.status_code == 404 or "not found" in normalized:

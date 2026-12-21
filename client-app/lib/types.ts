@@ -1,5 +1,28 @@
 type JobStatus = "draft" | "queued" | "running" | "completed" | "failed" | "canceled";
 
+/** What the model server reported about itself; `weak` means no build details. */
+export type Fingerprint = {
+  server_kind: string;
+  server_version?: string;
+  model_as_sent: string;
+  response_model?: string;
+  digest?: string;
+  quantization?: string;
+  context_len?: number;
+  weak: boolean;
+};
+
+export type TargetCheckResult = {
+  ok: boolean;
+  error_type: string | null;
+  error: string | null;
+  latency_ms: number;
+  output: string | null;
+  contexts: unknown[] | null;
+  tool_calls: unknown[] | null;
+  raw: string | null;
+};
+
 export type EvaluationJob = {
   job_id: string;
   status: JobStatus;
@@ -36,6 +59,8 @@ export type EvaluationJob = {
   progress_done?: number | null;
   progress_total?: number | null;
   stop_requested?: boolean;
+  /** Single-job responses only, once the run has probed its server. */
+  fingerprint?: Fingerprint | null;
 };
 
 export type EvaluationJobListResponse = {

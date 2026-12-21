@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.i18n import resolve_locale
 from llm_reliability_analytics.models.config import Provider
@@ -22,7 +22,7 @@ from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJobCreate,
     EvaluationJobStatus,
 )
-from llm_reliability_analytics.storage.duckdb_store import fetch_attempt_counts
+from llm_reliability_analytics.storage.duckdb_store import fetch_attempt_counts, fetch_run_fingerprint
 from llm_reliability_analytics.workflow.evaluation_jobs import (
     EvaluationJobCancelRequest,
     EvaluationJobClientReportPayload,
@@ -39,6 +39,8 @@ from llm_reliability_analytics.workflow.evaluation_jobs import (
     EvaluationJobSummaryResult,
     EvaluationJobTracesResult,
     EvaluationJobRetryRequest,
+    TargetCheckResult,
+    check_target,
     create_job,
     duplicate_job,
     get_job_failed_cases,
@@ -75,6 +77,7 @@ class EvaluationJobView(EvaluationJob):
     progress_done: int | None = None
     progress_total: int | None = None
     stop_requested: bool = False
+    fingerprint: dict[str, Any] | None = None  # single-job responses only
 
 
 def _job_views(jobs: list[EvaluationJob]) -> list[EvaluationJobView]:
@@ -140,6 +143,18 @@ def models_endpoint() -> ModelsResponse:
             available_models=RECOMMENDED_OLLAMA_MODELS,
             error=str(exc),
         )
+
+
+class TargetCheckRequest(BaseModel):
+    prompt: str = Field(default="Reply with the single word OK.", min_length=1, max_length=4000)
+
+
+@router.post("/targets/{target_id}/check", response_model=TargetCheckResult)
+def check_target_endpoint(target_id: str, request: TargetCheckRequest | None = None) -> TargetCheckResult:
+    try:
+        return check_target(target_id, (request or TargetCheckRequest()).prompt)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/evaluation-jobs", response_model=EvaluationJob, status_code=201)
@@ -225,7 +240,10 @@ def evaluation_job_options_endpoint(
 @router.get("/evaluation-jobs/{job_id}", response_model=EvaluationJobView)
 def get_evaluation_job_endpoint(job_id: str) -> EvaluationJobView:
     try:
-        return _job_views([get_job(job_id)])[0]
+        view = _job_views([get_job(job_id)])[0]
+        if view.linked_run_id:
+            view.fingerprint = fetch_run_fingerprint(view.linked_run_id)
+        return view
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

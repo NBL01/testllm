@@ -19,6 +19,10 @@ test('configured targets drive the form, the job page and a comparable second ru
   await page.getByRole('combobox', { name: 'Dataset preset', exact: true }).selectOption('sample_test_cases.jsonl');
   await page.getByLabel('Test-case limit', { exact: false }).fill('3');
 
+  await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await expect(page.getByText('Connection ok', { exact: true })).toBeVisible();
+  await expect(page.getByText('Raw response', { exact: true })).toHaveCount(0);
+
   const posted = page.waitForRequest(item => item.url() === `${api}/evaluation-jobs` && item.method() === 'POST');
   await page.getByRole('button', { name: 'Create and Run', exact: true }).click();
   const body = (await posted).postDataJSON();

@@ -80,6 +80,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
+        self.last_response = None
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:
                 response = client.post(
@@ -98,6 +99,11 @@ class OpenAICompatibleClient(BaseLLMClient):
         except httpx.HTTPError as exc:
             raise LLMRequestError(f"OpenAI-compatible request failed: {exc}") from exc
 
+        response_text = response.text
+        if self.api_key:
+            response_text = response_text.replace(self.api_key, "[redacted]")
+        self.last_response = response_text
+
         if response.status_code in (401, 403):
             raise LLMAuthenticationError(
                 f"OpenAI-compatible endpoint rejected credentials (HTTP {response.status_code}); set {self.key_source}."
@@ -108,7 +114,7 @@ class OpenAICompatibleClient(BaseLLMClient):
             )
         if response.status_code >= 400:
             raise LLMRequestError(
-                f"OpenAI-compatible endpoint returned HTTP {response.status_code}: {response.text[:500]}"
+                f"OpenAI-compatible endpoint returned HTTP {response.status_code}: {response_text[:500]}"
             )
 
         try:

@@ -10,13 +10,16 @@ from llm_reliability_analytics.runner.mock_client import MockLLMClient
 RAW_LIMIT = 65_536
 
 
+def cut_raw(raw: str | None) -> str | None:
+    if raw is None or len(raw) <= RAW_LIMIT:
+        return raw
+    return f"{raw[:RAW_LIMIT]}... [truncated, {len(raw)} characters in total]"
+
+
 def _target_result_json(generation: LLMGeneration | None) -> str | None:
     if generation is None or (generation.raw is None and generation.contexts is None and generation.tool_calls is None):
         return None
-    raw = generation.raw
-    if raw is not None and len(raw) > RAW_LIMIT:
-        raw = f"{raw[:RAW_LIMIT]}... [truncated, {len(raw)} characters in total]"
-    parts = {"raw": raw, "contexts": generation.contexts, "tool_calls": generation.tool_calls, "metadata": generation.metadata}
+    parts = {"raw": cut_raw(generation.raw), "contexts": generation.contexts, "tool_calls": generation.tool_calls, "metadata": generation.metadata}
     return json.dumps({name: value for name, value in parts.items() if value is not None}, ensure_ascii=False)
 
 

@@ -11,6 +11,7 @@ import type {
   QueueScheduleResult,
   RunComparison,
   QueueStatsResult,
+  TargetCheckResult,
   TracesResponse
 } from "./types";
 import { requestDownload, requestJson } from "./apiClient";
@@ -54,6 +55,11 @@ export function listJobs(params?: {
 
 export function getJobOptions(): Promise<JobOptionsResponse> {
   return requestJson<JobOptionsResponse>("/evaluation-jobs/options").then(validateJobOptions);
+}
+
+/** One prompt through a configured target; nothing is stored. POSTs carry no client timeout. */
+export function checkTarget(targetId: string): Promise<TargetCheckResult> {
+  return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body: {} });
 }
 
 export function createJob(payload: Record<string, unknown>): Promise<EvaluationJob> {

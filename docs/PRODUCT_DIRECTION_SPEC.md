@@ -191,6 +191,17 @@ C: `http` target and the normalized result (done, b64156d). D: fingerprint. E: t
   auth lists, showing `target_result` in the job page (with slice E), a hash of the target
   definition on the run (with slice D).
 
+**Slices D and E as built:**
+
+- `runner/fingerprint.py` probes before the run; the result is stored in the existing
+  `test_runs.metadata` JSON (no new column), also when the run fails. It adds `target_sha256`,
+  the hash of the target definition without id and version label. Eligibility is unchanged.
+- NIM is not probed: the research did not confirm its `/v1/metadata` fields, so such a server is
+  `vllm` if it says so in `/v1/models`, otherwise weak.
+- `POST /targets/{id}/check` with an optional prompt; nothing is stored. Existing providers still
+  keep no raw body for job attempts.
+- Deferred: showing `target_result` in the job page.
+
 **Normalized result.** `output`, `error`, `contexts[]`,
 `tool_calls[]`, `token_usage`, `latency_ms`, `finish_reason`, `session_id`, `raw`,
 `metadata`. Store the raw body, because shape mismatches are the top failure in every tool

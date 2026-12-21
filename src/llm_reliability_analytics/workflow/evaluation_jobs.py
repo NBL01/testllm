@@ -22,8 +22,11 @@ from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
 from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestCase, TestResult
+from llm_reliability_analytics.runner.client_factory import build_llm_client
+from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
+from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
@@ -238,6 +241,65 @@ def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
     defaults = {name: value for name, value in config.defaults.job_fields().items() if name not in payload.model_fields_set}
     return payload.model_copy(update={**defaults, "provider": target.provider, "model_name": target.model,
                                       "model_version": payload.model_version or target.model_version})
+
+
+class TargetCheckResult(BaseModel):
+    ok: bool
+    error_type: str | None = None
+    error: str | None = None
+    latency_ms: float
+    output: str | None = None
+    contexts: list[Any] | None = None
+    tool_calls: list[Any] | None = None
+    raw: str | None = None
+    metadata: dict[str, Any] = {}
+    fingerprint: dict[str, Any] | None = None
+
+
+def _redact(value: Any, secret: str) -> Any:
+    if not secret:
+        return value
+    if isinstance(value, str):
+        return value.replace(secret, "[redacted]")
+    if isinstance(value, dict):
+        return {_redact(key, secret): _redact(item, secret) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact(item, secret) for item in value]
+    return value
+
+
+def check_target(target_id: str, prompt: str) -> TargetCheckResult:
+    """One prompt through a configured target with the config defaults; nothing is stored."""
+    config, target = _resolve_target(target_id)
+    assert config is not None and target is not None  # an id either resolves or raises
+    defaults = config.defaults
+    client = build_llm_client(
+        provider=target.provider, run_mode=_execution_target(target.provider)[1], model_name=target.model,
+        temperature=defaults.temperature, max_output_tokens=defaults.max_tokens, timeout_seconds=defaults.timeout,
+        seed=defaults.seed, top_p=defaults.top_p, target=target)
+    error: Exception | None = None
+    start = time.perf_counter()
+    try:
+        generation = client.generate_with_metadata(prompt, seed=defaults.seed)
+    except Exception as exc:  # noqa: BLE001 - the failure is the result of the check
+        error, generation = exc, getattr(exc, "generation", None)
+    latency_ms = (time.perf_counter() - start) * 1000
+    fingerprint = probe_fingerprint(client, target)
+    if fingerprint is not None:
+        add_response_model(fingerprint, client)
+    result = TargetCheckResult(
+        ok=error is None, latency_ms=latency_ms, fingerprint=fingerprint,
+        raw=cut_raw(generation.raw if generation is not None and generation.raw is not None else client.last_response))
+    if generation is not None:
+        result.metadata = generation.metadata
+    if error is not None:
+        result.error_type, result.error = type(error).__name__, str(error)
+    elif generation is not None:
+        result.output, result.contexts, result.tool_calls = generation.text, generation.contexts, generation.tool_calls
+    secret = getattr(client, "api_key", "")  # raw and errors are already redacted; the parsed fields are not
+    for name in ("output", "metadata"):
+        setattr(result, name, _redact(getattr(result, name), secret))
+    return result
 
 
 def create_job(payload: EvaluationJobCreate) -> EvaluationJob:

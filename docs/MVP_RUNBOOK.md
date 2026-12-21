@@ -301,6 +301,20 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
   `target_id` to move it onto a target. Without a config, a job that names a target cannot be run
   or retried either; duplicate it with a provider and model.
 
+### Test connection and server fingerprint
+
+"Test connection" beside the target select on New Job (`POST /targets/{id}/check`) sends one
+prompt with the config defaults and shows the raw response beside the extracted fields. It is a
+real call to your system; nothing is stored.
+
+Every run on a real provider also records what the server says about itself in
+`test_runs.metadata.fingerprint` (job page, `GET /evaluation-jobs/{id}`, `run.json`): server kind
+and version, and digest, quantization, model root or context length where the server exposes
+them. Ollama, vLLM and llama.cpp are recognised; anything else is `weak: true`. `target_sha256`
+is a hash of the target definition, so a changed URL, template or path under the same id shows.
+Probes take at most 5 s each and never fail a run; failures are listed in `probe_errors`.
+The fingerprint does not affect comparison eligibility, and it does not replace the version label.
+
 ### `http` targets (your own API)
 
 A system behind your own HTTP API (a RAG service, an agent, a gateway) is a target with

@@ -31,6 +31,7 @@ from llm_reliability_analytics.models.domain import (
 )
 from llm_reliability_analytics.oracles import evaluate_with_oracle, normalize_answer
 from llm_reliability_analytics.runner.client_factory import build_llm_client
+from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.llm_client import (
     DEFAULT_LOCAL_MODEL,
     LLMModelNotFoundError,
@@ -46,6 +47,7 @@ from llm_reliability_analytics.storage.duckdb_store import (
     initialize_storage_schema,
     upsert_test_cases,
     insert_batch_results,
+    store_run_fingerprint,
 )
 from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run
 
@@ -287,6 +289,7 @@ def _run_prepared_test_cases(
             execution_mode=normalized_run_mode,
             model_name=resolved_model_name,
         )
+        fingerprint = probe_fingerprint(llm_client, target)
 
         runner = TestRunner(llm_client=llm_client)
         latency_source = "mock_simulated" if normalized_run_mode == "mock" else "observed"
@@ -317,6 +320,10 @@ def _run_prepared_test_cases(
         except RunAborted as exc:
             # Evidence gathered before the provider failed is already persisted; fail the run with its error.
             raise exc.cause from exc
+        finally:
+            if fingerprint is not None:
+                add_response_model(fingerprint, llm_client)
+                store_run_fingerprint(run.id, fingerprint)
 
         summaries = fetch_aggregated_summaries(run.id)
         if not summaries:

@@ -204,6 +204,28 @@ def create_test_run(
     return run
 
 
+def store_run_fingerprint(run_id: str, fingerprint: dict[str, Any]) -> None:
+    """Adds one key to the run metadata; read-modify-write keeps every other value, nulls included."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT metadata FROM test_runs WHERE id = ?", [run_id]).fetchone()
+        if row is not None:
+            metadata = {**json.loads(row[0] or "{}"), "fingerprint": fingerprint}
+            conn.execute("UPDATE test_runs SET metadata = ? WHERE id = ?", [json.dumps(metadata), run_id])
+    finally:
+        conn.close()
+
+
+def fetch_run_fingerprint(run_id: str) -> dict[str, Any] | None:
+    initialize_schema()
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT metadata FROM test_runs WHERE id = ?", [run_id]).fetchone()
+    finally:
+        conn.close()
+    return json.loads(row[0] or "{}").get("fingerprint") if row is not None else None
+
+
 def insert_batch_results(results: list[TestResult], *, finalize: bool = True) -> int:
     if not results:
         return 0
