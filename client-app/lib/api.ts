@@ -11,6 +11,9 @@ import type {
   QueueScheduleResult,
   RunComparison,
   QueueStatsResult,
+  Guide,
+  Study,
+  StudySummary,
   TargetCheckResult,
   TracesResponse
 } from "./types";
@@ -60,6 +63,27 @@ export function getJobOptions(): Promise<JobOptionsResponse> {
 /** One prompt through a configured target; nothing is stored. POSTs carry no client timeout. */
 export function checkTarget(targetId: string): Promise<TargetCheckResult> {
   return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body: {} });
+}
+
+export function getGuide(): Promise<Guide> {
+  return requestJson<Guide>("/guide");
+}
+
+export function listStudies(): Promise<StudySummary[]> {
+  return requestJson<StudySummary[]>("/studies");
+}
+
+export function getStudy(studyId: string): Promise<Study> {
+  return requestJson<Study>(`/studies/${encodeURIComponent(studyId)}`);
+}
+
+/** Stores one draft per candidate and returns the call count; nothing runs before startStudy. */
+export function createStudy(payload: Record<string, unknown>): Promise<Study> {
+  return requestJson<Study>("/studies", { method: "POST", body: payload });
+}
+
+export function startStudy(studyId: string): Promise<Study> {
+  return requestJson<Study>(`/studies/${encodeURIComponent(studyId)}/start`, { method: "POST" });
 }
 
 export function createJob(payload: Record<string, unknown>): Promise<EvaluationJob> {

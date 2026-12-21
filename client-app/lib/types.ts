@@ -23,6 +23,49 @@ export type TargetCheckResult = {
   raw: string | null;
 };
 
+export type Guide = {
+  steps: { demo_run: boolean; configure_target: boolean; real_run: boolean; ask_advisor: boolean };
+  latest_completed_job_id: string | null;
+  demo_job: Record<string, unknown> | null;
+};
+
+export type StudyRanking = {
+  id: string;
+  rank: number;
+  pass_rate: number;
+  ci_low: number | null;
+  ci_high: number | null;
+  pass_hat_k: number | null;
+  p95_latency_ms: number;
+  weakest: { category: string; failed_cases: number; cases: number; error_type: string } | null;
+  standing: "leader" | "similar" | "worse" | "unresolved";
+};
+
+export type Study = {
+  study_id: string;
+  input_path: string;
+  dataset_version: string | null;
+  cases: number;
+  repeat_count: number;
+  temperature: number;
+  total_calls: number;
+  started: boolean;
+  finished: boolean;
+  jobs: { job_id: string; label: string; provider: string; model_name: string; status: string;
+    failure_reason: string | null; progress_done: number | null; progress_total: number | null }[];
+  issues: string[];
+  recommendation: { verdict: string; preview: boolean; cases: number; min_effect: number; top_tier: string[]; ranking: StudyRanking[] } | null;
+};
+
+export type StudySummary = {
+  study_id: string;
+  created_at: string;
+  input_path: string;
+  dataset_version: string | null;
+  candidates: string[];
+  open_jobs: number;
+};
+
 export type EvaluationJob = {
   job_id: string;
   status: JobStatus;

@@ -65,6 +65,18 @@ from llm_reliability_analytics.workflow.evaluation_job_options import (
     EvaluationJobOptionsResponse,
     get_evaluation_job_options,
 )
+from llm_reliability_analytics.workflow.studies import (
+    Guide,
+    Study,
+    StudyCreate,
+    StudyNotFoundError,
+    StudySummary,
+    create_study,
+    first_run_guide,
+    get_study,
+    list_studies,
+    start_study,
+)
 from llm_reliability_analytics.workflow.service import RunNotFoundError, RunReportResult
 
 router = APIRouter()
@@ -143,6 +155,45 @@ def models_endpoint() -> ModelsResponse:
             available_models=RECOMMENDED_OLLAMA_MODELS,
             error=str(exc),
         )
+
+
+@router.get("/guide", response_model=Guide)
+def guide_endpoint() -> Guide:
+    try:
+        return first_run_guide()
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/studies", response_model=Study, status_code=201)
+def create_study_endpoint(request: StudyCreate) -> Study:
+    try:
+        return create_study(request)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/studies", response_model=list[StudySummary])
+def list_studies_endpoint(limit: int = Query(default=50, ge=1, le=200)) -> list[StudySummary]:
+    return list_studies(limit)
+
+
+@router.get("/studies/{study_id}", response_model=Study)
+def get_study_endpoint(study_id: str) -> Study:
+    try:
+        return get_study(study_id)
+    except StudyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/studies/{study_id}/start", response_model=Study, status_code=202)
+def start_study_endpoint(study_id: str) -> Study:
+    try:
+        return start_study(study_id)
+    except StudyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (EvaluationJobConflictError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 class TargetCheckRequest(BaseModel):

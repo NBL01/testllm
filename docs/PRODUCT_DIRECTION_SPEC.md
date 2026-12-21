@@ -95,7 +95,9 @@ src/llm_reliability_analytics/
   ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
   ingestion/otlp_json.py               # WS7: OTLP-JSON mapper (P2)
-client-app/app/FirstRunGuide.tsx       # WS6
+  workflow/studies.py                  # WS6: study creation, start, read view, first-run guide
+client-app/app/jobs/Guide.tsx          # WS6
+client-app/app/advisor/page.tsx        # WS6
 ```
 
 ## 3. Workstreams
@@ -417,7 +419,22 @@ Jenkins, GitHub and Azure snippets in `docs/MVP_RUNBOOK.md` (P1).
 client-app/lib` finds only `storage/` column definitions and migration code; fixtures in
 the API, workflow, i18n and export tests are updated; the client test passes.
 
-### WS6: Model/config advisor and first-run guide (P1)
+### WS6: Model/config advisor and first-run guide (P1, done)
+
+**Done**, with these deviations from the plan below:
+
+- `POST /studies` stores drafts only and `POST /studies/{id}/start` queues them, so the exact
+  number of calls is shown before anything is sent.
+- Pairwise p-values come from the exact sign test (the verdict test everywhere else since
+  WS3), Holm-adjusted. There is no permutation test.
+- Retrying a failed or canceled candidate rejoins the study and replaces the old job. Retrying
+  a completed one does not, so a study cannot be re-run until it wins.
+- A study refuses fewer than 2 repeats, duplicate candidates, and mock mixed with real.
+- The guide's `read_result` step is a link without a state; reading is not recorded.
+- The CLI runs a study when the config has two or more targets and no `--target`. Gate flags
+  then need `--target` (exit 4).
+- The page is `/advisor`; config `datasets` also appear in the UI dataset lists (their `limit`
+  applies in the CLI only).
 
 **Advisor.** A **study** is one comparable job per candidate on one frozen dataset. The
 candidates are targets from the config (or one target with different settings or
@@ -515,7 +532,7 @@ app and runs the demo job.
 | Done | WS5 remove client metadata (97df1a5) | |
 | Done | WS2 config and dataset schema (4885f52) | none |
 | Done | WS1 target adapters and fingerprint (83f3e7a, 496911f, b64156d, 431b853) | WS2 |
-| P1 | WS6 advisor and first-run guide | WS1, WS3 |
+| Done | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
 | P2 | WS8 distribution bundles; `python` and `exec` targets | WS0, WS1 |

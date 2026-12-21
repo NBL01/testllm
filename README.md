@@ -66,6 +66,8 @@ Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). Fill the wheelh
 4. Inspect summary metrics, weakest categories, failed attempts, and per-attempt grader traces.
 5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% confidence intervals and exact sign-test verdicts (`improved`, `regressed`, or `within_noise`).
 
+To choose between several models, open **Advisor** (`/advisor`): it runs each candidate on the same frozen dataset and reports a clear winner, a top tier, or not enough evidence. See [Choosing between models](docs/MVP_RUNBOOK.md#choosing-between-models-studies).
+
 ## Providers and Bundled Datasets
 
 | Provider / Model | Behavior |

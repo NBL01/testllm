@@ -243,9 +243,32 @@ comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Read the measurement notes alongside the
 headline values; mock latency is simulated, not a real provider benchmark.
 
+## Choosing between models (studies)
+
+A study runs every candidate on one frozen dataset and says whether the best one is really
+better. In the UI open **Advisor**, pick 2 to 10 candidates, press **Prepare Study**, check the
+number of calls, then start it. Over HTTP: `POST /studies` (drafts only),
+`POST /studies/{id}/start`, `GET /studies/{id}`. From the command line, with the API stopped or
+another `--db`:
+
+```bash
+llmrel run --config llmrel.yaml --out study.json   # two or more targets, no --target
+```
+
+| Verdict | Meaning |
+| --- | --- |
+| `clear_winner` | The leader is significantly better than every other candidate, on 30 or more cases |
+| `top_tier` | The listed candidates cannot be told apart by a difference that matters (10 points) |
+| `insufficient_evidence` | At least one difference is unresolved; add cases or repeats |
+
+Fewer than 30 cases is marked `preview`. P-values are exact sign tests against the leader,
+Holm-adjusted for the number of candidates. The command exits 3 when a candidate failed or the
+runs are not comparable, and 0 otherwise: a study recommends, it does not gate. A failed
+candidate is left out of the ranking; retry its job to put it back into the study.
+
 ## CI gate
 
-`llmrel run` runs one configured evaluation and exits non-zero when the gate fails:
+`llmrel run` with one target (or `--target`) runs one configured evaluation and exits non-zero when the gate fails:
 
 ```bash
 llmrel run --config llmrel.yaml --out run.json [--target ID] [--dataset ID] \

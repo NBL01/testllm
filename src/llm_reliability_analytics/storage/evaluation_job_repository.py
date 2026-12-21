@@ -48,6 +48,7 @@ class EvaluationJob(BaseModel):
     target_id: str | None = None
     seed: int = 42
     top_p: float | None = None
+    study_id: str | None = None
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -78,11 +79,12 @@ _JOB_COLUMNS = """
     job_id, status, input_path, provider, model_name, dataset_version, evaluation_mode, oracle_profile,
     temperature, max_output_tokens, timeout_seconds, repeat_count, test_case_limit, notes, linked_run_id,
     failure_reason, created_at, started_at, completed_at, updated_at, dataset_sha256, dataset_snapshot,
-    source_job_id, queued_at, model_version, target_id, seed, top_p
+    source_job_id, queued_at, model_version, target_id, seed, top_p, study_id
 """
 
 
-def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", dataset_snapshot=None, source_job_id=None) -> EvaluationJob:
+def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", dataset_snapshot=None, source_job_id=None,
+                          study_id=None) -> EvaluationJob:
     initialize_schema()
     conn = get_connection()
     now = datetime.now(timezone.utc)
@@ -90,6 +92,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
         dataset_sha256=dataset_sha256,
         dataset_snapshot=dataset_snapshot or [],
         source_job_id=source_job_id,
+        study_id=study_id,
         job_id=str(uuid4()),
         status="draft",
         input_path=payload.input_path,
@@ -145,6 +148,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             job.target_id,
             job.seed,
             job.top_p,
+            job.study_id,
         ],
     )
     conn.close()
@@ -214,6 +218,48 @@ def list_evaluation_jobs(
     ).fetchall()
     conn.close()
     return [_row_to_job(row) for row in rows]
+
+
+def list_study_jobs(study_id: str) -> list[EvaluationJob]:
+    initialize_schema()
+    conn = get_connection()
+    rows = conn.execute(f"SELECT {_JOB_COLUMNS} FROM evaluation_jobs WHERE study_id = ? ORDER BY created_at, job_id;", [study_id]).fetchall()
+    conn.close()
+    return [_row_to_job(row) for row in rows]
+
+
+def list_study_rows(limit: int) -> list[dict]:
+    """Newest studies first: id, creation time, dataset and candidate labels."""
+    initialize_schema()
+    conn = get_connection()
+    rows = conn.execute(
+        """
+        SELECT study_id, MIN(created_at), ANY_VALUE(input_path), ANY_VALUE(dataset_version),
+               LIST(DISTINCT COALESCE(target_id, model_name) ORDER BY COALESCE(target_id, model_name)),
+               COUNT(*) FILTER (status IN ('draft', 'queued', 'running'))
+        FROM evaluation_jobs WHERE study_id IS NOT NULL
+        GROUP BY study_id ORDER BY MIN(created_at) DESC LIMIT ?;
+        """,
+        [limit],
+    ).fetchall()
+    conn.close()
+    return [dict(zip(("study_id", "created_at", "input_path", "dataset_version", "candidates", "open_jobs"), row)) for row in rows]
+
+
+def first_run_facts() -> dict:
+    """What the first-run guide derives its steps from."""
+    initialize_schema()
+    conn = get_connection()
+    row = conn.execute(
+        """
+        SELECT ARG_MAX(job_id, completed_at) FILTER (status = 'completed'),
+               COUNT(*) FILTER (status = 'completed' AND provider <> 'mock') > 0,
+               COUNT(study_id) > 0
+        FROM evaluation_jobs;
+        """
+    ).fetchone()
+    conn.close()
+    return {"latest_completed_job_id": row[0], "real_run": bool(row[1]), "study": bool(row[2])}
 
 
 def count_evaluation_jobs(status: EvaluationJobStatus | None = None, search_query: str | None = None) -> int:
@@ -335,4 +381,5 @@ def _row_to_job(row: tuple) -> EvaluationJob:
         target_id=row[25],
         seed=int(row[26]) if row[26] is not None else 42,  # 42 was hard-coded before seed became a column
         top_p=float(row[27]) if row[27] is not None else None,
+        study_id=row[28],
     )

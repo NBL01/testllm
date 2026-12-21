@@ -62,3 +62,42 @@ test('a server refusal on create shows its reason in the form error display', as
   await page.getByRole('button', { name: 'Create Draft Job', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Input file not found: data/raw/does_not_exist.jsonl' })).toBeVisible();
 });
+
+test('the advisor compares two targets and reaches a verdict', async ({ page }) => {
+  await page.goto('/advisor');
+  await page.getByRole('checkbox', { name: 'baseline — mock / mock-baseline' }).check();
+  await expect(page.getByRole('button', { name: 'Prepare Study' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'noisy — mock / mock-noisy' }).check();
+  await page.getByRole('button', { name: 'Prepare Study' }).click();
+  await expect(page.getByText('Starting sends 180 calls')).toBeVisible();
+  await page.getByRole('button', { name: 'Start Study' }).click();
+  await expect(page.getByRole('heading', { name: /^(Top group|Not enough evidence|Clear winner)$/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Candidate ranking' }).getByRole('row')).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('link', { name: 'Compare with the leader' }).click();
+  await expect(page.getByText('comparable', { exact: true })).toBeVisible();
+});
+
+test('the first-run guide runs the demo, marks it done and stays dismissed', async ({ page }) => {
+  // Other journeys share this database, so a fresh one is simulated for the first load only.
+  let first = true;
+  await page.route(`${api}/guide`, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (first) { body.steps.demo_run = false; body.latest_completed_job_id = null; }
+    first = false;
+    await route.fulfill({ json: body });
+  });
+  await page.goto('/jobs');
+  const guide = page.getByRole('region', { name: 'First Steps' });
+  await guide.getByRole('button', { name: 'Run the demo on a mock model' }).click();
+  await expect(page).toHaveURL(/\/jobs\/detail\/\?id=/);
+  await expect(page.getByText('completed', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.goto('/jobs');
+  await expect(guide.getByText('Run the demo on a mock model (done)')).toBeVisible();
+  await guide.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(guide).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Evaluation Jobs' })).toBeVisible();
+  await expect(guide).toHaveCount(0);
+});

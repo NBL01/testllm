@@ -7,12 +7,12 @@ the plan is in the [product spec](PRODUCT_DIRECTION_SPEC.md).
 ## Product and Process Boundaries
 
 The primary flow is **create evaluation job -> execute -> inspect evidence ->
-compare -> export**. Candidate generation and model comparison support that flow rather than
-replacing it with a recommendation-first product.
+compare -> export**. A **study** (`workflow/studies.py`) repeats that flow for 2 to 10 candidates
+on one frozen dataset and adds a recommendation computed on read (`analytics/recommendation.py`).
 
 | Process | Owns | Must not do |
 | --- | --- | --- |
-| Next.js | Client forms, navigation (`/` redirects to `/jobs`; top bar links Jobs, Compare, New job), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
+| Next.js | Client forms, navigation (`/` redirects to `/jobs`; top bar links Jobs, Compare, Advisor, New job), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
 | FastAPI, one worker | Job transitions, async queue scheduling, model calls, storage, comparison endpoints, exports | Share operational DB ownership with another process |
 | Queue CLI | HTTP queue-processing and stats requests (passes `wait=true`) | Open DuckDB or execute evaluation code locally |
 | Offline maintenance tools | Explicit standalone batch and candidate CLI modules (`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`) | Run against the live backend's database/files |
@@ -32,7 +32,7 @@ compatibility setting, not an access-control mechanism.
 
 | Entity | Meaning |
 | --- | --- |
-| `evaluation_jobs` | Requested configuration, state, dataset snapshot/hash, source-job linkage and execution timestamps |
+| `evaluation_jobs` | Requested configuration, state, dataset snapshot/hash, source-job linkage, nullable `study_id` and execution timestamps |
 | `test_runs` | Execution artifact, status, provider/model/settings and metadata |
 | `test_results` | Attempt-level input/output, scoring, error and latency evidence; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
 | `evaluation_traces` | Review/replay evidence with original expected answer and oracle configuration |
@@ -131,6 +131,7 @@ The live OpenAPI schema at `/docs` is the exact route/parameter reference.
 | --- | --- |
 | Discovery | `/health`, `/models`, `/evaluation-jobs/options` |
 | Product lifecycle | `/evaluation-jobs`, `/{job_id}` and run/queue/cancel/retry/duplicate actions |
+| Studies and guide | `/studies`, `/studies/{study_id}`, `/studies/{study_id}/start`, `/guide` |
 | Queue operations | `/evaluation-jobs/process-queue`, `/evaluation-jobs/queue/stats` |
 | Job evidence | Summary, failed-cases, traces, report, client-report under `/evaluation-jobs/{job_id}` |
 | Complete CSV | `/evaluation-jobs/{job_id}/failed-cases.csv` |

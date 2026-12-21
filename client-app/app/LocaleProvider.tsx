@@ -87,6 +87,7 @@ export function Topbar() {
           <nav aria-label={t("nav.primary")} className="topbar-nav">
             <Link href="/jobs">{t("nav.jobs")}</Link>
             <Link href="/compare">{t("nav.compare")}</Link>
+            <Link href="/advisor">{t("nav.advisor")}</Link>
             <Link href="/jobs/new">{t("nav.newJob")}</Link>
           </nav>
           <div className="locale-switch" role="group" aria-label="Language">

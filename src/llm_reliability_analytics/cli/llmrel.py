@@ -23,6 +23,7 @@ from llm_reliability_analytics.workflow.evaluation_jobs import (
     run_job,
 )
 from llm_reliability_analytics.workflow.service import run_report_workflow
+from llm_reliability_analytics.workflow.studies import StudyCandidate, StudyCreate, create_study, get_study
 
 SCHEMA_VERSION = 1
 EXIT_REGRESSION, EXIT_INTERRUPTED, EXIT_RUNTIME, EXIT_USAGE, EXIT_EMPTY = 1, 2, 3, 4, 5
@@ -49,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--config", type=Path, help="llmrel.yaml whose targets the API serves (sets LLM_RELIABILITY_CONFIG).")
     run = commands.add_parser("run", help="Run one evaluation job and gate on the result.")
     run.add_argument("--config", required=True, type=Path, help="llmrel.yaml (see `llmrel schema`).")
-    run.add_argument("--target", help="Target id; may be omitted when the config has one target.")
+    run.add_argument("--target", help="Target id. Omitted with two or more targets: compare them all and print a recommendation.")
     run.add_argument("--dataset", help="Dataset id; may be omitted when the config has one dataset.")
     run.add_argument("--out", required=True, type=Path, help="Where to write run.json.")
     run.add_argument("--db", type=Path, help="DuckDB file (default: llmrel.duckdb next to the config file).")
@@ -153,19 +154,61 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
 
 
+def _use_config(args: argparse.Namespace) -> None:
+    os.environ[CONFIG_ENV] = str(args.config.resolve())
+    os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.config.resolve().parent / "llmrel.duckdb")
+
+
+def _execute_study(args: argparse.Namespace, config: RunConfig) -> int:
+    """Every configured target on one dataset; reports the recommendation instead of gating."""
+    gates = {"--baseline": args.baseline, "--junit": args.junit, "--summary-md": args.summary_md,
+             "--min-pass-rate": args.min_pass_rate, "--fail-on-inconclusive": args.fail_on_inconclusive or None}
+    used = [flag for flag, value in gates.items() if value is not None]
+    if used:
+        raise _Exit(EXIT_USAGE, f"{', '.join(used)} needs --target; available: {', '.join(item.id for item in config.targets)}")
+    dataset = _select(config.datasets, args.dataset, "dataset")
+    _use_config(args)
+    try:
+        study = create_study(StudyCreate(input_path=dataset.path, dataset_version=dataset.version, limit=dataset.limit,
+                                         candidates=[StudyCandidate(target_id=item.id) for item in config.targets]))
+    except EmptyDatasetError as exc:
+        raise _Exit(EXIT_EMPTY, str(exc)) from exc
+    except ValueError as exc:
+        raise _Exit(EXIT_USAGE, f"study rejected: {exc}") from exc
+    failures = []
+    for job in study.jobs:
+        try:
+            run_job(job.job_id)
+        except Exception as exc:  # noqa: BLE001 - run_job persisted the failure; the other candidates still run
+            failures.append(f"{job.label}: {exc}")
+    study = get_study(study.study_id)
+    _write_json(args.out, {"schema_version": SCHEMA_VERSION, "study": study.model_dump(mode="json")})
+    labels = {job.job_id: job.label for job in study.jobs}
+    if study.recommendation:
+        verdict = study.recommendation
+        print(f"llmrel: {verdict['verdict']}{' (preview: fewer than 30 cases)' if verdict['preview'] else ''}")
+        for row in verdict["ranking"]:
+            print(f"  {row['rank']}. {labels[row['id']]}: pass rate {row['pass_rate']:.3f}, {row['standing']}"
+                  + (f", adjusted p={row['adjusted_p']:.3g}" if row["adjusted_p"] is not None else ""))
+    if failures or study.issues:
+        raise _Exit(EXIT_RUNTIME, "; ".join([*failures, *study.issues]))
+    return 0
+
+
 def _execute(args: argparse.Namespace) -> int:
     try:
         config = load_config(args.config)
     except ConfigError as exc:
         raise _Exit(EXIT_USAGE, str(exc)) from exc
+    if args.target is None and len(config.targets) > 1:
+        return _execute_study(args, config)
     payload = _job_payload(_select(config.targets, args.target, "target"),
                            _select(config.datasets, args.dataset, "dataset"))
     if not 0 < args.min_effect < 1 or (args.min_pass_rate is not None and not 0 <= args.min_pass_rate <= 1):
         raise _Exit(EXIT_USAGE, "--min-effect must be in (0, 1) and --min-pass-rate in [0, 1].")
     baseline = _load_baseline(args.baseline) if args.baseline else None
 
-    os.environ[CONFIG_ENV] = str(args.config.resolve())
-    os.environ["LLM_RELIABILITY_DB_PATH"] = str(args.db or args.config.resolve().parent / "llmrel.duckdb")
+    _use_config(args)
     try:
         job = create_job(payload)
     except EmptyDatasetError as exc:

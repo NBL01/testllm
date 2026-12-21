@@ -6,6 +6,7 @@ import { getQueueStats, listJobs } from "@/lib/api";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { formatDate, formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
+import { Guide } from "@/app/jobs/Guide";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
 import type { TranslationKey } from "@/lib/i18n";
 
@@ -58,6 +59,8 @@ export default function JobsPage() {
         <button className="btn btn-secondary" onClick={() => void load()} type="button">{t("common.refresh")}</button>
         <Link className="btn btn-primary" href="/jobs/new">{t("jobs.newJob")}</Link>
       </PageHeader>
+
+      <Guide />
 
       <section className="panel">
         <div className="chips" role="group" aria-label={t("jobs.filterByStatus")}>

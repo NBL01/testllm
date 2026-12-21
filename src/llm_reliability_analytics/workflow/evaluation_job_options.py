@@ -124,6 +124,8 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
                 dataset_version="v_oracles",
                 evaluation_mode="regression",
             ),
+            *(DatasetOption(id=f"config:{item.id}", label=item.id, input_path=item.path, dataset_version=item.version or "",
+                            evaluation_mode="regression") for item in (config.datasets if config else [])),
         ],
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,

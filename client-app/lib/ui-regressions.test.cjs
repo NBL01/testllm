@@ -107,6 +107,7 @@ test('running job shows live progress and can be stopped; stop requests are anno
 test('job list shows run outcomes and queue count without owner metadata', () => {
   const { default: Page } = loadSource('../app/jobs/page.tsx', {
     'next/link': { default: props => React.createElement('a', props) },
+    '@/app/jobs/Guide': { Guide: () => null },
     '@/lib/api': {},
     '@/lib/useRemoteResource': { useRemoteResource: key => key === 'queue-stats'
       ? { data: { total: 2, by_status: { draft: 1, queued: 0, running: 0, completed: 1, failed: 0, canceled: 0 } }, error: '', loading: false }

@@ -302,7 +302,7 @@ def check_target(target_id: str, prompt: str) -> TargetCheckResult:
     return result
 
 
-def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
+def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> EvaluationJob:
     payload = _apply_target(payload)
     _validate_job_create_payload(payload)
     cases, summary = load_test_cases(payload.input_path)
@@ -325,11 +325,11 @@ def create_job(payload: EvaluationJobCreate) -> EvaluationJob:
     payload = payload.model_copy(update={"dataset_version": cases[0].dataset_version})
     snapshot = [case.model_dump(mode="json", exclude_none=True) for case in cases]
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return create_evaluation_job(payload, dataset_sha256=fingerprint, dataset_snapshot=snapshot)
+    return create_evaluation_job(payload, dataset_sha256=fingerprint, dataset_snapshot=snapshot, study_id=study_id)
 
 
 def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None,
-                  model_version: str | None = None, target_id: str | None = None) -> EvaluationJob:
+                  model_version: str | None = None, target_id: str | None = None, study_id: str | None = None) -> EvaluationJob:
     """Copy a job's frozen snapshot and settings into a new draft; optionally swap only the model
     (or, with a config loaded, the target), which keeps the pair comparable by construction."""
     source = get_job(job_id)
@@ -369,14 +369,17 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
         _validate_model_choice(payload.provider, payload.model_name)
     _validate_model_version(payload.model_version)
     if not source.dataset_snapshot:
-        return create_job(payload)
+        return create_job(payload, study_id)
     duplicated = create_evaluation_job(payload, dataset_sha256=source.dataset_sha256,
-                                      dataset_snapshot=source.dataset_snapshot, source_job_id=source.job_id)
+                                      dataset_snapshot=source.dataset_snapshot, source_job_id=source.job_id,
+                                      study_id=study_id)
     return duplicated
 
 
 def retry_job(job_id: str, queue: bool = False) -> EvaluationJob:
-    duplicated = duplicate_job(job_id)
+    source = get_job(job_id)
+    # A failed candidate may rejoin its study; a completed one may not, or a study could be re-rolled until it wins.
+    duplicated = duplicate_job(job_id, study_id=source.study_id if source.status in {"failed", "canceled"} else None)
     if queue:
         queued = queue_job(duplicated.job_id)
         if queued is None:

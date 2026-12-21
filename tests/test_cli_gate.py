@@ -111,13 +111,13 @@ def test_exit_4_bad_flag_missing_baseline_and_bad_config(tmp_path):
     assert bad.returncode == 4 and "badconfig-llmrel.yaml:1: targets.0.provider" in bad.stderr
 
 
-def test_exit_4_multiple_targets_need_a_choice_and_pick_by_id(tmp_path):
+def test_exit_4_gates_on_multiple_targets_need_a_choice_and_pick_by_id(tmp_path):
     dataset = {"id": "d", "path": str(RAW / "sample_test_cases.jsonl"), "limit": 2}
     config = {"version": 1, "targets": [{"id": "a", "provider": "mock", "model": "mock-baseline"},
                                         {"id": "b", "provider": "mock", "model": "mock-failing"}],
               "datasets": [dataset]}
-    process, _ = run_config(tmp_path, "multi", config)
-    assert process.returncode == 4 and "--target is required; available: a, b" in process.stderr
+    process, _ = run_config(tmp_path, "multi", config, "--min-pass-rate", "0.5")
+    assert process.returncode == 4 and "--min-pass-rate needs --target; available: a, b" in process.stderr
     wrong, _ = run_config(tmp_path, "wrong", config, "--target", "c")
     assert wrong.returncode == 4 and "unknown target 'c'" in wrong.stderr
     chosen, out = run_config(tmp_path, "chosen", config, "--target", "b")
@@ -147,3 +147,14 @@ def test_run_json_round_trips_as_baseline(tmp_path, baseline):
     assert document["comparison"]["eligibility"]["eligible"] is True
     assert document["comparison"]["case_changes"] == {"regressions": [], "improvements": []}
     assert "dataset_snapshot" not in document["job"]
+
+
+def test_two_targets_without_a_choice_print_the_recommendation(tmp_path):
+    config = {"version": 1, "targets": [{"id": "good", "provider": "mock", "model": "mock-baseline"},
+                                        {"id": "broken", "provider": "mock", "model": "mock-failing"}],
+              "datasets": [{"id": "d", "path": str(RAW / "curated_realistic_v1.jsonl")}]}
+    process, out = run_config(tmp_path, "study", config)
+    assert process.returncode == 0, process.stderr
+    assert "llmrel: clear_winner" in process.stdout and "1. good: pass rate" in process.stdout
+    study = json.loads(out.read_text())["study"]
+    assert study["repeat_count"] == 3 and study["recommendation"]["ranking"][1]["standing"] == "worse"

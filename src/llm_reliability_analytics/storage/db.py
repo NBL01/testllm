@@ -434,14 +434,15 @@ CREATE_TABLE_SQL: dict[str, str] = {
             model_version TEXT,
             target_id TEXT,
             seed INTEGER,
-            top_p DOUBLE
+            top_p DOUBLE,
+            study_id TEXT
         );
     """,
 }
 
 
 for _name, _type in {"dataset_sha256": "TEXT", "dataset_snapshot": "JSON", "source_job_id": "TEXT", "queued_at": "TIMESTAMPTZ", "model_version": "TEXT",
-               "target_id": "TEXT", "seed": "INTEGER", "top_p": "DOUBLE"}.items():
+               "target_id": "TEXT", "seed": "INTEGER", "top_p": "DOUBLE", "study_id": "TEXT"}.items():
     EXPECTED_TABLE_COLUMNS["evaluation_jobs"].append(_name)
     MIGRATION_COLUMN_SQL_TYPES["evaluation_jobs"][_name] = _type
 
