@@ -11,7 +11,8 @@ from llm_reliability_analytics.models.domain import TestCase
 
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = PACKAGE_DIR.parents[1]
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 ADVERSARIAL_DATA_DIR = PROJECT_ROOT / "data" / "adversarial"
 
@@ -170,6 +171,10 @@ def _resolve_input_path(file_path: str | Path) -> Path:
     project_data_path = PROJECT_ROOT / "data" / path
     if project_data_path.exists():
         return project_data_path
+
+    bundled_path = PACKAGE_DIR / path  # the wheel carries the built-in datasets under the same data/... paths
+    if bundled_path.exists():
+        return bundled_path
 
     raise FileNotFoundError(f"Input file not found: {file_path}")
 

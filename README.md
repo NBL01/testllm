@@ -40,7 +40,9 @@ Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to 
 
 ## Install (offline / packaged)
 
-One wheel bundles the static UI and serves it from a single FastAPI process, with no CDN assets and no outbound calls except the model endpoints you configure. Build once where Node is available (the wheel build fails if `client-app/out` is missing):
+To hand the tester to a machine without internet access, build a bundle with `.venv/bin/python scripts/build_bundle.py`: one archive with every package, checksums, SBOMs and install steps (see [Offline bundle](docs/MVP_RUNBOOK.md#offline-bundle)). The rest of this section does the same by hand.
+
+One wheel bundles the static UI and the built-in datasets and serves it from a single FastAPI process, with no CDN assets and no outbound calls except the model endpoints you configure. Build once where Node is available (the wheel build fails if `client-app/out` is missing):
 
 ```bash
 NEXT_PUBLIC_API_BASE_URL="" npm --prefix client-app run build

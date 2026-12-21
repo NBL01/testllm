@@ -55,6 +55,25 @@ Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs/
 Navigation in the client top bar links Jobs, Compare, and New job.
 `GET /health` confirms HTTP availability.
 
+## Offline bundle
+
+Build on a connected machine with Node, `uv` and the project `.venv`:
+
+```bash
+.venv/bin/python scripts/build_bundle.py [--target linux-x86_64|linux-aarch64|macos-arm64] [--out dist]
+```
+
+`dist/llmrel-<version>-<target>.tar.gz` holds the wheel, the runtime packages at the versions in
+`requirements.lock` (no test tools), `requirements.txt` with hashes, `SHA256SUMS`, CycloneDX SBOMs
+for the Python packages and the UI, an example config, this runbook and `INSTALL.txt`. The script
+prints the archive's own SHA-256; send it to the client separately.
+
+- The target needs Python 3.12 and glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 20.04), or
+  macOS 14 or newer on Apple silicon. Alpine is not covered. Windows does not work: the API
+  server uses a POSIX file lock; use WSL.
+- Only the linux-x86_64 bundle has been installed and run (in `python:3.12-slim` with networking
+  disabled). For the other two only the availability of every package was checked.
+
 ## Environment and CORS
 
 | Variable | Consumer | Default / meaning |

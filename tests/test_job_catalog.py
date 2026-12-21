@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+from llm_reliability_analytics.ingestion import loader
 from llm_reliability_analytics.ingestion.loader import load_test_cases, resolve_input_path
 from llm_reliability_analytics.main import app
 from llm_reliability_analytics.runner.client_factory import build_llm_client
@@ -129,3 +133,17 @@ def test_every_catalog_preset_runs_with_each_mock_model(dataset_id, model_name) 
         assert all(result.error_type == "RuntimeError" and result.raw_output is None for result in results)
     else:
         assert all(result.error_type is None and result.raw_output is not None for result in results)
+
+
+def test_the_wheel_ships_every_built_in_dataset(tmp_path, monkeypatch):
+    root = Path(__file__).resolve().parents[1]
+    shipped = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    for dataset in catalog.get_evaluation_job_options().datasets:
+        assert shipped[dataset.input_path] == f"llm_reliability_analytics/{dataset.input_path}"
+
+    # An installed wheel has no repository around it, only the package directory.
+    bundled = tmp_path / "data" / "raw" / "only_in_wheel.jsonl"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text("")
+    monkeypatch.setattr(loader, "PACKAGE_DIR", tmp_path)
+    assert resolve_input_path("data/raw/only_in_wheel.jsonl") == bundled

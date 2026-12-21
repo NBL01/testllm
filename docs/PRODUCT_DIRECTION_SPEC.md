@@ -86,6 +86,7 @@ deleting its allowlist line.
 
 ```
 pyproject.toml                         # WS0: hatch build, force-include of the UI bundle, console script
+scripts/build_bundle.py                # WS8: offline install bundle
 src/llm_reliability_analytics/
   analytics/comparison.py              # WS3: eligibility, case changes, sign test, paired d, MDE (pure)
   analytics/recommendation.py          # WS6: recommend() (pure)
@@ -523,7 +524,19 @@ content-less span gives the env-var message; imported cases are excluded from a 
 approved. `datasets/trace_loader.py` replays stored traces, not OTLP files: reuse its
 `TestCase` construction only where it fits, and do not duplicate it.
 
-### WS8: Distribution (P2)
+### WS8: Distribution (P2, bundle done)
+
+**Done** in `scripts/build_bundle.py`, with these deviations from the plan below:
+
+- Targets are linux-x86_64, linux-aarch64 and macos-arm64. No Windows: `main.py` uses `fcntl`.
+- The wheel now ships the built-in datasets. Before, the demo and every preset failed outside a
+  repository checkout.
+- The Python SBOM is written from the wheels' own metadata and the UI SBOM by `npm sbom`, so
+  there is no new tool. The project itself has no licence declared yet.
+- No container image and no signing: both wait for a client that asks (signing needs a key that
+  the owner holds).
+- Acceptance run on 2026-12-22: `INSTALL.txt` followed in `python:3.12-slim` with
+  `--network none` and a non-root user; the UI served and the demo job completed.
 
 Per-platform wheelhouse (`pip download --only-binary=:all: --platform ... --python-version
 3.12`), `SHA256SUMS`, CycloneDX SBOM (Python and npm), and an `INSTALL.md` section in the
@@ -548,7 +561,8 @@ app and runs the demo job.
 | Done | WS6 advisor and first-run guide | WS1, WS3 |
 | Done | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | Done | WS7 OTLP-JSON import | WS2 (`status`) |
-| P2 | WS8 distribution bundles; `python` and `exec` targets | WS0, WS1 |
+| Done | WS8 offline bundle | WS0 |
+| P2 | `python` and `exec` targets (open question 1); container image and signing on request | WS1, WS8 |
 | Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
 Docs to update with the work: `README.md` (trust boundary now says "standalone, loopback by
