@@ -49,6 +49,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | Targets selected by id from the server-side config: per-target `base_url` and `api_key_env`, config `seed`/`top_p`/defaults on every job (WS1 slice A) | 83f3e7a |
 | Target picker in the UI: one target select on New Job with config defaults prefilled, "run with another target" on the job page, a configured second e2e server (WS1 slice B) | 496911f |
 | `http` target: JSON body template, path extraction, env-var auth, CA/mTLS, bounded re-sends; raw body, contexts and tool calls stored per attempt (WS1 slice C) | b64156d |
+| Server fingerprint and target-definition hash on every real run; "test connection" on New Job (WS1 slices D, E) | 431b853 |
 
 ## 2. Layers and module map
 
@@ -144,10 +145,10 @@ packaging blockers"). Verified against the code on 2026-12-11.
 - Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
   two processes still works.
 
-### WS1: Target adapters and model fingerprint (P1, slices A to C done)
+### WS1: Target adapters and model fingerprint (P1, done)
 
 **Slices.** A: configured targets, backend and CLI (done, 83f3e7a). B: target picker in the UI (done, 496911f).
-C: `http` target and the normalized result (done, b64156d). D: fingerprint. E: test connection.
+C: `http` target and the normalized result (done, b64156d). D: fingerprint and E: test connection (done, 431b853).
 
 **Slice A as built** (decided 2026-12-19: config plus built-in fallback):
 
@@ -513,7 +514,7 @@ app and runs the demo job.
 | Done | WS4 CLI gate (f1629e7) | WS3 (decision logic) |
 | Done | WS5 remove client metadata (97df1a5) | |
 | Done | WS2 config and dataset schema (4885f52) | none |
-| P1 | WS1 target adapters and fingerprint (slices A to C done, 83f3e7a, 496911f, b64156d; D and E open) | WS2 |
+| Done | WS1 target adapters and fingerprint (83f3e7a, 496911f, b64156d, 431b853) | WS2 |
 | P1 | WS6 advisor and first-run guide | WS1, WS3 |
 | P1 | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | P2 | WS7 OTLP-JSON import | WS2 (`status`, `provenance`) |
