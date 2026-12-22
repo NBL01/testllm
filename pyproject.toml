@@ -34,7 +34,7 @@ packages = ["src/llm_reliability_analytics"]
 # force-include fails the build when client-app/out is missing, so a wheel never ships without the UI.
 [tool.hatch.build.targets.wheel.force-include]
 "client-app/out" = "llm_reliability_analytics/ui"
-"data/raw/curated_realistic_v1.jsonl" = "llm_reliability_analytics/data/raw/curated_realistic_v1.jsonl"
+"data/raw/curated_realistic_v2.jsonl" = "llm_reliability_analytics/data/raw/curated_realistic_v2.jsonl"
 "data/raw/sample_test_cases.jsonl" = "llm_reliability_analytics/data/raw/sample_test_cases.jsonl"
 "data/raw/all_oracles_smoke.jsonl" = "llm_reliability_analytics/data/raw/all_oracles_smoke.jsonl"
 "data/adversarial/mvp_adversarial_v1.jsonl" = "llm_reliability_analytics/data/adversarial/mvp_adversarial_v1.jsonl"

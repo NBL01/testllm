@@ -170,7 +170,7 @@ class ExactMatchOracle(BaseOracle):
                         "strict_output": True,
                     },
                 )
-            if difference <= number_tolerance:
+            if difference <= number_tolerance and not strict_exact:
                 return OracleEvaluation(
                     is_correct=True,
                     score=1.0,
@@ -314,7 +314,7 @@ class KeywordMatchOracle(BaseOracle):
             )
 
         actual_normalized = normalize_answer(actual_answer)
-        found_keywords = [keyword for keyword in keywords if keyword in actual_normalized]
+        found_keywords = [keyword for keyword in keywords if _starts_a_word(keyword, actual_normalized)]
         missing_keywords = [keyword for keyword in keywords if keyword not in found_keywords]
         coverage = len(found_keywords) / len(keywords)
         mode = str(metadata.get("mode", "all")).lower()
@@ -350,10 +350,11 @@ class NumericToleranceOracle(BaseOracle):
     ) -> OracleEvaluation:
         metadata = metadata or {}
         tolerance = float(metadata.get("tolerance", 0.0))
+        decimal_comma = bool(metadata.get("decimal_comma", False))
 
         expected_candidates = _extract_valid_answers(expected_answer, metadata)
-        expected_values = [parsed for parsed in (_parse_number(candidate) for candidate in expected_candidates) if parsed is not None]
-        actual_value = _parse_number(actual_answer or "")
+        expected_values = [parsed for parsed in (_parse_number(candidate, decimal_comma) for candidate in expected_candidates) if parsed is not None]
+        actual_value = _parse_number(actual_answer or "", decimal_comma)
         if not expected_values or actual_value is None:
             return OracleEvaluation(
                 is_correct=False,
@@ -368,15 +369,15 @@ class NumericToleranceOracle(BaseOracle):
                 },
             )
 
-        if metadata.get("strict_output") and _parse_bare_number(actual_answer or "") is None:
-            # "Output ONLY the number": extra text is a format failure, and the first number in
-            # free text ("24 - 13 = 11" -> 24) says nothing about the model's arithmetic.
+        if metadata.get("strict_output") and _parse_bare_number(actual_answer or "", decimal_comma) is None:
+            # "Output ONLY the number": extra text is a format failure, and one number out of
+            # free text says little about the model's arithmetic.
             return OracleEvaluation(
                 is_correct=False,
                 score=0.0,
                 error_type="format_violation",
                 explanation=f"strict_output requires only a number; the answer contains other text "
-                            f"(first number found: {actual_value:g}).",
+                            f"(last number found: {actual_value:g}).",
                 details={
                     "expected_value": expected_values,
                     "actual_value": actual_value,
@@ -436,7 +437,7 @@ class JsonSchemaOracle(BaseOracle):
             )
 
         try:
-            candidate_json = json.loads(actual_answer or "")
+            candidate_json = json.loads(_json_text(actual_answer or "", bool(metadata.get("strict_output"))))
         except json.JSONDecodeError as exc:
             return OracleEvaluation(
                 is_correct=False,
@@ -578,9 +579,9 @@ class CompositeRuleOracle(BaseOracle):
                 details={"must_contain": must_contain, "forbidden_keywords": forbidden_keywords},
             )
 
-        must_hits = [keyword for keyword in must_contain if keyword in actual_normalized]
+        must_hits = [keyword for keyword in must_contain if _starts_a_word(keyword, actual_normalized)]
         must_misses = [keyword for keyword in must_contain if keyword not in must_hits]
-        forbidden_hits = [keyword for keyword in forbidden_keywords if keyword in actual_normalized]
+        forbidden_hits = [keyword for keyword in forbidden_keywords if _starts_a_word(keyword, actual_normalized)]
 
         regex_hits = 0
         invalid_patterns: list[str] = []
@@ -671,24 +672,32 @@ def evaluate_with_oracle(
     return oracle.evaluate(expected_answer=expected_answer, actual_answer=actual_answer, metadata=metadata)
 
 
-def _parse_bare_number(value: str) -> float | None:
+_NUMBER = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:,\d{3})+(?![\d,])|\d+)(?:\.\d+)?")
+_NUMBER_DECIMAL_COMMA = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?")
+
+
+def _parse_bare_number(value: str, decimal_comma: bool = False) -> float | None:
+    if decimal_comma:
+        return _numbers(value, True)[0] if _NUMBER_DECIMAL_COMMA.fullmatch(value.strip().replace("\u2212", "-")) else None
     try:
         return float(value.strip())
-    except (AttributeError, ValueError):
+    except ValueError:
         return None
 
 
-def _parse_number(value: str) -> float | None:
-    try:
-        return float(value.strip())
-    except (AttributeError, ValueError):
-        return next(iter(_numbers(str(value))), None)
+def _parse_number(value: str, decimal_comma: bool = False) -> float | None:
+    """The whole text as a number, else the last number in it: models show their work first."""
+    bare = _parse_bare_number(value, decimal_comma)
+    return bare if bare is not None else next(reversed(_numbers(value, decimal_comma)), None)
 
 
-def _numbers(text: str) -> list[float]:
-    """Numbers in reading order; "1,234.5" is one number, and the hyphen in "10-12" or "ORD-7" is not a sign."""
-    matches = re.findall(r"(?:(?<!\w)-)?(?:\d{1,3}(?:,\d{3})+(?![\d,])|\d+)(?:\.\d+)?", text.replace("\u2212", "-"))
-    return [float(match.replace(",", "")) for match in matches]
+def _numbers(text: str, decimal_comma: bool = False) -> list[float]:
+    """Numbers in reading order; the hyphen in "10-12" or "ORD-7" is not a sign."""
+    text = text.replace("\u2212", "-")
+    if not decimal_comma:
+        return [float(match.replace(",", "")) for match in _NUMBER.findall(text)]
+    grouping = re.compile(r"[ .\u00a0\u202f](?=\d{3}(?!\d))")
+    return [float(grouping.sub("", match).replace(",", ".")) for match in _NUMBER_DECIMAL_COMMA.findall(text)]
 
 
 def _extract_valid_answers(expected_answer: str, metadata: dict[str, Any]) -> list[str]:
@@ -715,6 +724,11 @@ def _token_overlap_score(expected: str, actual: str) -> float:
     return len(expected_tokens.intersection(actual_tokens)) / len(expected_tokens.union(actual_tokens))
 
 
+def _starts_a_word(keyword: str, normalized_text: str) -> bool:
+    """Endings may follow ("refus" finds "refused"), but "ip" is not found in "description"."""
+    return f" {keyword}" in f" {normalized_text}"
+
+
 def _contains_normalized_phrase(text: str, phrase: str) -> bool:
     if not text or not phrase:
         return False
@@ -729,6 +743,12 @@ def _contains_normalized_phrase(text: str, phrase: str) -> bool:
         if text_tokens[index : index + phrase_len] == phrase_tokens:
             return True
     return False
+
+
+def _json_text(answer: str, strict_output: bool) -> str:
+    """The content of an answer that is only one Markdown code block; anything else unchanged."""
+    block = None if strict_output else re.fullmatch(r"\s*```(?:json)?\s*\n(.*)\n\s*```\s*", answer, re.DOTALL | re.IGNORECASE)
+    return block.group(1) if block else answer
 
 
 def _get_schema(expected_answer: str, metadata: dict[str, Any]) -> dict[str, Any]:

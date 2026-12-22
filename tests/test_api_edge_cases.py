@@ -681,9 +681,9 @@ def test_exact_match_strict_output_rejects_number_inside_text_even_without_subst
     for metadata in ({"strict_output": True, "strict_exact": True}, {"strict_output": True}):
         result = oracle.evaluate(expected_answer="10", actual_answer="The total answer is 10 items.", metadata=metadata)
         assert (result.is_correct, result.error_type) == (False, "format_violation"), metadata
-    # Without strict_output the default numeric extraction still passes.
-    assert oracle.evaluate(expected_answer="10", actual_answer="The total answer is 10 items.",
-                           metadata={"strict_exact": True}).is_correct is True
+    # Without either strict option the number is found in the sentence.
+    for metadata, correct in (({}, True), ({"strict_exact": True}, False)):
+        assert oracle.evaluate(expected_answer="10", actual_answer="The total answer is 10 items.", metadata=metadata).is_correct is correct
 
 
 def test_real_provider_wall_clock_latency_is_labelled_observed(monkeypatch, tmp_path) -> None:

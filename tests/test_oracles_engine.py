@@ -246,7 +246,7 @@ def test_numeric_strict_output_rejects_extra_text_as_format_violation() -> None:
     # Correct final answer inside an equation: a format failure, not a wrong calculation.
     shown_work = oracle.evaluate(expected_answer="11", actual_answer="24 - 13 = 11", metadata=strict)
     assert (shown_work.is_correct, shown_work.error_type) == (False, "format_violation")
-    assert "first number found: 24" in shown_work.explanation
+    assert "last number found: 11" in shown_work.explanation
     # The first-number fallback used to pass non-compliant text like this one.
     accidental = oracle.evaluate(expected_answer="11", actual_answer="11, since 24 - 13 = 11", metadata=strict)
     assert accidental.is_correct is False

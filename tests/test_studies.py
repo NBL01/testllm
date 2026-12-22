@@ -13,7 +13,7 @@ from llm_reliability_analytics.storage.evaluation_job_repository import update_e
 from llm_reliability_analytics.workflow.evaluation_jobs import retry_job
 from support import isolated, use_config  # noqa: F401 - isolated is an autouse fixture
 
-CURATED = "data/raw/curated_realistic_v1.jsonl"
+CURATED = "data/raw/curated_realistic_v2.jsonl"
 
 
 def rows(passed: list[int], k: int = 3, latency: float = 10.0) -> list[Result]:

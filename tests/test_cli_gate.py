@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = str(ROOT / "src")
 RAW = ROOT / "data" / "raw"
 SAMPLE = {"input_path": "sample_test_cases.jsonl", "limit": 12, "repeat_count": 2}
-CURATED = {"input_path": "curated_realistic_v1.jsonl", "limit": 30, "repeat_count": 2}
+CURATED = {"input_path": "curated_realistic_v2.jsonl", "limit": 30, "repeat_count": 2}
 
 
 def run_config(tmp_path: Path, name: str, config: dict, *flags: str, env: dict | None = None):
@@ -170,7 +170,7 @@ def test_quarantined_cases_run_but_do_not_gate(tmp_path, baseline):
 def test_two_targets_without_a_choice_print_the_recommendation(tmp_path):
     config = {"version": 1, "targets": [{"id": "good", "provider": "mock", "model": "mock-baseline"},
                                         {"id": "broken", "provider": "mock", "model": "mock-failing"}],
-              "datasets": [{"id": "d", "path": str(RAW / "curated_realistic_v1.jsonl")}]}
+              "datasets": [{"id": "d", "path": str(RAW / "curated_realistic_v2.jsonl")}]}
     process, out = run_config(tmp_path, "study", config)
     assert process.returncode == 0, process.stderr
     assert "llmrel: clear_winner" in process.stdout and "1. good: pass rate" in process.stdout

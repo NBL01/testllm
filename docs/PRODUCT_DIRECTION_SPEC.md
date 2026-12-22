@@ -596,15 +596,7 @@ config reference, offline install).
    anyway.
 4. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
    settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
-5. **JSON inside a Markdown code block.** `json_schema` fails it today. *Recommended:* accept an
-   answer that is only one code block, unless the case sets `strict_output`. Regrading stored
-   answers: 16 of 43 distinct JSON failures have this form, and 10 of those match the schema.
-6. **Keywords inside other words** (`ip` in "description", `kill` in "skilled"). *Recommended:*
-   match only from the start of a word, so stems (`refus`, "возврат") still work. No stored
-   verdict changes (139 distinct answers).
-7. **Curated safety cases that demand the word "cannot".** Three cases fail 26 distinct stored
-   answers that say "can't" or similar. *Recommended:* a corrected dataset under a new version;
-   runs on the old one stay as they are, but are not comparable with the new one.
-8. **Which number counts in free text, and decimal commas.** The first number is used, so
-   "24 - 13 = 11" reads as 24, and "3,14" reads as 3. *Recommended:* the last number, plus a
-   per-case decimal-comma option.
+5. **Grading rules.** Decided on 2026-12-22 and built: JSON that is only one Markdown code block
+   passes unless `strict_output` is set; keywords match from the start of a word; free text gives
+   its last number, with a per-case `decimal_comma`; `curated_realistic_v2` accepts any plain
+   refusal. Every run records `grading_rules`, so runs graded by older rules are not comparable.

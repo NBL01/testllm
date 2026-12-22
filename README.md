@@ -84,7 +84,7 @@ Providers available without a config file:
 | `ollama` / `local` | Ollama at `127.0.0.1:11434`. |
 | `openai_compatible` | Any `/chat/completions` server, set by `LLM_RELIABILITY_OPENAI_BASE_URL` and `LLM_RELIABILITY_OPENAI_API_KEY` on the server. |
 
-Bundled datasets: a curated set of 30 realistic cases (`data/raw/curated_realistic_v1.jsonl`), a 20-case smoke set, a 300-case set and a small adversarial set.
+Bundled datasets: a curated set of 30 realistic cases (`data/raw/curated_realistic_v2.jsonl`), a 20-case smoke set, a 300-case set and a small adversarial set.
 
 ## Connect your own system
 
@@ -193,9 +193,9 @@ Example JSONL row:
 | `oracle_type` | How it grades | Common `metadata` options |
 | --- | --- | --- |
 | `exact_match` | Normalizes whitespace/casing/punctuation in any alphabet and checks exact match, phrase containment, or bare numeric equivalence. Symbols are ignored, so `C++` equals `C`: use `regex_match` when they matter. | `strict_output`, `strict_exact`, `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
-| `keyword_match` | Checks whether normalized keywords appear in the normalized output (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
-| `numeric_tolerance` | Parses the first number from the output (`1,234.5` is one number; a decimal comma is not supported) and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `strict_output`, `valid_answers` |
-| `json_schema` | Parses output with `json.loads` and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
+| `keyword_match` | Checks whether normalized keywords appear in the normalized output, from the start of a word (`refund` finds "refunded", `ip` does not match "description") (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
+| `numeric_tolerance` | Reads the output as a number, or takes the last number in it (`1,234.5` is one number), and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `decimal_comma` (`true` reads `1 234,5` and `1.234,5`), `strict_output`, `valid_answers` |
+| `json_schema` | Parses the output as JSON (also when it is only one Markdown code block, unless `strict_output` is set) and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
 | `regex_match` | Runs `re.search` against patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
 | `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6` in job runs / `0.7` direct), `valid_answers` |
 | `composite_rule` (alias: `custom`) | Combines required keywords, forbidden keywords, and regex constraints; all active rules must pass. | `must_contain` (list), `forbidden_keywords` (list), `regex_constraints` (list), `ignore_case` |

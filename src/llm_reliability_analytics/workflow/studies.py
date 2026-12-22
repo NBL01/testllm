@@ -186,7 +186,7 @@ def first_run_guide() -> Guide:
     facts = first_run_facts()
     config = loaded_config()
     targets = config.targets if config else []
-    demo_job: dict[str, Any] | None = {"input_path": "data/raw/curated_realistic_v1.jsonl", "repeat_count": 3}
+    demo_job: dict[str, Any] | None = {"input_path": "data/raw/curated_realistic_v2.jsonl", "repeat_count": 3}
     if config is None:
         demo_job |= {"provider": "mock", "model_name": "mock-baseline"}
     else:

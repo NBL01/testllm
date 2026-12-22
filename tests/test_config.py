@@ -86,5 +86,5 @@ def test_committed_schema_matches_the_models(capsys):
 
 def test_example_config_loads():
     config = load_config(DOCS / "llmrel.example.yaml")
-    assert Path(config.datasets[0].path).name == "curated_realistic_v1.jsonl"
+    assert Path(config.datasets[0].path).name == "curated_realistic_v2.jsonl"
     assert Path(config.datasets[0].path).exists()

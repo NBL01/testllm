@@ -11,7 +11,7 @@ from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, 
 from llm_reliability_analytics.runner.openai_compatible_client import configured_base_url
 
 _DATASET_LABELS: dict[str, dict[str, str]] = {
-    "curated_realistic_v1": {
+    "curated_realistic_v2": {
         "en": "Curated realistic benchmark (30 cases, 7 categories, 5 oracles)",
         "ru": "Курируемый реалистичный бенчмарк (30 кейсов, 7 категорий, 5 оракулов)",
     },
@@ -83,10 +83,10 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         models_by_provider=models_by_provider,
         datasets=[
             DatasetOption(
-                id="curated_realistic_v1",
-                label=localize(_DATASET_LABELS["curated_realistic_v1"], active_locale),
-                input_path="data/raw/curated_realistic_v1.jsonl",
-                dataset_version="curated-realistic-v1",
+                id="curated_realistic_v2",
+                label=localize(_DATASET_LABELS["curated_realistic_v2"], active_locale),
+                input_path="data/raw/curated_realistic_v2.jsonl",
+                dataset_version="curated-realistic-v2",
                 evaluation_mode="regression",
             ),
             DatasetOption(

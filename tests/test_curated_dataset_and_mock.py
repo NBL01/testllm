@@ -25,14 +25,14 @@ EXPECTED_ORACLES = {
 
 
 def test_curated_realistic_dataset_loads_30_valid_cases() -> None:
-    cases, summary = load_test_cases("data/raw/curated_realistic_v1.jsonl")
+    cases, summary = load_test_cases("data/raw/curated_realistic_v2.jsonl")
 
     assert len(cases) == 30
     assert summary.total_rows == 30
     assert summary.valid_rows == 30
     assert summary.invalid_rows == 0
     assert len({case.id for case in cases}) == 30
-    assert summary.dataset_versions == ["curated-realistic-v1"]
+    assert summary.dataset_versions == ["curated-realistic-v2"]
     assert set(summary.category_distribution) == EXPECTED_CATEGORIES
     assert set(summary.oracle_type_distribution) == EXPECTED_ORACLES
 
@@ -42,14 +42,14 @@ def test_curated_realistic_dataset_is_featured_first_in_catalog() -> None:
 
     assert options.datasets
     featured = options.datasets[0]
-    assert featured.id == "curated_realistic_v1"
-    assert featured.input_path == "data/raw/curated_realistic_v1.jsonl"
-    assert featured.dataset_version == "curated-realistic-v1"
+    assert featured.id == "curated_realistic_v2"
+    assert featured.input_path == "data/raw/curated_realistic_v2.jsonl"
+    assert featured.dataset_version == "curated-realistic-v2"
     assert featured.evaluation_mode == "regression"
 
 
 def test_deterministic_mock_achieves_realistic_baseline_on_curated_dataset() -> None:
-    cases, _ = load_test_cases("data/raw/curated_realistic_v1.jsonl")
+    cases, _ = load_test_cases("data/raw/curated_realistic_v2.jsonl")
     client = MockLLMClient(mode="deterministic")
 
     evaluations = [

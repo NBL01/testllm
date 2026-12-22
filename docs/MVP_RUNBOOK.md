@@ -329,7 +329,7 @@ version: 1
 targets:
   - {id: mock, provider: mock, model: mock-baseline}
 datasets:
-  - {id: curated, path: data/raw/curated_realistic_v1.jsonl}
+  - {id: curated, path: data/raw/curated_realistic_v2.jsonl}
 ```
 
 Targets and defaults:

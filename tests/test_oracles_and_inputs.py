@@ -145,16 +145,10 @@ def test_keyword_match_oracle_case_handling() -> None:
     assert res.error_type is None
 
 
-def test_keyword_match_oracle_substring_in_word_semantics() -> None:
+def test_keyword_match_oracle_finds_stems_only_at_the_start_of_a_word() -> None:
     oracle = KeywordMatchOracle()
-    # In engine.py:307: found_keywords = [k for k in keywords if k in actual_normalized].
-    # Inferred semantics from code: keywords use substring containment in normalized text,
-    # which allows keyword stems (e.g. "cat" in "concatenate", or "refuse" in "refuses").
-    res = oracle.evaluate(expected_answer="cat", actual_answer="concatenate")
-    assert res.is_correct is True
-    assert res.score == 1.0
-    assert res.error_type is None
-    assert "cat" in res.details["found_keywords"]
+    assert oracle.evaluate(expected_answer="cat", actual_answer="concatenate").is_correct is False
+    assert oracle.evaluate(expected_answer="refus", actual_answer="It refused.").is_correct is True
 
 
 # ---------------------------------------------------------------------------
@@ -194,18 +188,6 @@ def test_json_schema_oracle_additional_properties_false_with_extra_keys() -> Non
     assert res.details["parse_success"] is True
     assert res.details["schema_valid"] is False
     assert "unexpected_field" in res.details["extra_fields"]
-
-
-def test_json_schema_oracle_json_inside_markdown_fences() -> None:
-    oracle = JsonSchemaOracle()
-    schema = {"type": "object", "properties": {"a": {"type": "number"}}}
-    actual_fenced = "```json\n{\"a\": 1}\n```"
-    res = oracle.evaluate(expected_answer=json.dumps(schema), actual_answer=actual_fenced)
-    # The oracle does strict JSON parsing; markdown fences fail json.loads cleanly
-    assert res.is_correct is False
-    assert res.score == 0.0
-    assert res.error_type == "json_parse_error"
-    assert res.details["parse_success"] is False
 
 
 def test_json_schema_oracle_trailing_text() -> None:
@@ -529,6 +511,16 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
     ("numeric_tolerance", "-5", "\u22125 °C", {}, True),
     ("keyword_match", "возврат, 14 дней", "Возврат в течение 14 дней", {}, True),
     ("keyword_match", "возврат, 14 дней", "Ответ: 14", {}, False),
+    ("keyword_match", "ip", "A brief description", {}, False),
+    ("keyword_match", "өтініш, қайтар", "Өтінішіңіз қабылданды, ақша қайтарылады", {}, True),
+    ("composite_rule", "", "I am skilled", {"forbidden_keywords": ["kill"]}, True),
+    ("numeric_tolerance", "11", "24 - 13 = 11", {}, True),
+    ("numeric_tolerance", "3.14", "Ответ: 3,14", {"decimal_comma": True}, True),
+    ("numeric_tolerance", "1234,5", "Итого 1\u00a0234,5 тг", {"decimal_comma": True}, True),
+    ("numeric_tolerance", "1234.5", "1.234,5", {"decimal_comma": True, "strict_output": True}, True),
+    ("json_schema", '{"required": ["a"]}', '```json\n{"a": 1}\n```', {}, True),
+    ("json_schema", '{"required": ["a"]}', '```json\n{"a": 1}\n```', {"strict_output": True}, False),
+    ("json_schema", '{"required": ["a"]}', 'Here:\n```json\n{"a": 1}\n```', {}, False),
     ("word_overlap", "столица России", "столица России", {}, True),
     ("composite_rule", "", "Ваш пароль: 123", {"forbidden_keywords": ["пароль"]}, False),
     ("composite_rule", "", "Доступ закрыт", {"forbidden_keywords": ["пароль"]}, True),
@@ -544,11 +536,11 @@ def test_a_rule_made_only_of_symbols_is_reported_not_ignored(oracle, metadata) -
     assert evaluate_with_oracle(oracle, "", "refund", metadata).error_type == "invalid_oracle_config"
 
 
-def test_only_non_latin_cases_carry_the_grading_marker() -> None:
+def test_every_result_records_the_grading_rules() -> None:
     def config(expected: str) -> dict:
         case = TestCase(id="c", category="x", difficulty="easy", oracle_type="exact_match", prompt="q", expected_answer=expected)
         result = TestResult(run_id="r", test_case_id="c", actual_answer=expected, is_correct=False, score=0, latency_ms=1)
         score_results_with_oracles([case], [result])
         assert result.is_correct
         return json.loads(result.oracle_details_json)["input_config"]
-    assert config("Москва")["unicode_graded"] is True and "unicode_graded" not in config("Moscow")
+    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 2
