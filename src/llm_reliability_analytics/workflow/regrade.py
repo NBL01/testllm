@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.models.domain import OracleType, TestCase, TestResult
 from llm_reliability_analytics.storage.duckdb_store import (
-    copy_target_results,
+    attach_target_results,
     fetch_results_for_run,
     fetch_run_metadata,
     insert_batch_results,
@@ -67,6 +67,9 @@ def regrade_job(job_id: str, request: RegradeRequest) -> RegradeResult:
         raise EvaluationJobConflictError("Only a completed job can be graded again.")
     snapshot = _edited_snapshot(source, request)
     results = fetch_results_for_run(source.linked_run_id)
+    if not results:
+        raise EvaluationJobConflictError("This job has no saved answers.")
+    attach_target_results(results)
     before = [result.is_correct for result in results]
     reset_grading(results)
     score_results_with_oracles([TestCase.model_validate(case) for case in snapshot], results)
@@ -108,7 +111,6 @@ def _store(source: EvaluationJob, snapshot: list[dict], results: list[TestResult
     for result in results:
         result.run_id = run.id
     insert_batch_results(results)
-    copy_target_results(source.linked_run_id, run.id)
     capture_traces_for_run(results)
     return update_evaluation_job(job.job_id, status="completed", linked_run_id=run.id, started_at=now,
                                  completed_at=datetime.now(timezone.utc)) or job

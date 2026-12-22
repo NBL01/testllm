@@ -417,6 +417,10 @@ example in `docs/llmrel.example.yaml`.
   `client_key` (absolute paths, unencrypted key) enable mutual TLS. Python 3.13+ verifies strictly:
   a private CA needs `keyUsage: keyCertSign` and the server certificate an
   `authorityKeyIdentifier`.
+- `tool_calls` entries can be a bare name, `{name, args}` (`arguments`, `input` and `parameters` are
+  also read) or the OpenAI `function` shape; `contexts` entries can be text or objects. Step rules
+  (README, "Grade the steps") read both. An object names a source when one of its fields equals the
+  name or is a path ending in it; a text entry only has to mention the name.
 - Each attempt stores the response body (cut at 65,536 characters), contexts and tool calls in
   `test_results.target_result_json`. The traces API returns them only with
   `?include_target_result=true`; `run.json` never contains them. The bodies hold whatever your

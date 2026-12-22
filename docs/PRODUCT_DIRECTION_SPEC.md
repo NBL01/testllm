@@ -605,3 +605,8 @@ config reference, offline install).
    `/compare` can grade one run by the rules of the other. Ceiling: one case per save in the
    client, and the corrected dataset is downloaded, not written back to its file. Upgrade path:
    the endpoint already takes several edits.
+7. **Grading steps.** Decided on 2026-12-22 and built: `tools_required`, `tools_forbidden`,
+   `tools_in_order`, `sources_required` and `sources_forbidden` in a case's metadata, checked
+   beside its text rule (`oracles/steps.py`). Steps a target does not report fail as
+   `steps_not_recorded`. Ceiling: one prompt per case, and one call can satisfy several
+   required entries. Upgrade path: cases with several turns.

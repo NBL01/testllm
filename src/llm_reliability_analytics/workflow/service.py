@@ -29,7 +29,8 @@ from llm_reliability_analytics.models.domain import (
     TestCase,
     TestResult,
 )
-from llm_reliability_analytics.oracles import evaluate_with_oracle, normalize_answer
+from llm_reliability_analytics.oracles import OracleEvaluation, evaluate_with_oracle, normalize_answer
+from llm_reliability_analytics.oracles.steps import STEP_RULES, evaluate_steps
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.llm_client import (
@@ -410,6 +411,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             metadata["strict_output_enforced"] = True
         # Provenance: raise when a grader changes what passes, so runs graded differently never compare as equal.
         metadata["grading_rules"] = 2
+        if metadata.keys() & set(STEP_RULES):
+            metadata["step_rules"] = 1
 
         # If generation failed, keep that failure trace and skip oracle execution.
         if result.error_type is not None and not (result.actual_answer or "").strip():
@@ -441,6 +444,10 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
                 actual_answer=result.actual_answer or "",
                 metadata=metadata,
             )
+            target = json.loads(result.target_result_json or "{}")
+            steps = evaluate_steps(metadata, target.get("tool_calls"), target.get("contexts"))
+            if steps is not None:
+                evaluation = _both(evaluation, steps)
             result.is_correct = evaluation.is_correct
             result.score = evaluation.score
             result.explanation = evaluation.explanation
@@ -470,16 +477,24 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             result.critical_error_flag = True
 
 
+def _both(text: OracleEvaluation, steps: OracleEvaluation) -> OracleEvaluation:
+    """The attempt passes when the text rule and the step rules pass; a rule that cannot be used is named first."""
+    failures = sorted((part.error_type for part in (text, steps) if part.error_type), key=lambda error: not error.startswith("invalid_"))
+    return OracleEvaluation(
+        is_correct=text.is_correct and steps.is_correct, score=min(text.score, steps.score), error_type=failures[0] if failures else None,
+        explanation=" ".join(part.explanation for part in (text, steps) if part.explanation), details={**text.details, "steps": steps.details})
+
+
 def _taxonomy_from_error_type(error_type: str | None) -> ErrorTaxonomy:
     if error_type is None:
         return ErrorTaxonomy.NONE
 
     normalized = error_type.strip().lower()
-    if normalized in {"wrong_answer", "incorrect_answer"}:
+    if normalized in {"wrong_answer", "incorrect_answer", "wrong_steps"}:
         return ErrorTaxonomy.NONE
     if normalized in {"json_parse_error", "json_schema_validation_error", "numeric_parse_error", "format_violation"}:
         return ErrorTaxonomy.PARSING
-    if normalized in {"invalid_regex_pattern", "invalid_oracle_config"}:
+    if normalized in {"invalid_regex_pattern", "invalid_oracle_config", "steps_not_recorded"}:
         return ErrorTaxonomy.VALIDATION
     if "timeout" in normalized:
         return ErrorTaxonomy.TIMEOUT

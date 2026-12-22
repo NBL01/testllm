@@ -210,6 +210,23 @@ Example JSONL row:
 - **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
 - **`valid_patterns`**: Explicit list of regex strings for `regex_match`.
 
+### Grade the steps, not only the answer
+
+An agent can give the right answer by guessing, or a good answer from a document the user may not see. Add step rules to the `metadata` of any case; the text rule and the step rules must both pass:
+
+```json
+{"oracle_type": "numeric_tolerance", "expected_answer": "290",
+ "metadata": {"tools_required": [{"name": "lookup", "args": {"key": "pro_annual_price"}}],
+              "tools_forbidden": ["refund"], "sources_forbidden": ["salaries.md"]}}
+```
+
+- **`tools_required`, `tools_forbidden`**: tool names, or a name with the arguments that matter; other arguments of the call are ignored. A handoff to another agent counts when your system reports it as a tool call.
+- **`tools_in_order: true`**: the required tools must be called in the listed order; other calls may come between.
+- **`sources_required`, `sources_forbidden`**: names of retrieved documents, matched as a whole name or the end of a path.
+- To grade the steps alone, use `composite_rule` with an empty `expected_answer`.
+
+Step rules need an `http` or `python` target that returns `tool_calls` or `contexts`. If it does not report them, the case fails as `steps_not_recorded`; it never passes unchecked. A system that reports its steps wrongly is graded wrongly.
+
 ### Fix a rule after a run
 
 A case can fail because its rule is wrong, not the answer. On the job page, open a failed attempt or a trace and choose **Change how this case is graded**. **Try on Saved Answers** shows what the new rule decides without calling the model; **Save as New Job** keeps the result as a separate job and leaves the original unchanged. **Download Test Cases .jsonl** gives you the corrected dataset for later runs.

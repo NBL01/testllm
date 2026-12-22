@@ -226,18 +226,16 @@ def fetch_run_metadata(run_id: str) -> dict[str, Any]:
     return json.loads(row[0] or "{}") if row is not None else {}
 
 
-def copy_target_results(from_run_id: str, to_run_id: str) -> None:
-    """Carries the raw target responses over; result reads leave them out because of their size."""
-    with transaction_connection() as conn:
-        conn.execute(
-            """
-            UPDATE test_results SET target_result_json = source.target_result_json
-            FROM test_results AS source
-            WHERE test_results.run_id = ? AND source.run_id = ?
-              AND source.test_case_id = test_results.test_case_id AND source.attempt_index = test_results.attempt_index;
-            """,
-            [to_run_id, from_run_id],
-        )
+def attach_target_results(results: list[TestResult]) -> None:
+    """Adds the raw target responses, which other reads leave out because of their size."""
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT test_case_id, attempt_index, target_result_json FROM test_results WHERE run_id = ?", [results[0].run_id]).fetchall()
+    finally:
+        conn.close()
+    stored = {(case_id, attempt): text for case_id, attempt, text in rows}
+    for result in results:
+        result.target_result_json = stored[result.test_case_id, result.attempt_index]
 
 
 def insert_batch_results(results: list[TestResult], *, finalize: bool = True) -> int:

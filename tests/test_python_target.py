@@ -145,3 +145,17 @@ def test_check_target_shows_the_result(config):
     result = check_target("agent", "hi")
     assert (result.ok, result.output, result.contexts) == (True, "4", ["doc"])
     assert result.fingerprint["server_kind"] == "python" and result.fingerprint["weak"] is True
+
+
+def test_step_rules_grade_saved_tool_calls_again(config):
+    from llm_reliability_analytics.workflow.regrade import RegradeRequest, RuleEdit, regrade_job
+    config("answer")
+    job = create_job(job_payload())
+    run_job(job.job_id)
+    case_id = job.dataset_snapshot[0]["id"]
+
+    def passed(**rules) -> set[bool]:
+        edit = RuleEdit(test_case_id=case_id, oracle_type="composite_rule", expected_answer="", metadata=rules)
+        return {item.is_correct for item in regrade_job(job.job_id, RegradeRequest(edits=[edit])).items if item.test_case_id == case_id}
+    assert passed(tools_required=["search"], sources_required=["doc"]) == {True}
+    assert passed(tools_forbidden=["search"]) == passed(tools_required=["refund"]) == {False}
