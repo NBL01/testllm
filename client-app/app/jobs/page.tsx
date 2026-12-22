@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { getQueueStats, listJobs } from "@/lib/api";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatPercent, jobHref } from "@/lib/format";
+import { formatDate, formatModel, formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { Guide } from "@/app/jobs/Guide";
 import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
@@ -130,7 +130,6 @@ export default function JobsPage() {
                 <tr>
                   <th>{t("jobs.col.job")}</th>
                   <th>{t("jobs.col.status")}</th>
-                  <th>{t("jobs.col.model")}</th>
                   <th className="col-optional">{t("jobs.col.dataset")}</th>
                   <th>{t("jobs.col.result")}</th>
                 </tr>
@@ -147,16 +146,12 @@ export default function JobsPage() {
                           disabled={!selected.includes(job.job_id) && selected.length === 2}
                           onChange={event => setSelected(current => event.target.checked ? [...current, job.job_id] : current.filter(id => id !== job.job_id))} />}
                         <Link href={jobHref(job.job_id)}>
-                          <strong>{t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })}</strong>
+                          <strong>{formatModel(job)}</strong>
                         </Link>
-                        <div className="meta"><code>{job.job_id.slice(0, 8)}</code> · {formatDate(job.created_at, locale)}</div>
+                        <div className="meta">{t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · {job.provider} · {formatDate(job.created_at, locale)}</div>
                       </td>
                       <td>
                         <StatusPill status={job.status} />
-                      </td>
-                      <td>
-                        <code>{job.model_name}</code>
-                        <div className="meta">{job.provider}</div>
                       </td>
                       <td className="col-optional">
                         {job.dataset_version || t("common.auto")}

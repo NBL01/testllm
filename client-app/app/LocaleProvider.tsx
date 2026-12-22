@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   isLocale,
   LOCALE_STORAGE_KEY,
@@ -74,7 +75,13 @@ export function useLocale(): LocaleContextValue {
   return useContext(LocaleContext);
 }
 
+const NAV: [href: string, key: TranslationKey][] = [
+  ["/jobs", "nav.jobs"], ["/compare", "nav.compare"], ["/advisor", "nav.advisor"], ["/jobs/new", "nav.newJob"]
+];
+
 export function Topbar() {
+  const path = (usePathname() ?? "").replace(/\/$/, "");
+  const current = path.startsWith("/jobs/detail") ? "/jobs" : path;
   const { locale, setLocale, t } = useLocale();
   return (
     <header className="topbar">
@@ -85,10 +92,7 @@ export function Topbar() {
         </Link>
         <div className="topbar-right">
           <nav aria-label={t("nav.primary")} className="topbar-nav">
-            <Link href="/jobs">{t("nav.jobs")}</Link>
-            <Link href="/compare">{t("nav.compare")}</Link>
-            <Link href="/advisor">{t("nav.advisor")}</Link>
-            <Link href="/jobs/new">{t("nav.newJob")}</Link>
+            {NAV.map(([href, key]) => <Link key={href} href={href} aria-current={current === href ? "page" : undefined}>{t(key)}</Link>)}
           </nav>
           <div className="locale-switch" role="group" aria-label="Language">
             <button

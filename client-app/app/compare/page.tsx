@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { compareRuns, getJob, listJobs } from "@/lib/api";
@@ -9,7 +9,7 @@ import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPerc
 import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
-import { PageHeader, StatusPill } from "@/app/ui";
+import { Interval, IntervalAxis, PageHeader, StatusPill, VerdictBanner } from "@/app/ui";
 import type { CaseChange, EvaluationJob, MetricsReport, RunComparison, StatisticalSignificance } from "@/lib/types";
 
 type Outcome = { comparable: true; data: RunComparison } | { comparable: false; issues: string[] };
@@ -43,11 +43,69 @@ function signedPercent(rate: number, locale: Locale): string {
   return `${rate > 0 ? "+" : ""}${formatPercent(rate, 1, locale)}`;
 }
 
-function verdictKey(verdict: StatisticalSignificance["verdict"]): TranslationKey {
-  if (verdict === "improved") return "compare.verdict.improved";
-  if (verdict === "regressed") return "compare.verdict.regressed";
-  if (verdict === "inconclusive") return "compare.verdict.inconclusive";
-  return "compare.verdict.withinNoise";
+const VERDICTS: Record<StatisticalSignificance["verdict"], { tone: "good" | "bad" | "warn" | "neutral"; key: TranslationKey }> = {
+  improved: { tone: "good", key: "compare.verdict.improved" },
+  regressed: { tone: "bad", key: "compare.verdict.regressed" },
+  inconclusive: { tone: "warn", key: "compare.verdict.inconclusive" },
+  within_noise: { tone: "neutral", key: "compare.verdict.withinNoise" }
+};
+
+function Answer({ result, baseline, candidate }: { result: RunComparison; baseline: EvaluationJob; candidate: EvaluationJob }) {
+  const { locale, t } = useLocale();
+  const test = result.statistical_significance;
+  const paired = result.paired_difference;
+  const verdict = test && VERDICTS[test.verdict];
+  const points = (value: number) => `${value > 0 ? "+" : ""}${(value * 100).toFixed(0)} ${t("compare.pts")}`;
+  // Symmetric axis around zero, rounded out to the next 5 points.
+  const edge = paired ? Math.ceil(Math.max(Math.abs(paired.ci_low), Math.abs(paired.ci_high), paired.min_effect) * 20) / 20 : 0;
+  const axis = { ticks: [-edge, 0, edge], min: -edge, max: edge };
+  const runs = [
+    { label: t("compare.baseline"), job: baseline, report: result.baseline_report, muted: true },
+    { label: t("compare.candidate"), job: candidate, report: result.candidate_report, muted: false }
+  ];
+  return <>
+    <VerdictBanner tone={verdict?.tone ?? "neutral"} title={t(verdict?.key ?? "compare.results")}>
+      {paired && <p>
+        {t("compare.pairedDifference", {
+          diff: signedPercent(paired.mean, locale),
+          low: signedPercent(paired.ci_low, locale),
+          high: signedPercent(paired.ci_high, locale),
+          mde: formatPercent(paired.mde, 1, locale)
+        })}{" "}
+        {paired.cases_needed != null && paired.cases_needed > paired.cases && t("compare.casesNeeded", { cases: paired.cases_needed, effect: formatPercent(paired.min_effect, 0, locale) })}
+      </p>}
+      {test && <p className="meta">{t("compare.significanceDetail", {
+        pValue: formatPValue(test.p_value, locale),
+        improved: test.improved_cases,
+        regressed: test.regressed_cases,
+        discordant: test.discordant_pairs,
+        pairWord: test.discordant_pairs === 1 ? t("compare.pairSingular") : t("compare.pairPlural")
+      })}</p>}
+    </VerdictBanner>
+    <div className="split">
+      <div>
+        <h3 className="section-title">{t("compare.passRates")}</h3>
+        <div className="intervals">
+          {runs.map(run => <Fragment key={run.label}>
+            <span>{run.label}<div className="meta">{formatModel(run.job)}</div></span>
+            <Interval value={run.report.accuracy} low={run.report.pass_rate_ci_low} high={run.report.pass_rate_ci_high} muted={run.muted} />
+            <strong className="num">{formatPercent(run.report.accuracy, 1, locale)}</strong>
+          </Fragment>)}
+          <IntervalAxis />
+        </div>
+      </div>
+      {paired && <div>
+        <h3 className="section-title">{t("compare.difference")}</h3>
+        <div className="intervals">
+          <span>{t("compare.differenceLabel")}</span>
+          <Interval value={paired.mean} low={paired.ci_low} high={paired.ci_high} band={paired.min_effect} {...axis} />
+          <strong className="num">{signedPercent(paired.mean, locale)}</strong>
+          <IntervalAxis {...axis} format={points} />
+        </div>
+        <p className="meta">{t("compare.differenceBand", { effect: formatPercent(paired.min_effect, 0, locale) })}</p>
+      </div>}
+    </div>
+  </>;
 }
 
 function show(value: number | null | undefined, kind: MetricRow["kind"], locale: Locale, naUpper: string): string {
@@ -60,13 +118,13 @@ function Delta({
   after,
   kind,
   higherIsBetter,
-  withinNoise = false
+  unproven
 }: {
   before?: number | null;
   after?: number | null;
   kind: MetricRow["kind"];
   higherIsBetter: boolean;
-  withinNoise?: boolean;
+  unproven?: TranslationKey;
 }) {
   const { t } = useLocale();
   if (before == null || after == null) return <span className="meta">—</span>;
@@ -78,7 +136,7 @@ function Delta({
   const text = kind === "rate"
     ? `${sign}${(diff * 100).toFixed(1)} ${t("compare.pts")}`
     : `${sign}${diff.toFixed(0)} ${t("common.ms")}`;
-  if (withinNoise) return <span className="delta-neutral">{text} · {t("compare.withinNoise")}</span>;
+  if (unproven) return <span className="delta-neutral">{text} · {t(unproven)}</span>;
   return <span className={(diff > 0) === higherIsBetter ? "delta-good" : "delta-bad"}>{text}</span>;
 }
 
@@ -211,7 +269,7 @@ function Compare() {
         {baselineId && baselineId === candidateId && <p className="meta">{t("compare.chooseTwoDifferent")}</p>}
       </section>
 
-      {ready && <section className="panel" aria-live="polite">
+      {ready && <section className="panel grid" aria-live="polite">
         {comparison.loading && !outcome && <p className="meta">{t("compare.comparing")}</p>}
         {comparison.error && <p className="error" role="alert">{t("compare.comparisonError")} {comparison.error}</p>}
         {outcome && !outcome.comparable && <div role="alert">
@@ -220,10 +278,10 @@ function Compare() {
           <ul>{outcome.issues.map(issue => <li key={issue}>{translateCompareIssue(issue, locale)} <code className="meta">{issue}</code></li>)}</ul>
         </div>}
         {result && <>
-          <div className="panel-head">
-            <h2>{t("compare.results")}</h2>
-            <StatusPill status="completed" label={t("compare.comparablePill")} />
-          </div>
+          <Answer result={result} baseline={baseline!} candidate={candidate!} />
+          <div className="split split-tables">
+          <div>
+          <h3 className="section-title">{t("compare.allMetrics")} <StatusPill status="completed" label={t("compare.comparablePill")} /></h3>
           <div className="table-wrap">
             <table>
               <thead>
@@ -239,21 +297,21 @@ function Compare() {
                 const after = metric.value(result.candidate_report);
                 const beforeCi = metric.ci?.(result.baseline_report, locale);
                 const afterCi = metric.ci?.(result.candidate_report, locale);
-                const withinNoise = Boolean(
-                  metric.useSignificance && ["within_noise", "inconclusive"].includes(result.statistical_significance?.verdict ?? "")
-                );
+                const verdict = metric.useSignificance ? result.statistical_significance?.verdict : undefined;
+                const unproven = verdict === "within_noise" ? "compare.withinNoise" : verdict === "inconclusive" ? "compare.inconclusive" : undefined;
                 return <tr key={metric.key}>
                   <td>{t(metric.key)}</td>
                   <td>{show(before, metric.kind, locale, t("common.naUpper"))}{beforeCi && <span className="meta ci-range"> {beforeCi}</span>}</td>
                   <td>{show(after, metric.kind, locale, t("common.naUpper"))}{afterCi && <span className="meta ci-range"> {afterCi}</span>}</td>
-                  <td><Delta before={before} after={after} kind={metric.kind} higherIsBetter={metric.higherIsBetter} withinNoise={withinNoise} /></td>
+                  <td><Delta before={before} after={after} kind={metric.kind} higherIsBetter={metric.higherIsBetter} unproven={unproven} /></td>
                 </tr>;
               })}</tbody>
             </table>
           </div>
           {(baseline!.provider === "mock" || candidate!.provider === "mock") && <p className="meta">{t("compare.mockLatencyNote")}</p>}
+          </div>
 
-          {!!categories.length && <>
+          {!!categories.length && <div>
             <h3 className="section-title">{t("compare.passRateByCategory")}</h3>
             <div className="table-wrap">
               <table>
@@ -266,35 +324,10 @@ function Compare() {
                 })}</tbody>
               </table>
             </div>
-          </>}
+          </div>}
+          </div>
 
-          {result.statistical_significance && (
-            <p className="noise-note meta">
-              <strong>{t(verdictKey(result.statistical_significance.verdict))}</strong>{" "}
-              {t("compare.significanceDetail", {
-                pValue: formatPValue(result.statistical_significance.p_value, locale),
-                improved: result.statistical_significance.improved_cases,
-                regressed: result.statistical_significance.regressed_cases,
-                discordant: result.statistical_significance.discordant_pairs,
-                pairWord: result.statistical_significance.discordant_pairs === 1 ? t("compare.pairSingular") : t("compare.pairPlural")
-              })}
-              {result.paired_difference && <>
-                <br />
-                {t("compare.pairedDifference", {
-                  diff: signedPercent(result.paired_difference.mean, locale),
-                  low: signedPercent(result.paired_difference.ci_low, locale),
-                  high: signedPercent(result.paired_difference.ci_high, locale),
-                  mde: formatPercent(result.paired_difference.mde, 1, locale)
-                })}{" "}
-                {result.paired_difference.cases_needed != null && t("compare.casesNeeded", {
-                  cases: result.paired_difference.cases_needed,
-                  effect: formatPercent(result.paired_difference.min_effect, 0, locale)
-                })}
-              </>}
-            </p>
-          )}
-
-          <div className="compare-grid">
+          <div className="split">
             <CaseList title={t("compare.regressions")} items={result.case_changes.regressions} empty={t("compare.regressionsEmpty")} />
             <CaseList title={t("compare.improvements")} items={result.case_changes.improvements} empty={t("compare.improvementsEmpty")} />
           </div>

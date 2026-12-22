@@ -373,18 +373,14 @@ export default function NewJobPage() {
         <Link className="btn btn-secondary" href="/jobs">{t("newJob.backToJobs")}</Link>
       </PageHeader>
 
-      <section className="panel grid">
-        <div className="panel-head">
-          <h2>{t("newJob.systemStatus")}</h2>
-          <button className="btn btn-secondary" type="button" disabled={loadingOptions || submitting || !!successJobId}
-            onClick={() => setDiscoveryAttempt(value => value + 1)}>{t("newJob.recheckStatus")}</button>
-        </div>
+      <section className="panel">
         {statusPanel.backend === "down" ? <p className="meta">API: <code>{API_BASE_URL}</code>. {t("newJob.apiDownHintBefore")} <code>NEXT_PUBLIC_API_BASE_URL</code> {t("newJob.apiDownHintIn")}
           <code> client-app/.env.local</code>{t("newJob.apiDownHintMiddle")}
           <code> .venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --reload</code>.</p>
-          : <p className="meta">API: <code>{API_BASE_URL}</code></p>}
-        <div className="form-grid" aria-live="polite">
-          <div>
+          : API_BASE_URL && <p className="meta">API: <code>{API_BASE_URL}</code></p>}
+        <div className="status-line" aria-live="polite">
+          <h2>{t("newJob.systemStatus")}</h2>
+          <div className="status-item">
             <strong>{t("newJob.backendApi")}</strong>
             <div className="meta">
               {statusPanel.backend === "checking" && t("newJob.flag.checking")}
@@ -392,7 +388,7 @@ export default function NewJobPage() {
               {statusPanel.backend === "down" && t("newJob.flag.unreachable")}
             </div>
           </div>
-          <div>
+          <div className="status-item">
             <strong>{t("newJob.ollamaStatus")}</strong>
             <div className="meta">
               {statusPanel.ollama === "ok" && t("newJob.flag.reachable")}
@@ -401,20 +397,23 @@ export default function NewJobPage() {
               {statusPanel.ollama === "checking" && t("newJob.flag.checking")}
             </div>
           </div>
-          <div>
+          <div className="status-item">
             <strong>{t("newJob.installedModelCount")}</strong>
             <div className="meta">
               {statusPanel.installedModelCount === null ? t("newJob.flag.notChecked") : String(statusPanel.installedModelCount)}
             </div>
           </div>
+          <button className="btn btn-secondary" type="button" disabled={loadingOptions || submitting || !!successJobId}
+            onClick={() => setDiscoveryAttempt(value => value + 1)}>{t("newJob.recheckStatus")}</button>
         </div>
       </section>
 
       <form className="panel grid" onSubmit={onSubmit}>
         {loadingOptions && <p className="meta">{t("newJob.loadingOptions")}</p>}
         <fieldset className="grid form-fields" disabled={submitting || !!successJobId}>
-        <section className="grid">
+        <section className="form-section">
           <h2>{t("newJob.section.target")}</h2>
+          <div className="grid">
           <div className="form-grid">
             {configMode ? <div>
               <label>
@@ -499,10 +498,12 @@ export default function NewJobPage() {
               {t("newJob.ollamaMissingBefore")} <code>ollama pull {state.model_name}</code>.
             </p>
           )}
+          </div>
         </section>
 
-        <section className="grid">
+        <section className="form-section">
           <h2>{t("newJob.section.dataset")}</h2>
+          <div className="grid">
           <div className="form-grid">
             <label>
               {t("newJob.datasetSource")}
@@ -563,10 +564,12 @@ export default function NewJobPage() {
           <p className="meta" aria-live="polite">{t("newJob.effectiveDataset")} <code>{effectiveDataset?.input_path || t("common.notSelected")}</code>
             {" | "}{t("newJob.versionLabel")} {effectiveDataset?.dataset_version || t("common.datasetDefined")}{" | "}{t("newJob.modeLabel")} {effectiveDataset?.evaluation_mode || t("common.notSelected")}.{" "}
             {t("newJob.customPathHint")}</p>
+          </div>
         </section>
 
-        <section className="grid">
+        <section className="form-section">
           <h2>{t("newJob.section.runSettings")}</h2>
+          <div className="grid">
           <div className="form-grid">
             <label>
               {t("newJob.repeatCount")}
@@ -629,6 +632,7 @@ export default function NewJobPage() {
           <p className="meta">
             <code>pass^k</code> {t("newJob.passKHintBefore")} <code>temperature = 0</code>{t("newJob.passKHintMiddle")} <code>0.2–0.7</code>{t("newJob.passKHintEnd")}
           </p>
+          </div>
         </section>
 
         <label>

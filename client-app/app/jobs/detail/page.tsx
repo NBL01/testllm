@@ -9,10 +9,10 @@ import {
 } from "@/lib/api";
 import { saveDownload } from "@/lib/apiClient";
 import { useRemoteResource } from "@/lib/useRemoteResource";
-import { formatDate, formatModel, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
+import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
-import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
+import { Interval, IntervalAxis, Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
 import type { TraceRecord } from "@/lib/types";
 
 type ActionKey = "duplicating" | "retrying" | "running" | "stopping" | "canceling" | "";
@@ -141,6 +141,7 @@ function JobDetail({ jobId }: { jobId: string }) {
   const traces = tracesResource.data?.items || [];
   const tracesTotal = tracesResource.data?.total || 0;
   const report = reportResource.data;
+  const passRange = summary && formatConfidenceInterval(summary.report.pass_rate_ci_low, summary.report.pass_rate_ci_high, 1, locale);
   const canRun = !!job && ["draft", "queued"].includes(job.status) && !job.linked_run_id;
   const canRetry = !!job && ["failed", "canceled", "completed"].includes(job.status);
   const canStop = job?.status === "running" && !!job.progress_total && !job.stop_requested;
@@ -209,29 +210,22 @@ function JobDetail({ jobId }: { jobId: string }) {
 
   return (
     <main className="page">
-      <PageHeader title={t("detail.fallbackTitle")} subtitle={<>{t("detail.jobId")} <code>{jobId}</code></>}>
+      <PageHeader title={job ? formatModel(job) : t("detail.fallbackTitle")} subtitle={job && (job.dataset_version || job.input_path)}
+        back={<Link className="back-link" href="/jobs">{t("detail.backToJobs")}</Link>} badge={job && <StatusPill status={job.status} />}>
           <button className="btn btn-secondary" onClick={refreshAll} type="button">{t("common.refresh")}</button>
           <button className="btn btn-secondary" disabled={busy || job?.status === "running"} onClick={() => void performAction("duplicating", () => duplicateJob(jobId), true)} type="button">{t("detail.duplicateJob")}</button>
           {canRetry && <button className="btn btn-secondary" disabled={busy} onClick={() => void performAction("retrying", () => retryJob(jobId, true), true)} type="button">{t("detail.retryQueue")}</button>}
           {canRun && <button className="btn btn-primary" disabled={busy} onClick={() => void performAction("running", () => runJob(jobId))} type="button">{job?.status === "queued" ? t("detail.runQueued") : t("detail.runEvaluation")}</button>}
           {canRun && <button className="btn btn-secondary" disabled={busy} onClick={handleCancel} type="button">{t("detail.cancelJob")}</button>}
           {canStop && <button className="btn btn-danger" disabled={busy} onClick={handleCancel} type="button">{t("detail.stopRun")}</button>}
-          {job?.status === "completed" && job.source_job_id && <Link className="btn btn-secondary" href={`/compare?baseline=${job.source_job_id}&candidate=${jobId}`}>{t("detail.compareWithSource")}</Link>}
-          {job?.status === "completed" && <Link className="btn btn-secondary" href={`/compare?baseline=${jobId}`}>{t("detail.compare")}</Link>}
-          <Link className="btn btn-secondary" href="/jobs">{t("detail.backToJobs")}</Link>
+          {job?.status === "completed" && job.source_job_id && <Link className="btn btn-primary" href={`/compare?baseline=${job.source_job_id}&candidate=${jobId}`}>{t("detail.compareWithSource")}</Link>}
+          {job?.status === "completed" && <Link className={job.source_job_id ? "btn btn-secondary" : "btn btn-primary"} href={`/compare?baseline=${jobId}`}>{t("detail.compare")}</Link>}
       </PageHeader>
       {action && <p className="meta" role="status">{t("detail.actionStatus", { action: t(ACTION_KEYS[action]) })}</p>}
       {jobResource.loading && <p className="meta" role="status">{job ? t("detail.refreshingStatus") : t("detail.loadingDetail")}</p>}
       <PanelError label={t("detail.panelLabel.job")} error={jobResource.error} />
       {actionError && <p className="error" role="alert">{actionError}</p>}
-      {job && <div className="grid">
-        <section className="panel grid">
-          <h2>{t("detail.overview")}</h2>
-          <div className="btn-row">
-            <StatusPill status={job.status} />
-            {job.linked_run_id && <span className="pill">{t("detail.runPill", { id: job.linked_run_id })}</span>}
-            {(poll || action) && <span className="pill">{t("detail.autoRefresh")}</span>}
-          </div>
+      {job && (job.status === "running" || job.failure_reason) && <section className="panel grid">
           {job.status === "running" && !!job.progress_total && <div>
             <p className="meta progress-label">
               {job.stop_requested ? t("detail.stoppingAfterCurrent") : ""}
@@ -244,14 +238,75 @@ function JobDetail({ jobId }: { jobId: string }) {
             <Meter tone="brand" rate={(job.progress_done ?? 0) / job.progress_total}
               progress={{ label: t("detail.runProgress"), now: job.progress_done ?? 0, max: job.progress_total }} />
           </div>}
-          {job.fingerprint && <p className="meta">{t("detail.server", { details: [
-            [job.fingerprint.server_kind, job.fingerprint.server_version].filter(Boolean).join(" "),
-            job.fingerprint.quantization,
-            job.fingerprint.digest && t("detail.serverDigest", { digest: job.fingerprint.digest.slice(0, 12) }),
-            job.fingerprint.response_model ?? job.fingerprint.model_as_sent,
-            job.fingerprint.weak && t("detail.serverWeak")
-          ].filter(Boolean).join(" · ") })}</p>}
-          <div className="form-grid">
+          {job.failure_reason && <p className="error" role="alert">{t("detail.failureReason")} {job.failure_reason}</p>}
+      </section>}
+      {job && <div className="job-layout">
+        <section className="panel">
+          <h2>{t("detail.summaryMetrics")}</h2>
+          <PanelError label={t("detail.panelLabel.summary")} error={summaryResource.error} />
+          {summary ? <>
+            <div className="result">
+              <Kpi label={t("detail.kpi.passRate")} value={`${asNumber(summary.report.accuracy * 100, locale, 1)}%`} sub={t("detail.kpi.ofAttempts", { passed: summary.report.passed, total: summary.report.total_test_cases })} />
+              <div>
+                <div className="intervals">
+                  <Interval value={summary.report.accuracy} low={summary.report.pass_rate_ci_low} high={summary.report.pass_rate_ci_high} />
+                  <IntervalAxis />
+                </div>
+                {passRange && <p className="meta">{t("detail.kpi.interval", { range: passRange })}</p>}
+              </div>
+            </div>
+            <div className="kpi-grid">
+              <Kpi label={summary.report.repeat_k ? `pass^${summary.report.repeat_k}` : "pass^k"}
+                value={summary.report.pass_hat_k == null ? t("common.naUpper") : formatPercent(summary.report.pass_hat_k, 1, locale)}
+                sub={summary.report.pass_hat_k == null ? t("detail.kpi.needsRepeats") : t("detail.kpi.passHatSub")} />
+              <Kpi label={summary.report.repeat_k ? `pass@${summary.report.repeat_k}` : "pass@k"}
+                value={summary.report.pass_at_k == null ? t("common.naUpper") : formatPercent(summary.report.pass_at_k, 1, locale)}
+                sub={summary.report.pass_at_k == null ? t("detail.kpi.needsRepeats") : t("detail.kpi.passAtSub")} />
+              {summary.report.schema_pass_rate != null && <Kpi label={t("detail.kpi.schemaPassRate")} value={formatPercent(summary.report.schema_pass_rate, 1, locale)} sub={t("detail.kpi.schemaAttempts", { count: summary.report.schema_attempt_count ?? 0 })} />}
+              <Kpi label={t("detail.kpi.uniqueCases")} value={summary.report.unique_test_cases ?? t("common.notReported")} sub={t("detail.kpi.attemptsCount", { count: summary.report.total_test_cases })} />
+              <Kpi label={t("detail.kpi.latencyP50")} value={formatMs(summary.report.p50_latency_ms, locale)}
+                sub={job.provider === "mock"
+                  ? t("detail.kpi.latencySubMock", { p95: formatMs(summary.report.p95_latency_ms, locale) })
+                  : t("detail.kpi.latencySubReal", { p95: formatMs(summary.report.p95_latency_ms, locale), mean: formatMs(summary.report.average_latency_ms, locale) })} />
+            </div>
+            <div className="split">
+            {!!summary.report.category_reports?.length && <div>
+              <h3 className="section-title">{t("detail.passRateByCategory")}</h3>
+              <Bars rows={[...summary.report.category_reports].sort((a, b) => a.accuracy - b.accuracy).map(item => ({
+                label: item.category, rate: item.accuracy, detail: `${formatPercent(item.accuracy, 0, locale)} · ${item.passed}/${item.total_test_cases}`
+              }))} />
+            </div>}
+            <div>
+            {!!Object.keys(summary.report.error_distribution ?? {}).length && <div>
+              <h3 className="section-title">{t("detail.failureTypes")}</h3>
+              <Bars neutral rows={Object.entries(summary.report.error_distribution ?? {}).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({
+                label: type, rate: summary.report.failed ? count / summary.report.failed : 0,
+                detail: count === 1 ? t("detail.attemptSingular", { count }) : t("detail.attemptPlural", { count })
+              }))} />
+            </div>}
+            {!!summary.report.flaky_cases?.length && <div>
+              <h3 className="section-title">{t("detail.flakyCases", { count: summary.report.flaky_cases.length })}</h3>
+              <p className="meta">{t("detail.flakyHint")}{summary.report.flaky_cases.length > 10 && ` ${t("detail.flakyMore", { count: summary.report.flaky_cases.length })}`}</p>
+              <Bars neutral rows={summary.report.flaky_cases.slice(0, 10).map(item => ({
+                label: item.test_case_id, rate: item.flip_rate, detail: `${formatPercent(item.flip_rate, 0, locale)} · ${item.passed}/${item.attempts}`
+              }))} />
+            </div>}
+            </div>
+            </div>
+            <details className="notes">
+              <summary>{t("detail.howComputed")}</summary>
+              <p className="meta">{t("detail.howComputedBody")}</p>
+              <p className="meta">{t("detail.latencySources", {
+                sources: Object.entries(summary.report.latency_sources ?? {}).map(([source, count]) => `${source}: ${count}`).join(", ") || t("detail.latencySourcesEmpty")
+              })}</p>
+              {!!summary.report.measurement_notes?.length && <ul className="meta">{summary.report.measurement_notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+            </details>
+            {job.status !== "completed" && <p className="meta">{t("detail.partialEval")}</p>}
+          </> : !summaryResource.error && <p className="meta">{summaryResource.loading ? t("detail.loadingSummary") : emptyEvidence}</p>}
+        </section>
+
+        <aside className="panel facts job-facts">
+          <h2>{t("detail.overview")}</h2>
             <div><strong>{t("detail.providerModel")}</strong><div className="meta">{job.provider} / <code>{formatModel(job)}</code>{job.target_id && <> · {t("detail.target")} <code>{job.target_id}</code></>}</div></div>
             <div><strong>{t("detail.datasetMode")}</strong><div className="meta"><code>{job.input_path}</code><br />{job.dataset_version || t("common.datasetDefined")} / {job.evaluation_mode}</div></div>
             <div><strong>{t("detail.runSettings")}</strong><div className="meta">{t("detail.runSettingsValue", {
@@ -260,20 +315,30 @@ function JobDetail({ jobId }: { jobId: string }) {
               tokens: job.max_output_tokens,
               limit: job.limit ? t("detail.runSettingsLimit", { limit: job.limit }) : ""
             })}</div></div>
-          </div>
-          <p className="meta">
-            {t("detail.submittedAt", { date: formatDate(job.created_at, locale) })}
-            {job.queued_at && t("detail.queuedAt", { date: formatDate(job.queued_at, locale) })}
-            {job.started_at && t("detail.startedAt", { date: formatDate(job.started_at, locale) })}
-            {job.completed_at && t("detail.finishedAt", {
-              date: formatDate(job.completed_at, locale),
-              duration: asDuration(job.started_at, job.completed_at, locale)
-            })}. {t("detail.oracleLabelNote")} <code>{job.oracle_profile}</code> {t("detail.oracleLabelNoteEnd")}
-          </p>
-          {job.source_job_id && <p className="meta">{t("detail.sourceJob")} <Link href={jobHref(job.source_job_id)}><u>{job.source_job_id}</u></Link></p>}
-          {job.dataset_sha256 && <p className="meta">{t("detail.datasetSha")} <code>{job.dataset_sha256}</code></p>}
-          {job.failure_reason && <p className="error" role="alert">{t("detail.failureReason")} {job.failure_reason}</p>}
+            <div><strong>{t("detail.timing")}</strong><div className="meta">
+              {t("detail.submittedAt", { date: formatDate(job.created_at, locale) })}
+              {job.completed_at && t("detail.finishedAt", {
+                date: formatDate(job.completed_at, locale),
+                duration: asDuration(job.started_at, job.completed_at, locale)
+              })}
+            </div></div>
+          {job.fingerprint && <p className="meta">{t("detail.server", { details: [
+            [job.fingerprint.server_kind, job.fingerprint.server_version].filter(Boolean).join(" "),
+            job.fingerprint.quantization,
+            job.fingerprint.digest && t("detail.serverDigest", { digest: job.fingerprint.digest.slice(0, 12) }),
+            job.fingerprint.response_model ?? job.fingerprint.model_as_sent,
+            job.fingerprint.weak && t("detail.serverWeak")
+          ].filter(Boolean).join(" · ") })}</p>}
+          {job.source_job_id && <p className="meta">{t("detail.sourceJob")} <Link href={jobHref(job.source_job_id)}><u>{job.source_job_id.slice(0, 8)}</u></Link></p>}
           {job.notes && <p className="meta">{t("detail.notes")} {job.notes}</p>}
+          <details className="notes">
+            <summary>{t("detail.identifiers")}</summary>
+            <p className="meta">{t("detail.jobId")} <code>{jobId}</code></p>
+            {job.linked_run_id && <p className="meta">{t("detail.evidence.run")} <code>{job.linked_run_id}</code></p>}
+            {job.dataset_sha256 && <p className="meta">{t("detail.datasetSha")} <code>{job.dataset_sha256}</code></p>}
+            {job.started_at && <p className="meta">{t("detail.startedAt", { date: formatDate(job.started_at, locale) })}</p>}
+            <p className="meta">{t("detail.oracleLabelNote")} <code>{job.oracle_profile}</code> {t("detail.oracleLabelNoteEnd")}</p>
+          </details>
           <PanelError label={t("detail.panelLabel.targets")} error={optionsResource.error} />
           <details className="notes">
             <summary>{targets.length ? t("detail.altTargetSummary") : t("detail.altModelSummary")}</summary>
@@ -311,59 +376,9 @@ function JobDetail({ jobId }: { jobId: string }) {
             </div>}
             <p className="meta">{targets.length ? t("detail.altTargetHint") : t("detail.altModelHint")}</p>
           </details>
-        </section>
+        </aside>
 
-        <section className="panel">
-          <h2>{t("detail.summaryMetrics")}</h2>
-          <PanelError label={t("detail.panelLabel.summary")} error={summaryResource.error} />
-          {summary ? <>
-            <div className="kpi-grid">
-              <Kpi label={t("detail.kpi.passRate")} value={`${asNumber(summary.report.accuracy * 100, locale, 1)}%`} sub={t("detail.kpi.ofAttempts", { passed: summary.report.passed, total: summary.report.total_test_cases })} />
-              <Kpi label={summary.report.repeat_k ? `pass^${summary.report.repeat_k}` : "pass^k"}
-                value={summary.report.pass_hat_k == null ? t("common.naUpper") : formatPercent(summary.report.pass_hat_k, 1, locale)}
-                sub={summary.report.pass_hat_k == null ? t("detail.kpi.needsRepeats") : t("detail.kpi.passHatSub")} />
-              <Kpi label={summary.report.repeat_k ? `pass@${summary.report.repeat_k}` : "pass@k"}
-                value={summary.report.pass_at_k == null ? t("common.naUpper") : formatPercent(summary.report.pass_at_k, 1, locale)}
-                sub={summary.report.pass_at_k == null ? t("detail.kpi.needsRepeats") : t("detail.kpi.passAtSub")} />
-              {summary.report.schema_pass_rate != null && <Kpi label={t("detail.kpi.schemaPassRate")} value={formatPercent(summary.report.schema_pass_rate, 1, locale)} sub={t("detail.kpi.schemaAttempts", { count: summary.report.schema_attempt_count ?? 0 })} />}
-              <Kpi label={t("detail.kpi.uniqueCases")} value={summary.report.unique_test_cases ?? t("common.notReported")} sub={t("detail.kpi.attemptsCount", { count: summary.report.total_test_cases })} />
-              <Kpi label={t("detail.kpi.latencyP50")} value={formatMs(summary.report.p50_latency_ms, locale)}
-                sub={job.provider === "mock"
-                  ? t("detail.kpi.latencySubMock", { p95: formatMs(summary.report.p95_latency_ms, locale) })
-                  : t("detail.kpi.latencySubReal", { p95: formatMs(summary.report.p95_latency_ms, locale), mean: formatMs(summary.report.average_latency_ms, locale) })} />
-            </div>
-            {!!summary.report.category_reports?.length && <>
-              <h3 className="section-title">{t("detail.passRateByCategory")}</h3>
-              <Bars rows={[...summary.report.category_reports].sort((a, b) => a.accuracy - b.accuracy).map(item => ({
-                label: item.category, rate: item.accuracy, detail: `${formatPercent(item.accuracy, 0, locale)} · ${item.passed}/${item.total_test_cases}`
-              }))} />
-            </>}
-            {!!Object.keys(summary.report.error_distribution ?? {}).length && <>
-              <h3 className="section-title">{t("detail.failureTypes")}</h3>
-              <Bars neutral rows={Object.entries(summary.report.error_distribution ?? {}).sort((a, b) => b[1] - a[1]).map(([type, count]) => ({
-                label: type, rate: summary.report.failed ? count / summary.report.failed : 0,
-                detail: count === 1 ? t("detail.attemptSingular", { count }) : t("detail.attemptPlural", { count })
-              }))} />
-            </>}
-            {!!summary.report.flaky_cases?.length && <>
-              <h3 className="section-title">{t("detail.flakyCases", { count: summary.report.flaky_cases.length })}</h3>
-              <p className="meta">{t("detail.flakyHint")}{summary.report.flaky_cases.length > 10 && ` ${t("detail.flakyMore", { count: summary.report.flaky_cases.length })}`}</p>
-              <Bars neutral rows={summary.report.flaky_cases.slice(0, 10).map(item => ({
-                label: item.test_case_id, rate: item.flip_rate, detail: `${formatPercent(item.flip_rate, 0, locale)} · ${item.passed}/${item.attempts}`
-              }))} />
-            </>}
-            <details className="notes">
-              <summary>{t("detail.howComputed")}</summary>
-              <p className="meta">{t("detail.howComputedBody")}</p>
-              <p className="meta">{t("detail.latencySources", {
-                sources: Object.entries(summary.report.latency_sources ?? {}).map(([source, count]) => `${source}: ${count}`).join(", ") || t("detail.latencySourcesEmpty")
-              })}</p>
-              {!!summary.report.measurement_notes?.length && <ul className="meta">{summary.report.measurement_notes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-            </details>
-            {job.status !== "completed" && <p className="meta">{t("detail.partialEval")}</p>}
-          </> : !summaryResource.error && <p className="meta">{summaryResource.loading ? t("detail.loadingSummary") : emptyEvidence}</p>}
-        </section>
-
+        {reviewKey && <>
         <section className="panel">
           <h2>{t("detail.failedAttempts", { count: failedTotal })}</h2>
           <PanelError label={t("detail.panelLabel.failedAttempts")} error={failedResource.error} />
@@ -449,6 +464,7 @@ function JobDetail({ jobId }: { jobId: string }) {
           {exporting && <p className="meta" role="status">{t("detail.preparingExport")}</p>}
           {report?.markdown_report ? <details className="notes"><summary>{t("detail.previewMarkdown")}</summary><pre>{report.markdown_report}</pre></details> : !reportResource.error && <p className="meta">{reportResource.loading ? t("detail.loadingReport") : emptyEvidence}</p>}
         </section>
+        </>}
       </div>}
     </main>
   );

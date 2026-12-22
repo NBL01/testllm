@@ -4,17 +4,17 @@ import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createStudy, getJobOptions, getStudy, listStudies, startStudy } from "@/lib/api";
-import { formatDate, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
+import { formatConfidenceInterval, formatDate, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Study, StudyRanking } from "@/lib/types";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
-import { Meter, PageHeader, StatusPill } from "@/app/ui";
+import { Interval, IntervalAxis, Meter, PageHeader, StatusPill, VerdictBanner } from "@/app/ui";
 
-const VERDICT_KEYS: Record<string, [title: TranslationKey, text: TranslationKey]> = {
-  clear_winner: ["advisor.verdict.clearWinner", "advisor.verdict.clearWinnerText"],
-  top_tier: ["advisor.verdict.topTier", "advisor.verdict.topTierText"],
-  insufficient_evidence: ["advisor.verdict.insufficient", "advisor.verdict.insufficientText"]
+const VERDICTS: Record<string, [tone: "good" | "neutral" | "warn", title: TranslationKey, text: TranslationKey]> = {
+  clear_winner: ["good", "advisor.verdict.clearWinner", "advisor.verdict.clearWinnerText"],
+  top_tier: ["neutral", "advisor.verdict.topTier", "advisor.verdict.topTierText"],
+  insufficient_evidence: ["warn", "advisor.verdict.insufficient", "advisor.verdict.insufficientText"]
 };
 const STANDING_KEYS: Record<StudyRanking["standing"], TranslationKey> = {
   leader: "advisor.standing.leader", similar: "advisor.standing.similar",
@@ -83,13 +83,13 @@ function StudyForm() {
         {options.error && <p className="error" role="alert">{options.error}</p>}
         <fieldset className="form-fields">
           <legend><strong>{t("advisor.candidates")}</strong></legend>
-          {candidates.map(item => (
-            <div key={item.key}><label className="checkbox-label">
+          <div className="options">{candidates.map(item => (
+            <label className="option" key={item.key}>
               <input type="checkbox" checked={picked.includes(item.key)}
                 onChange={event => setPicked(current => event.target.checked ? [...current, item.key] : current.filter(key => key !== item.key))} />
               {item.label}
-            </label></div>
-          ))}
+            </label>
+          ))}</div>
           <p className="meta">{t(targets.length ? "advisor.candidatesTargets" : "advisor.candidatesBuiltIn")}</p>
         </fieldset>
         <div className="form-grid">
@@ -126,13 +126,13 @@ function StudyForm() {
         <h2>{t("advisor.past")}</h2>
         {studies.error && <p className="error" role="alert">{studies.error}</p>}
         {studies.data?.length === 0 && <p className="meta">{t("advisor.none")}</p>}
-        {studies.data?.map(study => (
-          <p key={study.study_id}>
+        <div className="rows">{studies.data?.map(study => (
+          <div className="row-line" key={study.study_id}>
             <Link href={studyHref(study.study_id)}><u>{study.candidates.join(", ")}</u></Link>{" "}
             <span className="meta">{study.dataset_version || study.input_path} · {formatDate(study.created_at, locale)}
               {study.open_jobs > 0 && ` · ${t("advisor.unfinished")}`}</span>
-          </p>
-        ))}
+          </div>
+        ))}</div>
       </section>
     </main>
   );
@@ -180,15 +180,15 @@ function StudyView({ studyId }: { studyId: string }) {
       {study?.finished && <Verdict study={study} />}
       {study && <section className="panel">
         <h2>{t("advisor.jobs")}</h2>
-        {study.jobs.map(job => (
+        <div className="rows">{study.jobs.map(job => (
           <div key={job.job_id}>
-            <p><StatusPill status={job.status} /> <Link href={jobHref(job.job_id)}><u>{job.label}</u></Link>{" "}
-              <span className="meta">{job.provider} / {job.model_name}</span></p>
-            {!!job.progress_total && <Meter tone="brand" rate={(job.progress_done ?? 0) / job.progress_total}
+            <div className="row-line"><StatusPill status={job.status} /> <Link href={jobHref(job.job_id)}><u>{job.label}</u></Link>{" "}
+              <span className="meta">{job.provider} / {job.model_name}</span></div>
+            {job.status === "running" && !!job.progress_total && <Meter tone="brand" rate={(job.progress_done ?? 0) / job.progress_total}
               progress={{ label: job.label, now: job.progress_done ?? 0, max: job.progress_total }} />}
             {job.failure_reason && <p className="error">{job.failure_reason}</p>}
           </div>
-        ))}
+        ))}</div>
       </section>}
     </main>
   );
@@ -199,32 +199,31 @@ function Verdict({ study }: { study: Study }) {
   const result = study.recommendation;
   const labels = Object.fromEntries(study.jobs.map(job => [job.job_id, job.label]));
   if (!result) return (
-    <section className="panel" role="status">
-      <h2>{t("advisor.noVerdict")}</h2>
-      <p>{study.issues.length ? t("advisor.issues", { issues: study.issues.join("; ") }) : t("advisor.noCompleted")}</p>
+    <section className="panel">
+      <VerdictBanner tone="warn" title={t("advisor.noVerdict")}><p>{study.issues.length ? t("advisor.issues", { issues: study.issues.join("; ") }) : t("advisor.noCompleted")}</p></VerdictBanner>
     </section>
   );
   const leader = result.ranking[0];
-  const [title, text] = VERDICT_KEYS[result.verdict];
+  const [tone, title, text] = VERDICTS[result.verdict];
   return (
     <section className="panel grid">
-      <div role="status">
-        <h2>{t(title)}</h2>
+      <VerdictBanner tone={tone} title={t(title)}>
         <p>{t(text, { leader: labels[leader.id], names: result.top_tier.map(id => labels[id]).join(", ") })}</p>
         {result.preview && <p className="meta">{t("advisor.preview", { cases: result.cases })}</p>}
         {result.ranking.length < study.jobs.length && <p className="meta">{t("advisor.excluded")}</p>}
-      </div>
+      </VerdictBanner>
       <div className="table-wrap" tabIndex={0} role="region" aria-label={t("advisor.ranking")}>
-        <table>
+        <table className="ranking">
           <thead><tr>
-            <th>{t("advisor.col.candidate")}</th><th>{t("advisor.col.passRate")}</th><th>{t("advisor.col.allPass")}</th>
+            <th>{t("advisor.col.candidate")}</th><th>{t("advisor.col.passRate")}<IntervalAxis /></th><th>{t("advisor.col.allPass")}</th>
             <th>{t("advisor.col.p95")}</th><th>{t("advisor.col.why")}</th>
           </tr></thead>
           <tbody>{result.ranking.map(row => (
             <tr key={row.id}>
               <td>{row.rank}. <Link href={jobHref(row.id)}><u>{labels[row.id]}</u></Link></td>
-              <td><strong>{formatPercent(row.pass_rate, 0, locale)}</strong>
-                {row.ci_low !== null && row.ci_high !== null && <div className="meta">{formatPercent(row.ci_low, 0, locale)}–{formatPercent(row.ci_high, 0, locale)}</div>}</td>
+              <td><Interval value={row.pass_rate} low={row.ci_low} high={row.ci_high} muted={row.standing === "worse"} />
+                <strong>{formatPercent(row.pass_rate, 0, locale)}</strong>
+                {row.ci_low !== null && row.ci_high !== null && <span className="meta"> {formatConfidenceInterval(row.ci_low, row.ci_high, 0, locale)}</span>}</td>
               <td>{row.pass_hat_k === null ? t("common.na") : formatPercent(row.pass_hat_k, 0, locale)}</td>
               <td>{formatMs(row.p95_latency_ms, locale)}</td>
               <td>{t(STANDING_KEYS[row.standing])}

@@ -2,16 +2,19 @@
 
 import type { HTMLAttributes, ReactNode } from "react";
 import { useLocale } from "@/app/LocaleProvider";
-import { rateTone } from "@/lib/format";
+import { formatPercent, rateTone } from "@/lib/format";
 import { translateStatus } from "@/lib/i18n";
 
 /** Shared building blocks; styles live in globals.css. */
 
-export function PageHeader({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
+export function PageHeader({ title, subtitle, back, badge, children }: {
+  title: ReactNode; subtitle?: ReactNode; back?: ReactNode; badge?: ReactNode; children?: ReactNode;
+}) {
   return (
     <section className="hero">
       <div>
-        <h1>{title}</h1>
+        {back}
+        <div className="hero-title"><h1>{title}</h1>{badge}</div>
         {subtitle && <p>{subtitle}</p>}
       </div>
       {children && <div className="btn-row">{children}</div>}
@@ -48,6 +51,46 @@ export function Meter({ rate, tone = "auto", small = false, progress }: MeterPro
       <div className={fill} style={{ width: `${Math.max(0, Math.min(1, rate)) * 100}%` }} />
     </div>
   );
+}
+
+type VerdictTone = "good" | "bad" | "warn" | "neutral";
+const VERDICT_MARKS: Record<VerdictTone, string> = { good: "✓", bad: "!", warn: "?", neutral: "=" };
+
+/** The answer a page exists to give; `tone` only restates what the API decided. */
+export function VerdictBanner({ tone, title, children }: { tone: VerdictTone; title: string; children?: ReactNode }) {
+  return (
+    <div className={`verdict verdict-${tone}`} role="status">
+      <span className="verdict-mark" aria-hidden="true">{VERDICT_MARKS[tone]}</span>
+      <div><h2>{title}</h2>{children}</div>
+    </div>
+  );
+}
+
+type Domain = { min?: number; max?: number };
+const RATE_TICKS = [0, 0.25, 0.5, 0.75, 1];
+const position = (value: number, min: number, max: number) => `${Math.max(0, Math.min(1, (value - min) / (max - min))) * 100}%`;
+
+/** Estimate dot with its interval; decorative, because the numbers are always printed next to it. */
+export function Interval({ value, low, high, band, muted = false, ticks = RATE_TICKS, min = 0, max = 1 }: Domain & {
+  value: number; low?: number | null; high?: number | null; band?: number; muted?: boolean; ticks?: number[];
+}) {
+  const span = (from: number, to: number) => ({ left: position(from, min, max), right: `calc(100% - ${position(to, min, max)})` });
+  return (
+    <div className={muted ? "interval interval-muted" : "interval"} aria-hidden="true">
+      {band !== undefined && <span className="interval-band" style={span(-band, band)} />}
+      {ticks.map(tick => <span key={tick} className={min < 0 && tick === 0 ? "interval-tick zero" : "interval-tick"} style={{ left: position(tick, min, max) }} />)}
+      {low != null && high != null && <span className="interval-range" style={span(low, high)} />}
+      <span className="interval-dot" style={{ left: position(value, min, max) }} />
+    </div>
+  );
+}
+
+export function IntervalAxis({ ticks = [0, 0.5, 1], min = 0, max = 1, format = formatPercent }: Domain & {
+  ticks?: number[]; format?: (value: number) => string;
+}) {
+  return <div className="interval-axis" aria-hidden="true">
+    {ticks.map(tick => <span key={tick} style={{ left: position(tick, min, max) }}>{format(tick)}</span>)}
+  </div>;
 }
 
 export function Pager({ offset, count, total, pageSize, loading = false, onPage }: {

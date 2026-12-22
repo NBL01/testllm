@@ -50,23 +50,23 @@ export function Guide() {
 
   if (dismissed || !guide) return null;
   const { steps, demo_job: demo, latest_completed_job_id: latest } = guide;
-  const state = (done: boolean) => <span className="meta"> {t(done ? "guide.done" : "guide.todo")}</span>;
+  const state = (done: boolean) => <span className="sr-only"> {t(done ? "guide.done" : "guide.todo")}</span>;
   return (
     <section className="panel" aria-label={t("guide.title")}>
       <div className="panel-head">
         <h2>{t("guide.title")}</h2>
         <button className="btn btn-secondary" type="button" onClick={dismiss}>{t("guide.dismiss")}</button>
       </div>
-      <ol>
-        <li>{demo && !steps.demo_run
+      <ol className="steps">
+        <li className={steps.demo_run ? "done" : undefined}><div>{demo && !steps.demo_run
           ? <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void runDemo(demo)}>{t("guide.demoRun")}</button>
-          : t("guide.demoRun")}{state(steps.demo_run)}</li>
-        <li>{latest ? <Link href={jobHref(latest)}><u>{t("guide.readResult")}</u></Link> : t("guide.readResult")}
-          <span className="meta"> {t("guide.readResultHint")}</span></li>
-        <li>{t("guide.configureTarget")}{state(steps.configure_target)}
-          {!steps.configure_target && <div className="meta">{t("guide.configureTargetHint")} <code>llmrel serve --config llmrel.yaml</code></div>}</li>
-        <li><Link href="/jobs/new"><u>{t("guide.realRun")}</u></Link>{state(steps.real_run)}</li>
-        <li><Link href="/advisor"><u>{t("guide.askAdvisor")}</u></Link>{state(steps.ask_advisor)}</li>
+          : t("guide.demoRun")}{state(steps.demo_run)}</div></li>
+        <li><div>{latest ? <Link href={jobHref(latest)}><u>{t("guide.readResult")}</u></Link> : t("guide.readResult")}
+          <div className="meta">{t("guide.readResultHint")}</div></div></li>
+        <li className={steps.configure_target ? "done" : undefined}><div>{t("guide.configureTarget")}{state(steps.configure_target)}
+          {!steps.configure_target && <div className="meta">{t("guide.configureTargetHint")} <code>llmrel serve --config llmrel.yaml</code></div>}</div></li>
+        <li className={steps.real_run ? "done" : undefined}><div><Link href="/jobs/new"><u>{t("guide.realRun")}</u></Link>{state(steps.real_run)}</div></li>
+        <li className={steps.ask_advisor ? "done" : undefined}><div><Link href="/advisor"><u>{t("guide.askAdvisor")}</u></Link>{state(steps.ask_advisor)}</div></li>
       </ol>
       {error && <p className="error" role="alert">{error}</p>}
     </section>

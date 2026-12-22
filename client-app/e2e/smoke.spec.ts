@@ -323,11 +323,11 @@ test('EN and RU locale switcher works end-to-end across frontend and backend', a
   // 4. Compare both runs in RU, then toggle back to EN and verify persistence
   await page.goto(`/compare/?baseline=${firstJobId}&candidate=${secondJobId}`);
   await expect(page.getByText('Доля успехов', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/В пределах шума|Статистически значим/i).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Неопределённо: слишком мало кейсов' })).toBeVisible();
 
   await header.getByRole('button', { name: 'EN', exact: true }).click();
   await expect(page.getByText('Pass rate', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Within noise|Statistically significant/i).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inconclusive: too few cases to tell' })).toBeVisible();
 
   await page.reload();
   await expect(header.getByRole('button', { name: 'EN', exact: true })).toHaveAttribute('aria-pressed', 'true');
