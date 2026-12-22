@@ -21,7 +21,7 @@ from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
 from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
-from llm_reliability_analytics.models.domain import TestCase, TestResult
+from llm_reliability_analytics.models.domain import TestCase, TestResult, TestRun
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.http_target import build_http_client
@@ -327,8 +327,25 @@ def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> Eva
         raise ValueError("Dataset has mixed versions; provide an explicit dataset_version.")
     payload = payload.model_copy(update={"dataset_version": cases[0].dataset_version})
     snapshot = [case.model_dump(mode="json", exclude_none=True) for case in cases]
-    fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return create_evaluation_job(payload, dataset_sha256=fingerprint, dataset_snapshot=snapshot, study_id=study_id)
+    return create_evaluation_job(payload, dataset_sha256=snapshot_sha256(snapshot), dataset_snapshot=snapshot, study_id=study_id)
+
+
+def snapshot_sha256(snapshot: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def create_job_run(job: EvaluationJob, *, metadata: dict[str, Any] | None = None, run_id: str | None = None, connection=None) -> TestRun:
+    """The run row of a job, with everything the comparison rules read later."""
+    provider, mode = _execution_target(job.provider)
+    return create_test_run(
+        name=f"evaluation-job-{job.job_id[:8]}", model_name=job.model_name, model_version=job.model_version, provider=provider,
+        dataset_version=job.dataset_version or "v1", evaluation_mode=job.evaluation_mode,
+        temperature=job.temperature, max_output_tokens=job.max_output_tokens, repeat_count=job.repeat_count, mode=mode,
+        notes=job.notes, run_group_id=f"evaluation-job:{job.job_id}", repetition_index=1,
+        metadata={"job_id": job.job_id, "dataset_sha256": job.dataset_sha256,
+                  "configuration": job.model_dump(mode="json", exclude={"dataset_snapshot"}),
+                  "dataset_snapshot": job.dataset_snapshot, **(metadata or {})},
+        run_id=run_id, connection=connection)
 
 
 def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None,
@@ -444,7 +461,6 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
     if not job.dataset_snapshot:
         raise ValueError("This job was created before dataset snapshots existed. Duplicate it to freeze current inputs.")
     run_id = str(uuid4())
-    run_name, run_group_id = f"evaluation-job-{job_id[:8]}", f"evaluation-job:{job_id}"
     started_at = datetime.now(timezone.utc)
     conn = get_connection()
     try:
@@ -456,17 +472,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             [run_id, started_at, started_at, job_id]).fetchone()
         if not claimed:
             raise EvaluationJobConflictError("Job was already claimed or canceled. Reload its status.")
-        execution_run = create_test_run(
-            name=run_name, model_name=job.model_name, model_version=job.model_version,
-            provider=_execution_target(job.provider)[0],
-            dataset_version=job.dataset_version or "v1", evaluation_mode=job.evaluation_mode,
-            temperature=job.temperature, max_output_tokens=job.max_output_tokens,
-            repeat_count=job.repeat_count, mode=_execution_target(job.provider)[1],
-            notes=job.notes, run_group_id=run_group_id, repetition_index=1,
-            metadata={"job_id": job_id, "dataset_sha256": job.dataset_sha256,
-                      "configuration": job.model_dump(mode="json", exclude={"dataset_snapshot"}),
-                      "dataset_snapshot": job.dataset_snapshot},
-            run_id=run_id, connection=conn)
+        execution_run = create_job_run(job, run_id=run_id, connection=conn)
         conn.execute("COMMIT")
     except duckdb.TransactionException as exc:
         _rollback_quietly(conn)
@@ -495,7 +501,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             input_path=refreshed.input_path,
             prepared_cases=[TestCase.model_validate(case) for case in refreshed.dataset_snapshot],
             execution_run=execution_run,
-            run_name=run_name,
+            run_name=execution_run.name,
             model_name=refreshed.model_name,
             provider=refreshed.provider,
             dataset_version=refreshed.dataset_version,
@@ -505,7 +511,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             timeout_seconds=refreshed.timeout_seconds,
             run_mode=_execution_target(refreshed.provider)[1],
             notes=refreshed.notes,
-            run_group_id=run_group_id,
+            run_group_id=execution_run.run_group_id,
             limit=refreshed.limit,
             repeats_per_case=refreshed.repeat_count,
             seed=refreshed.seed,

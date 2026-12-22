@@ -342,6 +342,19 @@ def _run_prepared_test_cases(
         )
 
 
+_GENERATION_FAILED = "Model generation failed before oracle evaluation: "
+
+
+def reset_grading(results: list[TestResult]) -> None:
+    """Back to what the runner recorded: an answer, or the generation error and its reason."""
+    for result in results:
+        if json.loads(result.oracle_details_json or "{}").get("reason") == "model_generation_error":
+            reason = (result.explanation or "").removeprefix(f"{_GENERATION_FAILED}{result.error_type}").removeprefix(": ")
+            result.explanation = reason or None
+        else:
+            result.error_type = result.explanation = None
+
+
 def score_results_with_oracles(test_cases: list[TestCase], results: list[TestResult]) -> None:
     """Apply oracle scoring in one place for consistent evaluation behavior."""
     oracle_mapping = {
@@ -402,7 +415,7 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         if result.error_type is not None and not (result.actual_answer or "").strip():
             result.is_correct = False
             result.score = 0.0
-            result.explanation = f"Model generation failed before oracle evaluation: {result.error_type}" + (
+            result.explanation = f"{_GENERATION_FAILED}{result.error_type}" + (
                 f": {result.explanation}" if result.explanation else "")
             result.oracle_details_json = json.dumps(
                 {

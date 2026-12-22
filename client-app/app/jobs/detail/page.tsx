@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPerc
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Interval, IntervalAxis, Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
+import { RuleEditor } from "@/app/jobs/detail/RuleEditor";
 import type { TraceRecord } from "@/lib/types";
 
 type ActionKey = "duplicating" | "retrying" | "running" | "stopping" | "canceling" | "";
@@ -55,7 +56,7 @@ function PanelError({ label, error }: { label: string; error: string }) {
   return error ? <p className="error" role="alert">{t("detail.panelError", { label, error })}</p> : null;
 }
 
-function Evidence({ trace }: { trace: TraceRecord }) {
+function Evidence({ trace, children }: { trace: TraceRecord; children?: ReactNode }) {
   const { locale, t } = useLocale();
   return (
     <details className="evidence">
@@ -79,6 +80,7 @@ function Evidence({ trace }: { trace: TraceRecord }) {
         <div><strong>{t("detail.evidence.oracleConfig")}</strong><pre>{trace.oracle_config == null ? t("common.notRecorded") : JSON.stringify(trace.oracle_config, null, 2)}</pre></div>
         <div><strong>{t("detail.evidence.oracleDetails")}</strong><pre>{trace.oracle_details == null ? t("common.notRecorded") : JSON.stringify(trace.oracle_details, null, 2)}</pre></div>
       </div>
+      {children}
     </details>
   );
 }
@@ -201,6 +203,7 @@ function JobDetail({ jobId }: { jobId: string }) {
     }
   }
 
+  const ruleEditor = (caseId: string) => job && <RuleEditor job={job} caseId={caseId} oracleTypes={optionsResource.data?.oracle_types ?? []} />;
   const emptyEvidence = job?.status === "draft" ? t("detail.empty.draft")
     : job?.status === "queued" ? t("detail.empty.queued")
     : job?.status === "running" || action === "running" ? t("detail.empty.running")
@@ -322,6 +325,7 @@ function JobDetail({ jobId }: { jobId: string }) {
                 duration: asDuration(job.started_at, job.completed_at, locale)
               })}
             </div></div>
+          {job.regraded_from && <p className="meta">{t("rule.regradedFrom")} <Link href={jobHref(job.regraded_from)}>{job.regraded_from.slice(0, 8)}</Link></p>}
           {job.fingerprint && <p className="meta">{t("detail.server", { details: [
             [job.fingerprint.server_kind, job.fingerprint.server_version].filter(Boolean).join(" "),
             job.fingerprint.quantization,
@@ -418,6 +422,7 @@ function JobDetail({ jobId }: { jobId: string }) {
               <a className="btn btn-secondary" href="#oracle-traces" onClick={() => {
                 setTraceCaseInput(item.test_case_id); setTraceCaseFilter(item.test_case_id); setTracesOffset(0); setOnlyFailedTraces(false);
               }}>{t("detail.viewCaseTraces", { index: item.attempt_index })}</a>
+              {ruleEditor(item.test_case_id)}
             </details>)}</div>}
           <Pager offset={failedOffset} count={failedCases.length} total={failedTotal} pageSize={pageSize} loading={failedResource.loading} onPage={setFailedOffset} />
         </section>
@@ -433,7 +438,7 @@ function JobDetail({ jobId }: { jobId: string }) {
           <PanelError label={t("detail.panelLabel.traces")} error={tracesResource.error} />
           {traceCaseFilter && <p className="meta">{t("detail.activeCaseBefore")} <code>{traceCaseFilter}</code>{t("detail.activeCaseAfter")}</p>}
           {!traces.length ? !tracesResource.error && <p className="meta">{tracesResource.loading ? t("detail.loadingTraces") : tracesResource.data && job.status === "completed" ? t("detail.noTracesMatch") : emptyEvidence}</p> :
-            <div className="evidence-list">{traces.map(trace => <Evidence key={trace.trace_id} trace={trace} />)}</div>}
+            <div className="evidence-list">{traces.map(trace => <Evidence key={trace.trace_id} trace={trace}>{ruleEditor(trace.test_case_id)}</Evidence>)}</div>}
           <Pager offset={tracesOffset} count={traces.length} total={tracesTotal} pageSize={pageSize} loading={tracesResource.loading} onPage={setTracesOffset} />
         </section>
 
@@ -459,6 +464,10 @@ function JobDetail({ jobId }: { jobId: string }) {
               const blob = await getJobFailedCasesCsv(jobId);
               if (mounted.current) saveDownload(blob, `evaluation-failed-cases-${jobId}.csv`);
             })} type="button">{t("detail.downloadFailedCsv")}</button>
+            <button className="btn btn-secondary" disabled={exporting || !job.dataset_snapshot?.length} onClick={() => void exportFile(async () => {
+              const lines = (job.dataset_snapshot ?? []).map(item => `${JSON.stringify(item)}\n`);
+              saveDownload(new Blob(lines, { type: "application/x-ndjson;charset=utf-8" }), `test-cases-${jobId}.jsonl`);
+            })} type="button">{t("rule.downloadCases")}</button>
           </div>
           <p className="meta">{t("detail.exportNote")}</p>
           {exporting && <p className="meta" role="status">{t("detail.preparingExport")}</p>}

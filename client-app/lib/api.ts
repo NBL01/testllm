@@ -11,6 +11,7 @@ import type {
   QueueScheduleResult,
   RunComparison,
   QueueStatsResult,
+  RegradeResult,
   Guide,
   Study,
   StudySummary,
@@ -101,6 +102,11 @@ export function retryJob(jobId: string, queue = true): Promise<EvaluationJob> {
     method: "POST",
     body: { queue }
   });
+}
+
+/** Grades the saved answers again without calling the model; `save` stores the outcome as a new job. */
+export function regradeJob(jobId: string, body: { save: boolean; edits?: Record<string, unknown>[]; rules_from_job_id?: string }): Promise<RegradeResult> {
+  return requestJson<RegradeResult>(`/evaluation-jobs/${encodeURIComponent(jobId)}/regrade`, { method: "POST", body });
 }
 
 export function getJob(jobId: string): Promise<EvaluationJob> {

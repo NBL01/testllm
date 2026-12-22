@@ -141,3 +141,33 @@ test('no horizontal overflow on completed job page and compare result page', asy
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
+
+test('a rule is fixed on saved answers, saved as a new job, and the other run is matched to it', async ({ page, request }) => {
+  const job = await (await request.post(`${api}/evaluation-jobs`, {
+    data: { provider: 'mock', model_name: 'mock-baseline', input_path: 'data/raw/curated_realistic_v2.jsonl', limit: 8 }
+  })).json();
+  expect((await request.post(`${api}/evaluation-jobs/${job.job_id}/run?wait=true`)).ok()).toBeTruthy();
+
+  await page.goto(`/jobs/detail/?id=${job.job_id}`);
+  const row = page.locator('section').filter({ has: page.getByRole('heading', { name: /^Failed Attempts/ }) })
+    .locator('details.evidence').filter({ hasText: 'cr-005' });
+  await row.locator('summary').first().click();
+  await row.getByText('Change how this case is graded').click();
+  const save = row.getByRole('button', { name: 'Save as New Job' });
+  await expect(save).toBeDisabled();
+  await row.getByLabel('Expected answer').fill('1999');
+  await row.getByRole('button', { name: 'Try on Saved Answers' }).click();
+  await expect(row.getByText('Pass rate of the whole job: 87.5% → 100.0%.')).toBeVisible();
+  await row.getByLabel('Expected answer').fill('2000');
+  await expect(save).toBeDisabled();
+  await row.getByLabel('Expected answer').fill('1999');
+  await save.click();
+  await expect(page.getByText('Saved answers graded again')).toBeVisible();
+  const regraded = new URL(page.url()).searchParams.get('id')!;
+  expect(regraded).not.toBe(job.job_id);
+
+  await page.goto(`/compare/?baseline=${job.job_id}&candidate=${regraded}`);
+  await page.getByRole('button', { name: 'Grade Baseline with Candidate Rules' }).click();
+  await expect(page.getByText('Pass Rate with 95% CI')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('baseline')).not.toBe(job.job_id);
+});

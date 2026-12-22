@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, Suspense } from "react";
+import { Fragment, Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { compareRuns, getJob, listJobs } from "@/lib/api";
+import { compareRuns, getJob, listJobs, regradeJob } from "@/lib/api";
 import { ApiClientError } from "@/lib/apiClient";
 import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatPValue, jobHref } from "@/lib/format";
 import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
@@ -166,6 +166,34 @@ function CaseList({ title, items, empty }: { title: string; items: CaseChange[];
   );
 }
 
+function MatchRules({ baselineId, candidateId, onMatched }: { baselineId: string; candidateId: string; onMatched: (baseline: string, candidate: string) => void }) {
+  const { t } = useLocale();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const match = async (jobId: string, rulesFrom: string, done: (id: string) => void) => {
+    setBusy(true);
+    setError("");
+    try {
+      const { job } = await regradeJob(jobId, { save: true, rules_from_job_id: rulesFrom });
+      if (job) done(job.job_id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t("rule.failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div>
+    <p>{t("rule.matchHint")}</p>
+    <div className="btn-row">
+      <button className="btn btn-secondary" type="button" disabled={busy}
+        onClick={() => void match(baselineId, candidateId, id => onMatched(id, candidateId))}>{t("rule.matchBaseline")}</button>
+      <button className="btn btn-secondary" type="button" disabled={busy}
+        onClick={() => void match(candidateId, baselineId, id => onMatched(baselineId, id))}>{t("rule.matchCandidate")}</button>
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </div>;
+}
+
 function CompareFallback() {
   const { t } = useLocale();
   return <main className="page"><p className="meta">{t("compare.loading")}</p></main>;
@@ -276,6 +304,7 @@ function Compare() {
           <h2>{t("compare.notComparable")}</h2>
           <p>{t("compare.notComparableIntro")}</p>
           <ul>{outcome.issues.map(issue => <li key={issue}>{translateCompareIssue(issue, locale)} <code className="meta">{issue}</code></li>)}</ul>
+          <MatchRules key={`${baselineId}:${candidateId}`} baselineId={baselineId} candidateId={candidateId} onMatched={updateSelection} />
         </div>}
         {result && <>
           <Answer result={result} baseline={baseline!} candidate={candidate!} />

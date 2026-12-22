@@ -104,6 +104,17 @@ export type EvaluationJob = {
   stop_requested?: boolean;
   /** Single-job responses only, once the run has probed its server. */
   fingerprint?: Fingerprint | null;
+  /** Single-job responses only: the job whose saved answers this one graded again. */
+  regraded_from?: string | null;
+};
+
+export type RegradeResult = {
+  attempts: number;
+  passed_before: number;
+  passed_after: number;
+  items: { test_case_id: string; attempt_index: number; actual_answer: string | null; was_correct: boolean; is_correct: boolean;
+    error_type: string | null; explanation: string | null }[];
+  job: EvaluationJob | null;
 };
 
 export type EvaluationJobListResponse = {
@@ -248,6 +259,7 @@ export type JobOptionsResponse = {
   models_by_provider: Record<string, string[]>;
   datasets: DatasetOption[];
   oracle_profiles: string[];
+  oracle_types?: string[];
   evaluation_modes: string[];
   openai_compatible_base_url?: string;
   /** Non-empty only when the server runs with a config file; jobs then select a target by id. */

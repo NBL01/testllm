@@ -216,14 +216,28 @@ def store_run_fingerprint(run_id: str, fingerprint: dict[str, Any]) -> None:
         conn.close()
 
 
-def fetch_run_fingerprint(run_id: str) -> dict[str, Any] | None:
+def fetch_run_metadata(run_id: str) -> dict[str, Any]:
     initialize_schema()
     conn = get_connection()
     try:
         row = conn.execute("SELECT metadata FROM test_runs WHERE id = ?", [run_id]).fetchone()
     finally:
         conn.close()
-    return json.loads(row[0] or "{}").get("fingerprint") if row is not None else None
+    return json.loads(row[0] or "{}") if row is not None else {}
+
+
+def copy_target_results(from_run_id: str, to_run_id: str) -> None:
+    """Carries the raw target responses over; result reads leave them out because of their size."""
+    with transaction_connection() as conn:
+        conn.execute(
+            """
+            UPDATE test_results SET target_result_json = source.target_result_json
+            FROM test_results AS source
+            WHERE test_results.run_id = ? AND source.run_id = ?
+              AND source.test_case_id = test_results.test_case_id AND source.attempt_index = test_results.attempt_index;
+            """,
+            [to_run_id, from_run_id],
+        )
 
 
 def insert_batch_results(results: list[TestResult], *, finalize: bool = True) -> int:

@@ -210,6 +210,12 @@ Example JSONL row:
 - **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
 - **`valid_patterns`**: Explicit list of regex strings for `regex_match`.
 
+### Fix a rule after a run
+
+A case can fail because its rule is wrong, not the answer. On the job page, open a failed attempt or a trace and choose **Change how this case is graded**. **Try on Saved Answers** shows what the new rule decides without calling the model; **Save as New Job** keeps the result as a separate job and leaves the original unchanged. **Download Test Cases .jsonl** gives you the corrected dataset for later runs.
+
+Two runs are compared only when they were graded by the same rules, so `/compare` can grade the saved answers of one run with the rules of the other. Correct a rule because it is wrong, not because a model failed it: rules fitted to one model's answers no longer measure anything.
+
 ### Test cases from production traces
 
 ```bash

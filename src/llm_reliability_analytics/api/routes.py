@@ -22,7 +22,7 @@ from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJobCreate,
     EvaluationJobStatus,
 )
-from llm_reliability_analytics.storage.duckdb_store import fetch_attempt_counts, fetch_run_fingerprint
+from llm_reliability_analytics.storage.duckdb_store import fetch_attempt_counts, fetch_run_metadata
 from llm_reliability_analytics.workflow.evaluation_jobs import (
     EvaluationJobCancelRequest,
     EvaluationJobClientReportPayload,
@@ -65,6 +65,7 @@ from llm_reliability_analytics.workflow.evaluation_job_options import (
     EvaluationJobOptionsResponse,
     get_evaluation_job_options,
 )
+from llm_reliability_analytics.workflow.regrade import RegradeRequest, RegradeResult, regrade_job
 from llm_reliability_analytics.workflow.studies import (
     Guide,
     Study,
@@ -90,6 +91,7 @@ class EvaluationJobView(EvaluationJob):
     progress_total: int | None = None
     stop_requested: bool = False
     fingerprint: dict[str, Any] | None = None  # single-job responses only
+    regraded_from: str | None = None  # single-job responses only
 
 
 def _job_views(jobs: list[EvaluationJob]) -> list[EvaluationJobView]:
@@ -293,7 +295,8 @@ def get_evaluation_job_endpoint(job_id: str) -> EvaluationJobView:
     try:
         view = _job_views([get_job(job_id)])[0]
         if view.linked_run_id:
-            view.fingerprint = fetch_run_fingerprint(view.linked_run_id)
+            metadata = fetch_run_metadata(view.linked_run_id)
+            view.fingerprint, view.regraded_from = metadata.get("fingerprint"), metadata.get("regraded_from")
         return view
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -372,6 +375,19 @@ def cancel_evaluation_job_endpoint(
 ) -> EvaluationJob:
     try:
         return cancel_job(job_id=job_id, reason=request.reason)
+    except EvaluationJobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EvaluationJobConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/evaluation-jobs/{job_id}/regrade", response_model=RegradeResult)
+def regrade_evaluation_job_endpoint(job_id: str, request: RegradeRequest) -> RegradeResult:
+    """Grade the saved answers again with edited rules; the model is not called and the source job is unchanged."""
+    try:
+        return regrade_job(job_id, request)
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EvaluationJobConflictError as exc:

@@ -403,6 +403,23 @@ const EN = {
   "detail.previewMarkdown": "Preview Markdown report",
   "detail.loadingReport": "Loading report...",
 
+  // Rule editor
+  "rule.title": "Change how this case is graded",
+  "rule.hint": "Try a new rule on the saved answers. The model is not called, and this job stays as it is.",
+  "rule.type": "Rule",
+  "rule.options": "Options (JSON)",
+  "rule.try": "Try on Saved Answers",
+  "rule.save": "Save as New Job",
+  "rule.outcome": "Pass rate of the whole job: {before} → {after}.",
+  "rule.others": "Other attempts that change because the graders were updated since this run: {count}.",
+  "rule.optionsInvalid": "Options must be a JSON object, for example {}.",
+  "rule.failed": "The answers could not be graded again.",
+  "rule.regradedFrom": "Saved answers graded again, without calling the model. Original job:",
+  "rule.downloadCases": "Download Test Cases .jsonl",
+  "rule.matchHint": "If only the grading rules differ, grade the saved answers of one run with the rules of the other. This makes a new job and does not call the model.",
+  "rule.matchBaseline": "Grade Baseline with Candidate Rules",
+  "rule.matchCandidate": "Grade Candidate with Baseline Rules",
+
   // Compare page
   "compare.loading": "Loading comparison...",
   "compare.title": "Compare Runs",
@@ -852,6 +869,23 @@ const RU: Record<TranslationKey, string> = {
   "detail.preparingExport": "Подготовка экспорта...",
   "detail.previewMarkdown": "Предпросмотр Markdown-отчёта",
   "detail.loadingReport": "Загрузка отчёта...",
+
+  // Rule editor
+  "rule.title": "Изменить правило проверки",
+  "rule.hint": "Проверьте новое правило на сохранённых ответах. Модель не вызывается, эта задача не меняется.",
+  "rule.type": "Правило",
+  "rule.options": "Параметры (JSON)",
+  "rule.try": "Проверить на сохранённых ответах",
+  "rule.save": "Сохранить как новую задачу",
+  "rule.outcome": "Доля успешных по всей задаче: {before} → {after}.",
+  "rule.others": "Другие попытки, оценка которых изменилась из-за обновления правил: {count}.",
+  "rule.optionsInvalid": "Параметры должны быть объектом JSON, например {}.",
+  "rule.failed": "Не удалось оценить ответы заново.",
+  "rule.regradedFrom": "Сохранённые ответы оценены заново, без вызова модели. Исходная задача:",
+  "rule.downloadCases": "Скачать тест-кейсы .jsonl",
+  "rule.matchHint": "Если различаются только правила проверки, оцените сохранённые ответы одного запуска по правилам другого. Будет создана новая задача, модель не вызывается.",
+  "rule.matchBaseline": "Оценить базовый по правилам кандидата",
+  "rule.matchCandidate": "Оценить кандидата по правилам базового",
 
   // Compare page
   "compare.loading": "Загрузка сравнения...",

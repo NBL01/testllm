@@ -239,6 +239,11 @@ dataset's per-case oracle rather than a separate user-configured scoring policy.
   attempts, with quoted fields and spreadsheet-formula neutralization. It is not
   capped at the JSON sample size or 5,000 rows.
 - During execution, exports can contain only the evidence persisted so far.
+- `POST /evaluation-jobs/{job_id}/regrade` grades the saved answers of a completed job again
+  without calling the model. Send `edits` (`test_case_id`, `oracle_type`, `expected_answer`,
+  `metadata`), or `rules_from_job_id` to use the rules of another job with the same questions.
+  It is a preview unless `save` is true; saving makes a new completed job that records
+  `regraded_from`. A saved rule must be valid, and the source job never changes.
 
 Headline metrics are disaggregated:
 - **Pass rate** (accuracy over all attempts)

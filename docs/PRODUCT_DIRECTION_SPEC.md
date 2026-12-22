@@ -600,3 +600,8 @@ config reference, offline install).
    passes unless `strict_output` is set; keywords match from the start of a word; free text gives
    its last number, with a per-case `decimal_comma`; `curated_realistic_v2` accepts any plain
    refusal. Every run records `grading_rules`, so runs graded by older rules are not comparable.
+6. **Correcting rules after a run.** Decided on 2026-12-22 and built: a case's rule is edited on
+   the job page, tried on the saved answers and saved as a new job (`regraded_from`), and
+   `/compare` can grade one run by the rules of the other. Ceiling: one case per save in the
+   client, and the corrected dataset is downloaded, not written back to its file. Upgrade path:
+   the endpoint already takes several edits.

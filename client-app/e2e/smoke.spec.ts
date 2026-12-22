@@ -52,7 +52,7 @@ test('mock preset draft runs against FastAPI and exposes evidence and exports', 
   const failure = failures.locator('details').first();
   await expect(failure).toBeVisible();
   const caseId = await failure.locator('summary strong').innerText();
-  await failure.locator('summary').click();
+  await failure.locator('summary').first().click();
   await expect(failure.getByText('Expected answer', { exact: true })).toBeVisible();
   await expect(failure.getByText('Actual answer', { exact: true })).toBeVisible();
   await failure.getByRole('link', { name: /View Case Traces/ }).click();

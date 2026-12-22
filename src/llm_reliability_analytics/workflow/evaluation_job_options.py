@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, localize, normalize_locale
-from llm_reliability_analytics.models.domain import EvaluationMode
+from llm_reliability_analytics.models.domain import EvaluationMode, OracleType
 from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, RECOMMENDED_OLLAMA_MODELS
 from llm_reliability_analytics.runner.openai_compatible_client import configured_base_url
 
@@ -58,6 +58,7 @@ class EvaluationJobOptionsResponse(BaseModel):
     models_by_provider: dict[str, list[str]]
     datasets: list[DatasetOption]
     oracle_profiles: list[str]
+    oracle_types: list[str]
     evaluation_modes: list[str]
     openai_compatible_base_url: str
     targets: list[TargetOption] = Field(default_factory=list)
@@ -127,6 +128,7 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
             *(DatasetOption(id=f"config:{item.id}", label=item.id, input_path=item.path, dataset_version=item.version or "",
                             evaluation_mode="regression") for item in (config.datasets if config else [])),
         ],
+        oracle_types=[kind.value for kind in OracleType],
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,
         openai_compatible_base_url=configured_base_url(),
