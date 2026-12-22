@@ -52,7 +52,7 @@ env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run d
 
 Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs/`) and
 [API documentation](http://127.0.0.1:8000/docs).
-Navigation in the client top bar links Jobs, Compare, and New job.
+The client menu links Jobs, Compare, Advisor and New Job.
 `GET /health` confirms HTTP availability.
 
 ## Offline bundle
@@ -553,8 +553,8 @@ npm --prefix client-app test
 npm --prefix client-app run test:e2e
 ```
 
-The browser suite builds a clean production copy of the client and starts its own
-Next.js and FastAPI on ports 13000 and 18000 with a fresh temporary database, so
+The browser suite builds a clean production copy of the client and serves it from two FastAPI
+processes on ports 18000 and 18001 (without and with a config) and fresh temporary databases, so
 it never reads `client-app/.env.local` or the operational DB.
 
 Candidate generation and direct batch runs are CLI modules

@@ -1,107 +1,172 @@
 # LLM Reliability Analytics
 
-Local regression-testing for LLMs with frozen dataset snapshots, attempt-level evidence, and noise-aware run comparisons. Run a dataset against a built-in mock, local Ollama model, or OpenAI-compatible server, inspect every failed attempt and grader trace, compare runs with confidence intervals and paired significance tests, and export reports.
+Test your own LLM system on your own machine, and find out whether a change made it better, worse, or whether you cannot tell yet.
 
-- **Next.js (`client-app/`)** — UI for creating jobs, tracking progress, triaging failures, comparing runs, and downloading reports.
-- **FastAPI (`src/`)** — asynchronous job execution, frozen dataset snapshots, comparison statistics, and exports.
-- **DuckDB** — local single-file store for jobs, snapshots, runs, attempt results, and grader traces.
+You give it test cases with known answers. It runs them several times against a local model, an OpenAI-compatible server, your own HTTP API or a Python function, grades every attempt with fixed rules, and keeps the evidence. It never sends your data anywhere except to the endpoints you configure.
 
-> **Local-only trust boundary:** There is no authentication or authorization. Run on loopback (`127.0.0.1`) for trusted local users only.
+![A study that ranks two local models, with the verdict on top and a confidence interval for each](docs/images/study.png)
 
-## Start Locally
+*A real study: Llama 3.2 1B and Qwen2.5 0.5B on Ollama, 30 cases, 3 repeats each. The 11-point gap is not enough to call a winner; the compare page estimates that about 159 cases are needed.*
 
-Run from the repository root on a POSIX system (Python 3.12+ and the Node/npm toolchain required by `client-app/package-lock.json`). These commands work in **bash and fish** without activating the virtual environment:
+**Contents:** [What it does](#what-it-does) · [Tour](#tour) · [Quick start](#quick-start) · [First evaluation](#first-evaluation) · [Connect your own system](#connect-your-own-system) · [Choose between models](#choose-between-models) · [Gate a CI pipeline](#gate-a-ci-pipeline) · [Dataset format](#dataset-format-and-graders) · [Metrics](#metrics-and-comparisons) · [Operations](#operations) · [Limits](#limits) · [Development](#development)
+
+## What it does
+
+- **Tests whole systems, not only models.** Targets can be Ollama, any OpenAI-compatible server (vLLM, LM Studio, OpenRouter), a RAG service or agent behind your own JSON API, or a Python function.
+- **Repeats every case** and separates "passes every time" from "passes sometimes".
+- **Compares runs honestly.** You get confidence intervals, an exact paired test and one of four verdicts: improved, regressed, within noise, or inconclusive. Runs that differ in dataset or settings are refused, with the reason.
+- **Recommends a model** from 2 to 10 candidates, or says the evidence is too thin.
+- **Shows why something failed:** prompt, raw answer, expected answer and grader decision for every attempt.
+- **Gates CI** through exit codes and JUnit XML.
+- **Turns production traces into draft test cases** (OpenTelemetry, OTLP-JSON).
+- **Works offline.** One process serves the UI and API and stores everything in one DuckDB file. An install bundle covers machines without internet access.
+
+Grading is deterministic: exact match, keywords, numbers with a tolerance, JSON Schema, regular expressions, word overlap and combined rules. No second LLM acts as a judge.
+
+> **Security:** there are no accounts and no access control. Keep the server on `127.0.0.1`, for trusted users of that machine only.
+
+## Tour
+
+### Job result
+
+The pass rate and its 95% confidence interval come first, then the weakest categories, failure types and unstable cases. Failed attempts, grader traces and exports follow below.
+
+![Job page with the pass rate, its interval, categories and failure types](docs/images/job.png)
+
+### Compare two runs
+
+The verdict is on top. The right-hand chart shows the difference between the runs; the shaded zone marks differences too small to matter.
+
+![Compare page with the verdict, both pass rates and the difference](docs/images/compare.png)
+
+### Jobs and new job
+
+| Jobs, with the first-run guide | New job |
+| --- | --- |
+| ![Jobs list with first steps](docs/images/jobs.png) | ![New job form](docs/images/new-job.png) |
+
+The UI is in English and Russian, and works on a phone-sized screen:
+
+<img src="docs/images/phone.png" alt="Job page on a phone" width="260">
+
+## Quick start
+
+You need Linux or macOS (on Windows, use WSL), Python 3.12 or newer, and Node.js with npm to build the UI. Run from the repository root:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.lock
 npm --prefix client-app ci
+env NEXT_PUBLIC_API_BASE_URL="" npm --prefix client-app run build
+.venv/bin/python -m pip install --no-deps -e .
+env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve
 ```
 
-`requirements.lock` is the hash-pinned, tested dependency set (Python 3.12, including the `dev` extra); version ranges live in `pyproject.toml`. Regenerate it with the `uv pip compile` command in its header.
+Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). The API reference is at [/docs](http://127.0.0.1:8000/docs). Data is stored in `data/reliability.duckdb`; set `LLM_RELIABILITY_DB_PATH` to use another file.
 
-Start **two processes**, each in its own terminal at the repository root:
+**No internet on the target machine?** On a connected machine with `uv` and the setup above, run `.venv/bin/python scripts/build_bundle.py`. It writes one archive with every package, checksums, SBOMs and install steps. See [Offline bundle](docs/MVP_RUNBOOK.md#offline-bundle).
 
-**Terminal 1 — FastAPI (single worker):**
+**Opening a database from an older version?** If the server asks for a legacy timezone, follow the [migration procedure](docs/MVP_RUNBOOK.md#legacy-timezone-migration).
 
-```bash
-env LLM_RELIABILITY_DB_PATH="$PWD/data/reliability.duckdb" .venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --host 127.0.0.1 --port 8000 --workers 1
-```
+## First evaluation
 
-If an existing database requires a legacy timezone, stop and follow the [migration procedure](docs/MVP_RUNBOOK.md#legacy-timezone-migration).
+1. On **Jobs**, press **Run the demo on a mock model** in *First Steps*. It needs no model and takes seconds.
+2. For a real model, open **New Job** and pick a provider and model. With Ollama, run `ollama pull <model>` first.
+3. Keep at least 2 repeats: `pass^k`, `pass@k` and unstable cases need them. At temperature 0 the repeats are nearly identical, so use the temperature you run in production.
+4. Press **Create and Run**. The dataset is frozen into the job, so later edits to the file do not change the result.
+5. On the finished job, use **Run the same evaluation with another model**, run the copy, then press **Compare with Source**.
 
-**Terminal 2 — Next.js client UI:**
+Providers available without a config file:
 
-```bash
-env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
-```
-
-Open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs) (`/` redirects to `/jobs/`) and [API docs](http://127.0.0.1:8000/docs).
-
-## Install (offline / packaged)
-
-To hand the tester to a machine without internet access, build a bundle with `.venv/bin/python scripts/build_bundle.py`: one archive with every package, checksums, SBOMs and install steps (see [Offline bundle](docs/MVP_RUNBOOK.md#offline-bundle)). The rest of this section does the same by hand.
-
-One wheel bundles the static UI and the built-in datasets and serves it from a single FastAPI process, with no CDN assets and no outbound calls except the model endpoints you configure. Build once where Node is available (the wheel build fails if `client-app/out` is missing):
-
-```bash
-NEXT_PUBLIC_API_BASE_URL="" npm --prefix client-app run build
-.venv/bin/python -m pip wheel . --no-deps -w dist
-```
-
-On the target machine (Python 3.12+), install the wheel and its dependencies from a wheelhouse and start it on loopback:
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links wheelhouse --require-hashes -r requirements.lock
-.venv/bin/python -m pip install --no-index --no-deps dist/llm_reliability_analytics-*.whl
-env LLM_RELIABILITY_DB_PATH="$PWD/reliability.duckdb" .venv/bin/llmrel serve
-```
-
-Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). Fill the wheelhouse on a connected machine with `pip download --require-hashes -r requirements.lock -d wheelhouse`. `HTTPS_PROXY`, `NO_PROXY` and `SSL_CERT_FILE` are honoured for outbound model calls.
-
-## First Evaluation
-
-1. Open **New Job** (`/jobs/new`). The featured bundled dataset `data/raw/curated_realistic_v1.jsonl` is pre-selected alongside `mock-baseline`.
-2. Leave `repeat_count` at `3` (the default) to measure `pass^k` and `pass@k`. For real models, raise `temperature` (e.g. `0.2–0.7`) if you want to measure sampling variance — at `temperature = 0`, repeated attempts are nearly identical.
-3. Click **Create and Run** to create the job, freeze its dataset snapshot, start execution immediately, and jump to the job page (`/jobs/detail/?id=<job_id>`) (or click **Create Draft Job** to review settings before running).
-4. Inspect summary metrics, weakest categories, failed attempts, and per-attempt grader traces.
-5. Click **Run the same evaluation with another model** on the job page to create a comparable run, then compare them at `/compare` with 95% confidence intervals and exact sign-test verdicts (`improved`, `regressed`, or `within_noise`).
-
-To choose between several models, open **Advisor** (`/advisor`): it runs each candidate on the same frozen dataset and reports a clear winner, a top tier, or not enough evidence. See [Choosing between models](docs/MVP_RUNBOOK.md#choosing-between-models-studies).
-
-## Providers and Bundled Datasets
-
-| Provider / Model | Behavior |
+| Provider / model | What it is |
 | --- | --- |
-| `mock-baseline` | Deterministic mock baseline that passes most curated cases while keeping realistic failures for triage. |
-| `mock-noisy` | Seeded answer perturbations; useful for testing repeat variance (`pass^k` vs `pass@k`). |
-| `mock-failing` | Simulated per-attempt generation errors for verifying failure traces and exports. |
-| `ollama` / `local` | Native Ollama API at `127.0.0.1:11434`. Install models with `ollama pull <model>` and verify with `ollama list` (`GET /models` reports discovery status). |
-| `openai_compatible` | `POST {base}/chat/completions` on vLLM, LM Studio, OpenAI, OpenRouter, or Ollama `/v1`. Model names are free text. |
-| `http` (config target only) | Your own JSON API (a RAG service, an agent), described by a request template and response paths in `llmrel.yaml`. |
-| `python` (config target only) | Your own Python function, named in `llmrel.yaml` and run inside the tester's process, for systems with no HTTP API. |
+| `mock-baseline`, `mock-noisy`, `mock-failing` | Built-in stand-ins for trying the tool: mostly right, unstable, and always erroring. |
+| `ollama` / `local` | Ollama at `127.0.0.1:11434`. |
+| `openai_compatible` | Any `/chat/completions` server, set by `LLM_RELIABILITY_OPENAI_BASE_URL` and `LLM_RELIABILITY_OPENAI_API_KEY` on the server. |
 
-For `openai_compatible`, configure the server environment (never the browser):
-- `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`)
-- `LLM_RELIABILITY_OPENAI_API_KEY` (optional Bearer token; never sent to the browser or echoed in errors)
+Bundled datasets: a curated set of 30 realistic cases (`data/raw/curated_realistic_v1.jsonl`), a 20-case smoke set, a 300-case set and a small adversarial set.
 
-For several endpoints, start the API with `llmrel serve --config llmrel.yaml` (sets `LLM_RELIABILITY_CONFIG`): each `openai_compatible` target then carries its own `base_url` and `api_key_env` (an env var name), and jobs select a target by id (the New Job form then shows a target select in place of provider and model). See `docs/MVP_RUNBOOK.md`.
+## Connect your own system
 
-There is no automatic fallback to mock when a real provider fails: missing models, bad credentials, or unreachable endpoints fail the job while keeping any attempts already scored, and timeouts record as failed attempts.
+List your systems in `llmrel.yaml` and start the server with it:
 
-Bundled datasets listed by the API catalog:
-- `data/raw/curated_realistic_v1.jsonl` — featured curated dataset across factual QA, extraction, structured JSON, numeric reasoning, classification, instruction following, and safety refusal.
-- `data/raw/sample_test_cases.jsonl` (and its regression alias) — compact smoke fixture.
-- `data/adversarial/mvp_adversarial_v1.jsonl` — adversarial fixture.
+```yaml
+version: 1
+targets:
+  - id: vllm
+    provider: openai_compatible
+    model: meta-llama/Llama-3.1-8B-Instruct
+    base_url: http://gpu-box:8000/v1
+    api_key_env: VLLM_API_KEY            # the NAME of an environment variable, never the key
+  - id: support-rag                      # your own JSON API
+    provider: http
+    model: support-rag
+    http:
+      url: https://rag.internal.example/api/v1/ask
+      body: {question: "{{prompt}}", top_k: 5}
+      response: {output: answer, contexts: chunks}
+      auth: {type: bearer, token_env: RAG_API_TOKEN}
+  - id: support-agent                    # no API: a Python function in my_adapter.py next to this file
+    provider: python
+    model: support-agent
+    python: {callable: "my_adapter:answer"}
+defaults: {repeat_count: 3, temperature: 0.2}
+datasets:
+  - {id: support, path: support_cases.jsonl}
+```
 
-Custom JSONL/CSV paths refer to files on the **backend filesystem**, not browser uploads.
+```bash
+env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve --config llmrel.yaml
+```
 
-## Dataset Format & Grader Reference
+New Job then offers your targets, and **Test connection** sends one prompt and shows the raw reply. Endpoints and keys come only from this file and the environment: a browser request can never set them, and keys are never stored or shown. A failing provider fails the job; it never falls back to a mock.
+
+- `python` targets run your code inside the tester, with its permissions.
+- An `http` target re-sends a request up to twice when the server is overloaded, so point agents with side effects at a test environment.
+
+Every option: [annotated example](docs/llmrel.example.yaml), [JSON Schema](docs/llmrel.schema.json) for editor completion, and the runbook on [`http`](docs/MVP_RUNBOOK.md#http-targets-your-own-api) and [`python`](docs/MVP_RUNBOOK.md#python-targets-no-http-api) targets.
+
+## Choose between models
+
+Open **Advisor**, tick 2 to 10 candidates and press **Prepare Study**. It shows how many calls it will make before anything is sent. The result is one of:
+
+| Verdict | Meaning |
+| --- | --- |
+| Clear winner | Significantly better than every other candidate, on 30 cases or more |
+| Top group | These candidates cannot be told apart by a difference that matters; choose by latency or cost |
+| Not enough evidence | At least one difference is unresolved; add cases or repeats |
+
+From the command line, run `llmrel run` without `--target`. Method: [Choosing between models](docs/MVP_RUNBOOK.md#choosing-between-models-studies).
+
+## Gate a CI pipeline
+
+```bash
+llmrel run --config llmrel.yaml --target support-rag --out run.json \
+  --baseline baseline/run.json --min-pass-rate 0.8 --junit llmrel-junit.xml
+```
+
+A real failing gate looks like this (`mock-failing` against `mock-baseline`):
+
+```text
+llmrel: exit 1: baseline-regression: regressed: 26 cases worse, 0 better, sign test p=0.0, mean difference -0.867 (95% CI -0.996 to -0.738)
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Passed, or inconclusive (use `--fail-on-inconclusive` to fail instead) |
+| 1 | Significant regression, or pass rate below the minimum |
+| 2 | Interrupted |
+| 3 | The run failed, for example an unreachable endpoint |
+| 4 | Usage or config error, or a baseline that cannot be compared |
+| 5 | Empty dataset or no results |
+
+The accepted `run.json` becomes the next baseline. Known unstable cases can be quarantined: they still run, but do not decide the gate. Recipes for GitHub Actions, GitLab CI, Jenkins and Azure Pipelines are in the [runbook](docs/MVP_RUNBOOK.md#ci-gate).
+
+## Dataset format and graders
 
 Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
 
-### Row Schema
+### Fields
 
 | Field | Required | Type / Values | Notes |
 | --- | --- | --- | --- |
@@ -135,7 +200,7 @@ Example JSONL row:
 | `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6` in job runs / `0.7` direct), `valid_answers` |
 | `composite_rule` (alias: `custom`) | Combines required keywords, forbidden keywords, and regex constraints; all active rules must pass. | `must_contain` (list), `forbidden_keywords` (list), `regex_constraints` (list), `ignore_case` |
 
-### Common `metadata` & Grading Options
+### Grading options
 
 - **`\|\|` alternatives in `expected_answer`**: Split into multiple acceptable answers for `exact_match`, `numeric_tolerance`, `word_overlap`, `regex_match`, and `composite_rule` (or pass `metadata.valid_answers` as a list).
 - **`strict_output: true`**: Demands only the answer. In `numeric_tolerance`, anything other than a bare number fails as `format_violation`; in `exact_match`, an answer embedded in a longer sentence fails as `format_violation` (unless `allow_substring_match` is explicitly set).
@@ -145,7 +210,15 @@ Example JSONL row:
 - **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
 - **`valid_patterns`**: Explicit list of regex strings for `regex_match`.
 
-## Interpreting Metrics & Comparisons
+### Test cases from production traces
+
+```bash
+llmrel import-traces traces.jsonl --out data/raw/from_traces.jsonl
+```
+
+This reads an OTLP-JSON export and writes one **draft** case per LLM call. Drafts are ignored until you correct the expected answer, choose a grader and set `status` to `approved`: a trace holds what the model said, not what is right. See the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces).
+
+## Metrics and comparisons
 
 Headline metrics are disaggregated with no composite score:
 - **Pass rate** — accuracy over all attempts, shown with a 95% confidence interval in `/compare`: a per-case t-interval when every case has 2+ repeats (Wilson over cases if that collapses), Wilson over attempts for single-attempt runs.
@@ -153,12 +226,13 @@ Headline metrics are disaggregated with no composite score:
 - **pass@k** — share of unique cases with *at least one* passing attempt (capability ceiling).
 - **Schema pass rate** — pass rate on `json_schema` attempts only.
 - **Latency p50 and p95** — paired with `latency_sources` (mock latency is simulated, not a real benchmark).
+- **Unstable cases** — cases that passed some repeats and failed others, each with its flip rate.
 
 `pass^k` and `pass@k` require `k >= 2` attempts per case (otherwise `N/A`).
 
 Run comparison (`/compare`) computes per-case flips and an exact two-sided sign test on cases whose pass count changed (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). It also reports the paired difference (mean per-case pass-fraction change with a 95% t-interval) and the minimum detectable difference (MDE, 80% power); the verdict is `inconclusive` instead of `within_noise` when the sign test is not significant and either the MDE exceeds the effect you care about (`min_effect`, default 10 points) or fewer than 6 cases changed, and `cases_needed` estimates how many cases would detect that effect. The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, top_p, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
 
-## Operational Details, Queue CLI & Report Semantics
+## Operations
 
 - **Single writer & async execution:** Do not run multiple uvicorn workers or `--reload` during evaluations. The API acquires a per-database lock before schema init and restart recovery. `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 and schedules execution on an in-process single worker thread; the client polls for progress. Appending `?wait=true` blocks until completion (used by tests and the queue CLI).
 - **Frozen snapshots:** Job creation validates and freezes the normalized case snapshot (after limit/version resolution) and records `dataset_sha256`. Later edits to source files do not affect existing jobs, retries, or duplicates.
@@ -173,19 +247,51 @@ env PYTHONPATH=src LLM_RELIABILITY_API_BASE_URL=http://127.0.0.1:8000 .venv/bin/
 
 Candidate generation (`llm_reliability_analytics.cli.generate_candidates`) and direct batch runs (`llm_reliability_analytics.cli.run_batch`) are offline maintenance tools only — stop the API server before running them against the same DuckDB file.
 
-See the [MVP Runbook](docs/MVP_RUNBOOK.md) for environment variables, CORS, backup/restore, failure recovery, and isolated verification.
+Environment variables, backup and restore, and failure recovery are in the [runbook](docs/MVP_RUNBOOK.md).
 
-## Repository Map
+## Limits
+
+- One machine, one server process, trusted local users. There is no login and no multi-user mode.
+- One evaluation runs at a time, in the order queued.
+- Graders are rules. Open-ended quality such as tone or helpfulness is out of reach unless a rule can express it.
+- An answer is limited to 1,024 output tokens per attempt.
+- The curated set is small. Use it to try the tool, and decide on your own cases.
+- Only the Linux x86-64 offline bundle has been installed and run. For Linux ARM64 and macOS on Apple silicon, only the availability of the packages was checked.
+- The `http` and `python` targets and the trace import are covered by automated tests, but have not yet been used with a third-party production system.
+- The project has no declared licence yet.
+
+## Development
+
+Run the API and the UI with hot reload in two terminals:
+
+```bash
+env LLM_RELIABILITY_DB_PATH="$PWD/data/reliability.duckdb" .venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --host 127.0.0.1 --port 8000 --workers 1
+```
+
+```bash
+env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
+```
+
+Then open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs). Tests use temporary databases:
+
+```bash
+.venv/bin/python -m pytest -q             # Python
+npm --prefix client-app test              # client units
+npm --prefix client-app run test:e2e      # browser journeys, desktop and phone (needs Playwright's Chromium)
+```
+
+`requirements.lock` is the hash-pinned dependency set; version ranges live in `pyproject.toml`, and the command that regenerates the lock is in its header.
 
 | Path | Responsibility |
 | --- | --- |
-| `client-app/` | Next.js evaluation workflow, comparison UI, and HTTP adapters |
-| `src/llm_reliability_analytics/api/` | Product and internal FastAPI routes |
-| `src/llm_reliability_analytics/workflow/` | Job state machine and evaluation orchestration |
-| `src/llm_reliability_analytics/storage/` | DuckDB persistence and migrations |
-| `src/llm_reliability_analytics/runner/`, `oracles/` | Provider calls and deterministic graders |
-| `src/llm_reliability_analytics/analytics/`, `reporting/` | Metrics, statistical comparisons, and exports |
-| `tests/` | Python regression suite (install `requirements.lock`; uses isolated DBs) |
-| `data/` | Bundled datasets, fixtures, and local operational data |
+| `client-app/` | Next.js UI, exported as static files and served by the API process |
+| `src/llm_reliability_analytics/api/`, `cli/` | HTTP routes and the `llmrel` command |
+| `src/llm_reliability_analytics/workflow/` | Job lifecycle, studies and evaluation runs |
+| `src/llm_reliability_analytics/runner/`, `oracles/` | Calls to the systems under test, and graders |
+| `src/llm_reliability_analytics/analytics/`, `reporting/` | Metrics, statistics and exports |
+| `src/llm_reliability_analytics/storage/` | DuckDB schema, persistence and migrations |
+| `scripts/build_bundle.py` | Offline install bundle |
+| `tests/`, `client-app/e2e/` | Python and browser tests |
+| `data/` | Bundled datasets and local databases (databases are not committed) |
 
-See [Architecture](docs/ARCHITECTURE.md) for system boundaries and the [product spec](docs/PRODUCT_DIRECTION_SPEC.md) for the plan.
+More: [Runbook](docs/MVP_RUNBOOK.md) · [Architecture](docs/ARCHITECTURE.md) · [Product spec](docs/PRODUCT_DIRECTION_SPEC.md)
