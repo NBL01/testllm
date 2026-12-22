@@ -327,6 +327,29 @@
       "title": "HttpTarget",
       "type": "object"
     },
+    "PythonTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "callable": {
+          "description": "module:function",
+          "pattern": "^[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)*:[A-Za-z_]\\w*$",
+          "title": "Callable",
+          "type": "string"
+        },
+        "path": {
+          "default": ".",
+          "description": "Directory added to the import path; relative to the config file.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "callable"
+      ],
+      "title": "PythonTarget",
+      "type": "object"
+    },
     "TargetConfig": {
       "additionalProperties": false,
       "properties": {
@@ -341,7 +364,8 @@
             "ollama",
             "local",
             "openai_compatible",
-            "http"
+            "http",
+            "python"
           ],
           "title": "Provider",
           "type": "string"
@@ -385,6 +409,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/HttpTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "python": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PythonTarget"
             },
             {
               "type": "null"

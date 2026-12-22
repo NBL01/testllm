@@ -417,6 +417,38 @@ example in `docs/llmrel.example.yaml`.
   `?include_target_result=true`; `run.json` never contains them. The bodies hold whatever your
   API returned, including retrieved documents, so treat the database file accordingly.
 
+### `python` targets (no HTTP API)
+
+A system you can only call from Python is a target with `provider: python` and a function name.
+`path` (default: the config file's directory) is added to the import path:
+
+```yaml
+- {id: support-agent, provider: python, model: support-agent, python: {callable: "my_adapter:answer"}}
+```
+
+```python
+# my_adapter.py
+def answer(prompt: str, options: dict):
+    reply = my_agent.ask(prompt)          # options: model, temperature, max_tokens, top_p, seed, timeout
+    return {"output": reply.text, "contexts": reply.sources, "tool_calls": reply.calls}   # or just the text
+```
+
+- **This is your code running inside the tester**, with its permissions, environment variables and
+  Python packages. Install the packages it needs into the tester's virtual environment. Only the
+  config file can name a function; no request can. If you cannot accept that, put a small HTTP
+  server in front of the system and use an `http` target.
+- The module is imported when a job is created, so a wrong name is refused at once. It is imported
+  once per process: restart `llmrel serve` after editing it. Module names must differ between
+  targets.
+- `output` is required (`0` and `""` are kept; a dict or list is stored as JSON); `contexts` and
+  `tool_calls` are optional lists. Everything must be plain JSON values: convert your own objects
+  first. An exception fails only that attempt, and its message is
+  stored, so keep secrets out of it. Raise `ConnectionError` to stop the whole run when the
+  system is down.
+- After the job timeout the attempt fails, but Python cannot stop the call: it goes on in the
+  background. Set your own timeouts from `options["timeout"]`. An `async` function needs a plain
+  wrapper that calls `asyncio.run`.
+
 Unknown keys, duplicate keys and bad values are rejected with `file:line: dotted.key: reason`.
 `--target` and `--dataset` may be omitted only when the config lists one of each; otherwise
 the CLI exits 4 and lists the ids. `llmrel schema` prints the JSON Schema; it is committed

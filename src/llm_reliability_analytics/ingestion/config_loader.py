@@ -80,8 +80,10 @@ def load_config(path: str | Path) -> RunConfig:
             f"{path}:{_line_of(root, error['loc'])}: {'.'.join(map(str, error['loc'])) or '(root)'}: {error['msg']}"
             for error in exc.errors())) from exc
     base = path.resolve().parent
-    return config.model_copy(update={"datasets": [
-        dataset.model_copy(update={"path": str(base / dataset.path)}) for dataset in config.datasets]})
+    return config.model_copy(update={
+        "datasets": [dataset.model_copy(update={"path": str(base / dataset.path)}) for dataset in config.datasets],
+        "targets": [target.model_copy(update={"python": target.python.model_copy(update={"path": str((base / target.python.path).resolve())})})
+                    if target.python else target for target in config.targets]})
 
 
 def loaded_config() -> RunConfig | None:

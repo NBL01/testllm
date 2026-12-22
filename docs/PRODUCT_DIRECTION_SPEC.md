@@ -92,7 +92,7 @@ src/llm_reliability_analytics/
   analytics/recommendation.py          # WS6: recommend() (pure)
   models/config.py                     # WS2: RunConfig and the job bounds shared with EvaluationJobCreate (source of the JSON Schema)
   runner/http_target.py                # WS1: HTTP template target (result: LLMGeneration raw/contexts/tool_calls)
-  runner/python_target.py              # WS1: module:function target (P2)
+  runner/python_target.py              # WS1: module:function target
   ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
   ingestion/otlp_json.py               # WS7: OTLP-JSON mapper
@@ -218,7 +218,7 @@ rather than replaced.
 | --- | --- | --- |
 | `openai_compatible` (exists) | `messages` including system prompt, per-target base-URL **env name**, `seed`, `top_p`, `max_tokens` sent explicitly | Drop the single global `LLM_RELIABILITY_OPENAI_BASE_URL` once targets exist. Strip `reasoning_content` before scoring. |
 | `http` (new, P1) | URL, method, headers, body template with `{{prompt}}` slot; extraction by a small JSONPath subset for `output`, `contexts`, `tool_calls`; bearer, API-key header, basic auth from env names; CA bundle path and mTLS paths; timeout; retry only on 429, network errors and 502/503/504 with backoff; `validate_status` (default 2xx only); per-target concurrency semaphore | **No user-supplied code is executed on the server.** A shape mismatch error names the expected shape and quotes a snippet of the received body. Falsy values (`0`, `""`) are kept, not dropped. Secrets are referenced by env-var name and never persisted resolved. |
-| `python` (P2) | `module:function(prompt, options, context) -> dict` returning the normalized fields | Runs in the tester's process. Document that it is trusted local code from the client's own config. |
+| `python` (done) | `module:function(prompt, options)` returning text or a dict with `output`, `contexts`, `tool_calls` | Runs in the tester's process: trusted local code from the client's own config. No `context` argument, because a case has nothing to put in it. The job timeout is enforced from a thread, which cannot stop the call itself. |
 
 Ponytail: JSONPath subset (dotted keys and array indices). Ceiling: filters and
 expressions. Upgrade path: a JSONPath library only when a client's response shape needs it.
@@ -562,7 +562,8 @@ app and runs the demo job.
 | Done | CI recipes in the runbook, quarantine list, per-case flip rate | WS4 |
 | Done | WS7 OTLP-JSON import | WS2 (`status`) |
 | Done | WS8 offline bundle | WS0 |
-| P2 | `python` and `exec` targets (open question 1); container image and signing on request | WS1, WS8 |
+| Done | `python` target | WS1 |
+| Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
 Docs to update with the work: `README.md` (trust boundary now says "standalone, loopback by
@@ -585,10 +586,8 @@ config reference, offline install).
 
 ## 6. Open questions (only what is genuinely undecided)
 
-1. **Python target in the first release?** The report ranks it P2. A client with a
-   non-HTTP RAG or agent system needs it on day one; one with an HTTP API does not.
-   *Recommended:* ship `openai_compatible` and `http` first, `python` right after, unless
-   the first pilot client has no HTTP surface.
+1. **Python target in the first release?** Decided on 2026-12-22: yes, built; `exec` waits for a
+   client that needs it.
 2. **Where does the baseline for the gate live by default?** *Recommended:* a committed
    `baseline/run.json`, reviewable like code; a main-branch CI artifact is the zero-file
    alternative and is documented too.

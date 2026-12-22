@@ -79,7 +79,7 @@ def resolve_execution_mode(provider: str, mode: str) -> Literal["mock", "real_lo
     normalized_provider = provider.strip().lower()
     normalized_mode = mode.strip().lower()
 
-    if normalized_provider in {"openai_compatible", "http"}:
+    if normalized_provider in {"openai_compatible", "http", "python"}:
         return "real_api"
 
     if normalized_provider in {"ollama", "local"}:

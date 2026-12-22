@@ -12,6 +12,7 @@ from llm_reliability_analytics.runner.llm_client import (
 from llm_reliability_analytics.runner.mock_client import MockLLMClient
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient, resolve_endpoint
+from llm_reliability_analytics.runner.python_target import build_python_client
 
 MockMode = Literal["deterministic", "semi_random"]
 
@@ -33,6 +34,12 @@ def build_llm_client(
         if target is None or target.http is None:
             raise ValueError("provider http needs its configured target.")
         return build_http_client(target, timeout_seconds)
+
+    if provider == "python":
+        if target is None:
+            raise ValueError("provider python needs its configured target.")
+        options = {"temperature": temperature, "max_tokens": max_output_tokens, "top_p": top_p, "timeout": timeout_seconds}
+        return build_python_client(target, options, timeout_seconds)
 
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
 

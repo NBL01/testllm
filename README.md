@@ -79,6 +79,8 @@ To choose between several models, open **Advisor** (`/advisor`): it runs each ca
 | `mock-failing` | Simulated per-attempt generation errors for verifying failure traces and exports. |
 | `ollama` / `local` | Native Ollama API at `127.0.0.1:11434`. Install models with `ollama pull <model>` and verify with `ollama list` (`GET /models` reports discovery status). |
 | `openai_compatible` | `POST {base}/chat/completions` on vLLM, LM Studio, OpenAI, OpenRouter, or Ollama `/v1`. Model names are free text. |
+| `http` (config target only) | Your own JSON API (a RAG service, an agent), described by a request template and response paths in `llmrel.yaml`. |
+| `python` (config target only) | Your own Python function, named in `llmrel.yaml` and run inside the tester's process, for systems with no HTTP API. |
 
 For `openai_compatible`, configure the server environment (never the browser):
 - `LLM_RELIABILITY_OPENAI_BASE_URL` (default `http://127.0.0.1:11434/v1`)

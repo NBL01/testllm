@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-Provider = Literal["mock", "ollama", "local", "openai_compatible", "http"]
+Provider = Literal["mock", "ollama", "local", "openai_compatible", "http", "python"]
 Temperature = Annotated[float, Field(ge=0)]
 MaxOutputTokens = Annotated[int, Field(ge=1, le=1024)]
 TimeoutSeconds = Annotated[float, Field(ge=5.0, le=300.0)]
@@ -145,6 +145,11 @@ class HttpTarget(_Section):
         return self
 
 
+class PythonTarget(_Section):
+    callable: str = Field(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*:[A-Za-z_]\w*$", description="module:function")
+    path: str = Field(default=".", min_length=1, description="Directory added to the import path; relative to the config file.")
+
+
 class TargetConfig(_Section):
     id: Slug
     provider: Provider
@@ -153,6 +158,7 @@ class TargetConfig(_Section):
     base_url: str | None = None
     api_key_env: EnvName | None = None
     http: HttpTarget | None = Field(default=None, validate_default=True)
+    python: PythonTarget | None = Field(default=None, validate_default=True)
 
     @field_validator("base_url", "api_key_env")
     @classmethod
@@ -166,14 +172,14 @@ class TargetConfig(_Section):
     def _plain_url(cls, value: str | None) -> str | None:
         return _plain_http_url(value)
 
-    @field_validator("http")
+    @field_validator("http", "python")
     @classmethod
-    def _http_only_for_http(cls, value: HttpTarget | None, info: ValidationInfo) -> HttpTarget | None:
-        provider = info.data.get("provider")
-        if provider == "http" and value is None:
-            raise ValueError("required for provider http")
-        if provider not in (None, "http") and value is not None:
-            raise ValueError("http is only valid for provider http")
+    def _block_matches_provider(cls, value: HttpTarget | PythonTarget | None, info: ValidationInfo) -> HttpTarget | PythonTarget | None:
+        provider, block = info.data.get("provider"), info.field_name
+        if provider == block and value is None:
+            raise ValueError(f"required for provider {block}")
+        if provider not in (None, block) and value is not None:
+            raise ValueError(f"{block} is only valid for provider {block}")
         return value
 
 

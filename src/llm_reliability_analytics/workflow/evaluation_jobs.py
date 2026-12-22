@@ -25,6 +25,7 @@ from llm_reliability_analytics.models.domain import TestCase, TestResult
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.http_target import build_http_client
+from llm_reliability_analytics.runner.python_target import build_python_client
 from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
 from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection
@@ -231,13 +232,15 @@ def _resolve_target(target_id: str | None) -> tuple[RunConfig | None, TargetConf
 def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
     config, target = _resolve_target(payload.target_id)
     if config is None or target is None:
-        if payload.provider == "http":
-            raise ValueError("provider http is only available through a configured target; pass target_id.")
+        if payload.provider in {"http", "python"}:
+            raise ValueError(f"provider {payload.provider} is only available through a configured target; pass target_id.")
         return payload
     if target.provider == "openai_compatible":
         resolve_endpoint(target)  # fails early on a missing key; the resolved key is discarded
     elif target.provider == "http":
         build_http_client(target)  # fails early on a missing secret or unreadable TLS file; the client is discarded
+    elif target.provider == "python":
+        build_python_client(target)  # fails early on a wrong module or function name
     defaults = {name: value for name, value in config.defaults.job_fields().items() if name not in payload.model_fields_set}
     return payload.model_copy(update={**defaults, "provider": target.provider, "model_name": target.model,
                                       "model_version": payload.model_version or target.model_version})
@@ -567,7 +570,7 @@ def _execution_target(provider: str) -> tuple[str, Literal["mock", "real_local",
     """Stored run provider and execution mode for a job provider."""
     if provider in {"ollama", "local"}:
         return "ollama", "real_local"
-    if provider in {"openai_compatible", "http"}:
+    if provider in {"openai_compatible", "http", "python"}:
         return provider, "real_api"
     return "mock", "mock"
 
@@ -833,7 +836,7 @@ def _validate_model_version(version: str) -> None:
 
 
 def _validate_model_choice(provider: str, model_name: str) -> None:
-    if provider not in {"mock", "ollama", "local", "openai_compatible", "http"}:
+    if provider not in {"mock", "ollama", "local", "openai_compatible", "http", "python"}:
         raise ValueError(f"Unsupported provider: {provider}")
     if provider == "mock" and model_name not in {"mock-baseline", "mock-noisy", "mock-failing"}:
         raise ValueError("Unsupported mock model.")

@@ -234,7 +234,7 @@ def _run_prepared_test_cases(
 ) -> RunBatchWorkflowResult:
     effective_mock_mode = mode if mode is not None else mock_mode
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
-    normalized_provider = "http" if provider == "http" else {"real_local": "ollama", "real_api": "openai_compatible"}.get(execution_mode, "mock")
+    normalized_provider = provider if provider in {"http", "python"} else {"real_local": "ollama", "real_api": "openai_compatible"}.get(execution_mode, "mock")
     # A remote model has no safe default: an empty name is rejected by the client factory.
     resolved_model_name = (model_name or "").strip() or (
         DEFAULT_LOCAL_MODEL if execution_mode == "real_local" else "" if execution_mode == "real_api" else "mock-baseline"

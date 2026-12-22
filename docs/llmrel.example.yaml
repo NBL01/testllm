@@ -28,6 +28,11 @@ targets:
   #     # client_cert: /etc/llmrel/client.pem             # absolute paths; client_key needs client_cert
   #     # client_key: /etc/llmrel/client.key
   #     # validate_status: [200]                          # default: any 2xx
+  # A system with no HTTP API: a Python function called in the tester's own process. See "python targets" in the runbook.
+  # - id: support-agent
+  #   provider: python
+  #   model: support-agent        # label of the system under test
+  #   python: {callable: "my_adapter:answer", path: .}   # my_adapter.py next to this file; def answer(prompt, options)
 defaults:
   temperature: 0
   max_tokens: 128

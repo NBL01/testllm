@@ -13,6 +13,7 @@ from llm_reliability_analytics.runner.http_target import HttpTargetClient
 from llm_reliability_analytics.runner.llm_client import BaseLLMClient
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient
+from llm_reliability_analytics.runner.python_target import PythonTargetClient
 
 TIMEOUT_SECONDS = 5.0
 TEXT_LIMIT = 200
@@ -108,8 +109,9 @@ def _openai_compatible(probe: _Probe, base_url: str, model: str) -> tuple[dict[s
 
 def probe_fingerprint(client: BaseLLMClient, target: TargetConfig | None) -> dict[str, Any] | None:
     """Server kind and build details for a real provider; None for the mock."""
-    if isinstance(client, HttpTargetClient):
-        probe, listed, native, model = _Probe(), {"server_kind": "http"}, {}, client.model_name
+    if isinstance(client, HttpTargetClient | PythonTargetClient):
+        kind = "http" if isinstance(client, HttpTargetClient) else "python"
+        probe, listed, native, model = _Probe(), {"server_kind": kind}, {}, client.model_name
     elif isinstance(client, OllamaLLMClient):
         probe, model = _Probe(), client.model_name
         listed, native = {"server_kind": "ollama"}, _ollama(probe, client.base_url.rstrip("/"), model)
