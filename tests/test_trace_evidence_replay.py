@@ -5,6 +5,7 @@ import pytest
 from llm_reliability_analytics.datasets.trace_loader import load_trace_replay_test_cases
 from llm_reliability_analytics.models.domain import TestCase as Case, TestResult as Result
 from llm_reliability_analytics.oracles.engine import evaluate_with_oracle
+from llm_reliability_analytics.storage.db import initialize_schema
 from llm_reliability_analytics.storage.duckdb_store import insert_batch_results, upsert_test_cases
 from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run, fetch_traces_page
 
@@ -80,6 +81,7 @@ def test_incomplete_evidence_never_silently_falls_back(updates):
 
 
 def test_trace_without_result_snapshot_is_visible_but_not_replayable():
+    initialize_schema()
     capture_traces_for_run([result()])
     _, traces = fetch_traces_page(run_id="run")
     assert traces[0]["expected_answer"] is None

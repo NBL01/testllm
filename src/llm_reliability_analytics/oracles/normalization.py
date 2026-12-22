@@ -1,12 +1,9 @@
-import re
+import unicodedata
 
 
 def normalize_answer(value: str | None) -> str:
-    """Normalize free-text answers for stable comparison and reporting."""
+    """Lower-case text and keep only letters, marks and digits of any script, separated by single spaces."""
     if value is None:
         return ""
-
-    normalized = value.strip().lower()
-    normalized = re.sub(r"[^a-z0-9\s]+", " ", normalized)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    return normalized
+    text = unicodedata.normalize("NFC", value).lower()
+    return " ".join("".join(char if unicodedata.category(char)[0] in "LMN" else " " for char in text).split())

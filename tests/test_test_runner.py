@@ -1,3 +1,5 @@
+import time
+
 from llm_reliability_analytics.models.domain import TestCase as DomainTestCase
 from llm_reliability_analytics.runner.mock_client import MockLLMClient
 from llm_reliability_analytics.runner.test_runner import TestRunner as BatchRunner
@@ -121,3 +123,13 @@ def test_each_repeat_gets_its_own_deterministic_seed() -> None:
     client.seeds.clear()
     BatchRunner(llm_client=client).run(cases[:1], run_id="r", repeats_per_case=2)
     assert client.seeds == [None, None]
+
+
+def test_latency_without_a_provider_value_is_wall_clock_milliseconds() -> None:
+    class SlowClient(MockLLMClient):
+        def generate(self, prompt: str) -> str:
+            time.sleep(0.05)
+            return "ok"
+
+    case = DomainTestCase(id="c", category="x", difficulty="easy", oracle_type="exact_match", prompt="q", expected_answer="ok")
+    assert 50 <= BatchRunner(SlowClient()).run([case])[0].latency_ms < 5000

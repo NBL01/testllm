@@ -45,7 +45,6 @@ def capture_traces_for_run(results: list[TestResult]) -> int:
     if not results:
         return 0
 
-    initialize_schema()
     created_at = datetime.now(timezone.utc)
     rows = [
         (

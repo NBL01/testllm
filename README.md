@@ -192,9 +192,9 @@ Example JSONL row:
 
 | `oracle_type` | How it grades | Common `metadata` options |
 | --- | --- | --- |
-| `exact_match` | Normalizes whitespace/casing/punctuation and checks exact match, phrase containment, or bare numeric equivalence. | `strict_output`, `strict_exact`, `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
+| `exact_match` | Normalizes whitespace/casing/punctuation in any alphabet and checks exact match, phrase containment, or bare numeric equivalence. Symbols are ignored, so `C++` equals `C`: use `regex_match` when they matter. | `strict_output`, `strict_exact`, `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
 | `keyword_match` | Checks whether normalized keywords appear in the normalized output (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
-| `numeric_tolerance` | Parses a numeric value from output and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `strict_output`, `valid_answers` |
+| `numeric_tolerance` | Parses the first number from the output (`1,234.5` is one number; a decimal comma is not supported) and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `strict_output`, `valid_answers` |
 | `json_schema` | Parses output with `json.loads` and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
 | `regex_match` | Runs `re.search` against patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
 | `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6` in job runs / `0.7` direct), `valid_answers` |

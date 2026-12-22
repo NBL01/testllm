@@ -124,8 +124,8 @@ function JobDetail({ jobId }: { jobId: string }) {
   const targets = optionsResource.data?.targets ?? [];
   const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
     : (targets.find(target => target.id !== job?.target_id) ?? targets[0])?.id ?? "";
-  // Results are written when a run ends, so there is no evidence to fetch while it executes.
-  const reviewKey = job?.linked_run_id && !["queued", "running"].includes(job.status) ? `${jobId}:${job.linked_run_id}` : null;
+  // Evidence is reviewed once the run ends; a run that failed before its first attempt has none (attempts is null).
+  const reviewKey = job?.linked_run_id && job.attempts !== null && !["queued", "running"].includes(job.status) ? `${jobId}:${job.linked_run_id}` : null;
   const reviewPoll = action || poll ? 3000 : 0;
   const reviewRevision = `${reviewKey}:${job?.status}`;
   const summaryResource = useRemoteResource(reviewKey ? `${reviewRevision}:summary` : null, () => getJobSummary(jobId), refresh, reviewPoll);

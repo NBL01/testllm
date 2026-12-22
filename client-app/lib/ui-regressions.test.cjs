@@ -58,6 +58,14 @@ function renderDetail(reportPayload, failures = {}, jobPatch = {}, options = nul
   return renderToStaticMarkup(React.createElement(Page));
 }
 
+test('a job that failed before its first attempt shows its reason and requests no evidence', () => {
+  const failed = { status: 'failed', attempts: null, failure_reason: 'connection refused' };
+  const html = renderDetail(report, { report: 'Run not found' }, failed);
+  assert.match(html, /connection refused/);
+  assert.doesNotMatch(html, /Run not found/);
+  assert.match(renderDetail(report, { report: 'Run not found' }, { ...failed, attempts: 3 }), /Run not found/);
+});
+
 test('detail route reads the job id from the query string', () => {
   const { default: Page } = loadSource('../app/jobs/detail/page.tsx', {
     '@/lib/api': {}, '@/lib/apiClient': {},

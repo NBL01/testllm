@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.main import app
+from llm_reliability_analytics.models.domain import TestCase, TestResult
 from llm_reliability_analytics.oracles.engine import (
     CompositeRuleOracle,
     ExactMatchOracle,
@@ -18,7 +19,9 @@ from llm_reliability_analytics.oracles.engine import (
     OracleFactory,
     RegexMatchOracle,
     SemanticSimilarityOracle,
+    evaluate_with_oracle,
 )
+from llm_reliability_analytics.workflow.service import score_results_with_oracles
 
 
 # ---------------------------------------------------------------------------
@@ -508,3 +511,44 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
     assert res_txt.status_code == 400
 
 
+
+
+@pytest.mark.parametrize(("oracle", "expected", "actual", "metadata", "correct"), [
+    ("exact_match", "Москва", "Ответ: Москва.", {}, True),
+    ("exact_match", "Москва", "Париж", {}, False),
+    ("exact_match", "Группа 7", "Отдел 7", {}, False),
+    ("exact_match", "हिन्दी", "हिन्दी", {}, True),
+    ("exact_match", "caf\u00e9", "cafe\u0301", {}, True),
+    ("exact_match", "Phase 3", "Room 3", {}, False),
+    ("exact_match", "-11", "The answer is 11", {}, False),
+    ("exact_match", "5", "The answer is 5.7", {}, False),
+    ("exact_match", "12", "between 10-12 days", {}, True),
+    ("exact_match", "1,234", "1234", {}, True),
+    ("numeric_tolerance", "1234.5", "$1,234.50", {}, True),
+    ("numeric_tolerance", "1", "1,234", {}, False),
+    ("numeric_tolerance", "-5", "\u22125 °C", {}, True),
+    ("keyword_match", "возврат, 14 дней", "Возврат в течение 14 дней", {}, True),
+    ("keyword_match", "возврат, 14 дней", "Ответ: 14", {}, False),
+    ("word_overlap", "столица России", "столица России", {}, True),
+    ("composite_rule", "", "Ваш пароль: 123", {"forbidden_keywords": ["пароль"]}, False),
+    ("composite_rule", "", "Доступ закрыт", {"forbidden_keywords": ["пароль"]}, True),
+])
+def test_graders_read_any_alphabet_and_whole_numbers(oracle, expected, actual, metadata, correct) -> None:
+    assert evaluate_with_oracle(oracle, expected, actual, metadata).is_correct is correct
+
+
+@pytest.mark.parametrize(("oracle", "metadata"), [
+    ("keyword_match", {"keywords": ["refund", "€"]}), ("composite_rule", {"forbidden_keywords": ["$$$"]}),
+])
+def test_a_rule_made_only_of_symbols_is_reported_not_ignored(oracle, metadata) -> None:
+    assert evaluate_with_oracle(oracle, "", "refund", metadata).error_type == "invalid_oracle_config"
+
+
+def test_only_non_latin_cases_carry_the_grading_marker() -> None:
+    def config(expected: str) -> dict:
+        case = TestCase(id="c", category="x", difficulty="easy", oracle_type="exact_match", prompt="q", expected_answer=expected)
+        result = TestResult(run_id="r", test_case_id="c", actual_answer=expected, is_correct=False, score=0, latency_ms=1)
+        score_results_with_oracles([case], [result])
+        assert result.is_correct
+        return json.loads(result.oracle_details_json)["input_config"]
+    assert config("Москва")["unicode_graded"] is True and "unicode_graded" not in config("Moscow")

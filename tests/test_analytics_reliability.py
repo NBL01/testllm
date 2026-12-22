@@ -1,6 +1,6 @@
 import pytest
 
-from llm_reliability_analytics.analytics.reliability import compute_reliability_report
+from llm_reliability_analytics.analytics.reliability import compute_reliability_report, t_critical_95
 from llm_reliability_analytics.models.domain import TestResult as DomainTestResult
 
 
@@ -69,3 +69,7 @@ def test_pass_at_k_and_pass_hat_k_are_per_case_and_only_for_uniform_repeats() ->
     assert (single.repeat_k, single.pass_at_k, single.pass_hat_k, single.schema_pass_rate) == (None, None, None, None)
     partial = compute_reliability_report(results[:5], run_id="run-p")   # "b" has only 2 attempts
     assert partial.pass_hat_k is None
+
+
+def test_t_critical_above_the_table_matches_reference_values() -> None:
+    assert [round(t_critical_95(df), 2) for df in (31, 60, 120)] == [2.04, 2.0, 1.98]

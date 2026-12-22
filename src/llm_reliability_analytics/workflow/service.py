@@ -395,6 +395,9 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         if oracle_type in {"numeric_tolerance", "exact_match"} and metadata.get("strict_output"):
             # Provenance: earlier runs ignored strict_output, so their evidence must not compare as equal.
             metadata["strict_output_enforced"] = True
+        if not json.dumps([test_case.expected_answer, test_case.metadata], ensure_ascii=False).isascii():
+            # Provenance: earlier runs dropped non-Latin text when grading, so their evidence must not compare as equal.
+            metadata["unicode_graded"] = True
 
         # If generation failed, keep that failure trace and skip oracle execution.
         if result.error_type is not None and not (result.actual_answer or "").strip():

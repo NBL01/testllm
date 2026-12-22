@@ -230,7 +230,8 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
     if not results:
         return 0
 
-    initialize_schema()
+    if finalize:  # single attempts of a running job arrive here; the run already prepared the schema
+        initialize_schema()
     run_id = results[0].run_id
     with transaction_connection() as conn:
 

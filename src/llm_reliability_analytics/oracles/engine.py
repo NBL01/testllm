@@ -84,7 +84,15 @@ class ExactMatchOracle(BaseOracle):
                 },
             )
 
-        matched_candidate = next((candidate for candidate in normalized_candidates if actual_normalized == candidate), None)
+        if expected_numbers and all(value is not None for value in expected_numbers):
+            # Text matching drops signs and decimal points, so a number must also occur in the answer as a number.
+            found = _numbers(actual_answer or "")
+            text_candidates = [normalize_answer(answer) for answer, value in zip(valid_answers, expected_numbers)
+                               if any(abs(value - number) <= number_tolerance for number in found)]
+        else:
+            text_candidates = normalized_candidates
+
+        matched_candidate = next((candidate for candidate in text_candidates if actual_normalized == candidate), None)
         if matched_candidate is not None:
             return OracleEvaluation(
                 is_correct=True,
@@ -104,7 +112,7 @@ class ExactMatchOracle(BaseOracle):
             contained_candidate = next(
                 (
                     candidate
-                    for candidate in normalized_candidates
+                    for candidate in text_candidates
                     if _contains_normalized_phrase(actual_normalized, candidate)
                 ),
                 None,
@@ -141,7 +149,8 @@ class ExactMatchOracle(BaseOracle):
                 )
 
         actual_value = _parse_number(actual_answer or "")
-        numeric_candidates = [value for value in (_parse_number(candidate) for candidate in valid_answers) if value is not None]
+        numeric_candidates = [value for value in (_parse_number(answer) for answer in valid_answers if not any(char.isalpha() for char in answer))
+                              if value is not None]
         if actual_value is not None and numeric_candidates:
             closest_expected = min(numeric_candidates, key=lambda value: abs(value - actual_value))
             difference = abs(closest_expected - actual_value)
@@ -287,14 +296,14 @@ class KeywordMatchOracle(BaseOracle):
         raw_keywords = metadata.get("keywords")
         if not raw_keywords:
             raw_keywords = [keyword.strip() for keyword in expected_answer.replace("||", ",").split(",") if keyword.strip()]
-        keywords = [normalize_answer(str(keyword)) for keyword in raw_keywords if normalize_answer(str(keyword))]
+        keywords = [normalize_answer(str(keyword)) for keyword in raw_keywords if str(keyword).strip()]
 
-        if not keywords:
+        if not keywords or "" in keywords:
             return OracleEvaluation(
                 is_correct=False,
                 score=0.0,
                 error_type="invalid_oracle_config",
-                explanation="No keywords provided.",
+                explanation="Provide keywords that contain a letter or a digit.",
                 details={
                     "required_keywords": [],
                     "found_keywords": [],
@@ -553,12 +562,21 @@ class CompositeRuleOracle(BaseOracle):
         actual_normalized = normalize_answer(actual_text)
         flags = re.IGNORECASE if metadata.get("ignore_case", True) else 0
 
-        must_contain = [normalize_answer(value) for value in metadata.get("must_contain", []) if normalize_answer(value)]
-        forbidden_keywords = [normalize_answer(value) for value in metadata.get("forbidden_keywords", []) if normalize_answer(value)]
+        must_contain = [normalize_answer(value) for value in metadata.get("must_contain", []) if value.strip()]
+        forbidden_keywords = [normalize_answer(value) for value in metadata.get("forbidden_keywords", []) if value.strip()]
         regex_constraints = [str(pattern).strip() for pattern in metadata.get("regex_constraints", []) if str(pattern).strip()]
 
         if not must_contain and expected_answer.strip():
-            must_contain = [normalize_answer(part) for part in expected_answer.split("||") if normalize_answer(part)]
+            must_contain = [normalize_answer(part) for part in expected_answer.split("||") if part.strip()]
+
+        if "" in must_contain + forbidden_keywords:
+            return OracleEvaluation(
+                is_correct=False,
+                score=0.0,
+                error_type="invalid_oracle_config",
+                explanation="must_contain and forbidden_keywords need a letter or a digit; use regex_constraints for symbols.",
+                details={"must_contain": must_contain, "forbidden_keywords": forbidden_keywords},
+            )
 
         must_hits = [keyword for keyword in must_contain if keyword in actual_normalized]
         must_misses = [keyword for keyword in must_contain if keyword not in must_hits]
@@ -664,10 +682,13 @@ def _parse_number(value: str) -> float | None:
     try:
         return float(value.strip())
     except (AttributeError, ValueError):
-        number_match = re.search(r"-?\d+(\.\d+)?", str(value))
-        if number_match is None:
-            return None
-        return float(number_match.group(0))
+        return next(iter(_numbers(str(value))), None)
+
+
+def _numbers(text: str) -> list[float]:
+    """Numbers in reading order; "1,234.5" is one number, and the hyphen in "10-12" or "ORD-7" is not a sign."""
+    matches = re.findall(r"(?:(?<!\w)-)?(?:\d{1,3}(?:,\d{3})+(?![\d,])|\d+)(?:\.\d+)?", text.replace("\u2212", "-"))
+    return [float(match.replace(",", "")) for match in matches]
 
 
 def _extract_valid_answers(expected_answer: str, metadata: dict[str, Any]) -> list[str]:
@@ -685,17 +706,13 @@ def _extract_valid_answers(expected_answer: str, metadata: dict[str, Any]) -> li
 
 
 def _token_overlap_score(expected: str, actual: str) -> float:
-    expected_tokens = set(_tokenize(expected))
-    actual_tokens = set(_tokenize(actual))
+    expected_tokens = set(expected.split())
+    actual_tokens = set(actual.split())
     if not expected_tokens and not actual_tokens:
         return 1.0
     if not expected_tokens or not actual_tokens:
         return 0.0
     return len(expected_tokens.intersection(actual_tokens)) / len(expected_tokens.union(actual_tokens))
-
-
-def _tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
 
 
 def _contains_normalized_phrase(text: str, phrase: str) -> bool:
