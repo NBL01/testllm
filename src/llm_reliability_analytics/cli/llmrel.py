@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import xml.etree.ElementTree as ET
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +21,10 @@ from llm_reliability_analytics.reporting.markdown import append_job_context, ren
 from llm_reliability_analytics.workflow.evaluation_jobs import (
     EmptyDatasetError,
     EvaluationJobCreate,
+    RecorderAddressError,
     create_job,
     get_run_evidence,
+    recorder_server,
     run_job,
 )
 from llm_reliability_analytics.workflow.service import run_report_workflow
@@ -62,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--min-pass-rate", type=float)
     run.add_argument("--min-effect", type=float, default=0.10)
     run.add_argument("--fail-on-inconclusive", action="store_true")
+    run.add_argument("--recorder-port", type=int, default=8000, help="Where targets with recorder_upstream reach the recorder (default: 8000).")
+    run.add_argument("--recorder-host", default="127.0.0.1")
     traces = commands.add_parser("import-traces", help="Turn an OTLP-JSON trace export into draft test cases.")
     traces.add_argument("file", type=Path, help="OTLP-JSON document, or the Collector file exporter's JSONL.")
     traces.add_argument("--out", required=True, type=Path, help="New JSONL dataset to write; an existing file is never overwritten.")
@@ -206,6 +211,15 @@ def _execute(args: argparse.Namespace) -> int:
         config = load_config(args.config)
     except ConfigError as exc:
         raise _Exit(EXIT_USAGE, str(exc)) from exc
+    recorded = any(target.recorder_upstream for target in config.targets if args.target in (None, target.id))
+    try:
+        with recorder_server(args.recorder_host, args.recorder_port) if recorded else nullcontext():
+            return _execute_config(args, config)
+    except RecorderAddressError as exc:
+        raise _Exit(EXIT_USAGE, str(exc)) from exc
+
+
+def _execute_config(args: argparse.Namespace, config: RunConfig) -> int:
     if args.target is None and len(config.targets) > 1:
         return _execute_study(args, config)
     dataset = _select(config.datasets, args.dataset, "dataset")

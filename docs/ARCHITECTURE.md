@@ -135,6 +135,7 @@ The live OpenAPI schema at `/docs` is the exact route/parameter reference.
 | Studies and guide | `/studies`, `/studies/{study_id}`, `/studies/{study_id}/start`, `/guide` |
 | Queue operations | `/evaluation-jobs/process-queue`, `/evaluation-jobs/queue/stats` |
 | Job evidence | Summary, failed-cases, traces, report, client-report under `/evaluation-jobs/{job_id}` |
+| Recorder (pass-through to the model server of a target) | `/recorder/{target_id}/...` |
 | Grade saved answers again | `POST /evaluation-jobs/{job_id}/regrade` |
 | Complete CSV | `/evaluation-jobs/{job_id}/failed-cases.csv` |
 | Comparison | POST `/internal/metrics/compare` (409 lists eligibility issues) |

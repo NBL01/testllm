@@ -93,6 +93,7 @@ src/llm_reliability_analytics/
   models/config.py                     # WS2: RunConfig and the job bounds shared with EvaluationJobCreate (source of the JSON Schema)
   runner/http_target.py                # WS1: HTTP template target (result: LLMGeneration raw/contexts/tool_calls)
   runner/python_target.py              # WS1: module:function target
+  runner/recorder.py                   # WS9: pass-through to the model server, reads tool calls
   ingestion/config_loader.py           # WS2: YAML loader, file:line errors
   cli/llmrel.py                        # WS0/WS4: llmrel serve, llmrel run (gate)
   ingestion/otlp_json.py               # WS7: OTLP-JSON mapper
@@ -548,6 +549,34 @@ non-root image, `docker save`, key-based cosign.
 **Acceptance:** an offline install in a clean container with networking disabled starts the
 app and runs the demo job.
 
+### WS9: Connecting without an adapter
+
+The adapter was the hardest part of a trial with an open source agent system (28 lines of code
+to report its steps). Three layers, each optional and on top of the one before:
+
+| Layer | What the client does | What it shows | Drawbacks |
+| --- | --- | --- | --- |
+| 1. Answers | Names the address and shape of their API | Final answer | Right answers for wrong reasons stay hidden |
+| 2. Recorder (**done**) | Points their system's model address at the tester | Tools the model asked for | Test copy only; no sources, no proof a tool succeeded; model calls fail while the tester is off |
+| 3. Telemetry | Turns on the OpenTelemetry export they already have | Tools, sources and steps the framework reports | Tool arguments are off by default; attribute names still change |
+
+**Recorder (done).** `recorder_upstream` on `http` and `python` targets, `/recorder/<target id>` on
+the same server, and for the length of a run in `llmrel run`. Attempts run one at a time, so no run
+id is needed. Ceiling: a shared test system, or an agent that goes on after a timeout. Upgrade
+path: a run id in the model address.
+
+**Connection screen (next).** Opened when no system is connected yet, and from the menu later. It
+shows the three layers as switches, each with one line on what it adds and one on its drawbacks,
+the exact address to copy for the chosen system, and a check that says which layers really
+deliver (model calls seen, tools seen, sources seen). D2 stays: the screen produces the config
+text and never sends an address or key to the server; how that text reaches the config file is
+an open question.
+
+**Live telemetry (after the screen).** A JSON `/v1/traces` endpoint on the existing OTLP parser.
+
+Not planned: kernel-level tracing (needs root and Linux), agent protocols (A2A, AG-UI) until a
+client uses one.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -563,8 +592,11 @@ app and runs the demo job.
 | Done | WS7 OTLP-JSON import | WS2 (`status`) |
 | Done | WS8 offline bundle | WS0 |
 | Done | `python` target | WS1 |
+| Done | WS9 recorder | WS1 |
+| Next | WS9 connection screen | WS9 recorder |
+| Then | WS9 live telemetry (JSON) | WS7 |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
-| Defer | Live OTLP receiver; emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
+| Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
 Docs to update with the work: `README.md` (trust boundary now says "standalone, loopback by
 default"; install from the wheel), `docs/ARCHITECTURE.md` (product boundary sentence, which
@@ -580,7 +612,7 @@ config reference, offline install).
 - executing user-supplied code strings in the server (the Python target runs a module the
   client's own config names, in the client's own process)
 - LLM-judge scoring, red-team generation, logprob metrics
-- live OTLP receiver, emitting spans, single-file binaries
+- emitting spans, single-file binaries
 - billing, token and cost reporting (so cost is not an advisor criterion yet)
 - Postgres, parallel provider calls
 
@@ -610,3 +642,6 @@ config reference, offline install).
    beside its text rule (`oracles/steps.py`). Steps a target does not report fail as
    `steps_not_recorded`. Ceiling: one prompt per case, and one call can satisfy several
    required entries. Upgrade path: cases with several turns.
+8. **How does the connection screen save its result?** D2 keeps addresses and keys out of UI
+   requests. *Recommended:* the screen writes text to copy into `llmrel.yaml`. The alternative,
+   the server writing its own config file, is easier for the user but changes D2.

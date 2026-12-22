@@ -14,6 +14,7 @@ from llm_reliability_analytics.runner.llm_client import BaseLLMClient
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient
 from llm_reliability_analytics.runner.python_target import PythonTargetClient
+from llm_reliability_analytics.runner.recorder import RecordedClient
 
 TIMEOUT_SECONDS = 5.0
 TEXT_LIMIT = 200
@@ -109,6 +110,8 @@ def _openai_compatible(probe: _Probe, base_url: str, model: str) -> tuple[dict[s
 
 def probe_fingerprint(client: BaseLLMClient, target: TargetConfig | None) -> dict[str, Any] | None:
     """Server kind and build details for a real provider; None for the mock."""
+    if isinstance(client, RecordedClient):
+        client = client.inner
     if isinstance(client, HttpTargetClient | PythonTargetClient):
         kind = "http" if isinstance(client, HttpTargetClient) else "python"
         probe, listed, native, model = _Probe(), {"server_kind": kind}, {}, client.model_name
@@ -123,7 +126,7 @@ def probe_fingerprint(client: BaseLLMClient, target: TargetConfig | None) -> dic
     native = {name: value for name, value in native.items() if value is not None}
     facts = {**listed, **native, "model_as_sent": model, "weak": not native}
     if target is not None:
-        definition = json.dumps(target.model_dump(mode="json", exclude={"id", "model_version"}), sort_keys=True, separators=(",", ":"))
+        definition = json.dumps(target.model_dump(mode="json", exclude={"id", "model_version", "recorder_upstream"}), sort_keys=True, separators=(",", ":"))
         facts["target_sha256"] = hashlib.sha256(definition.encode()).hexdigest()
     if probe.errors:
         facts["probe_errors"] = probe.errors

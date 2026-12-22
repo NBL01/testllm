@@ -13,6 +13,7 @@ from llm_reliability_analytics.runner.mock_client import MockLLMClient
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient, resolve_endpoint
 from llm_reliability_analytics.runner.python_target import build_python_client
+from llm_reliability_analytics.runner.recorder import RecordedClient, recorder_for
 
 MockMode = Literal["deterministic", "semi_random"]
 
@@ -33,13 +34,13 @@ def build_llm_client(
     if provider == "http":
         if target is None or target.http is None:
             raise ValueError("provider http needs its configured target.")
-        return build_http_client(target, timeout_seconds)
+        return _recorded(build_http_client(target, timeout_seconds), target, timeout_seconds)
 
     if provider == "python":
         if target is None:
             raise ValueError("provider python needs its configured target.")
         options = {"temperature": temperature, "max_tokens": max_output_tokens, "top_p": top_p, "timeout": timeout_seconds}
-        return build_python_client(target, options, timeout_seconds)
+        return _recorded(build_python_client(target, options, timeout_seconds), target, timeout_seconds)
 
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
 
@@ -74,3 +75,7 @@ def build_llm_client(
 
     # mock-baseline and other direct-run labels keep the caller's mock settings.
     return MockLLMClient(mode=mock_mode, seed=seed, failure_rate=failure_rate)
+
+
+def _recorded(client: BaseLLMClient, target: TargetConfig, timeout_seconds: float) -> BaseLLMClient:
+    return RecordedClient(client, recorder_for(target.id), timeout_seconds) if target.recorder_upstream else client

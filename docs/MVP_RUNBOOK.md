@@ -426,6 +426,24 @@ example in `docs/llmrel.example.yaml`.
   `?include_target_result=true`; `run.json` never contains them. The bodies hold whatever your
   API returned, including retrieved documents, so treat the database file accordingly.
 
+### The recorder (tool calls without an adapter)
+
+`recorder_upstream` on an `http` or `python` target is the base address of the model server the
+system uses today. The system then uses `<tester address>/recorder/<target id>` instead; the rest
+of the path is appended to `recorder_upstream`, so put `/v1` in one of the two, not both.
+
+- `llmrel serve` and any other start of the API always serve the recorder. `llmrel run` opens it only
+  for the run, on `--recorder-host` and `--recorder-port` (default `127.0.0.1:8000`).
+- A system in a container or on another machine needs an address it can reach. The tester has no
+  access control, so open it only on a network you trust.
+- Tool calls the target returns itself are used first. The model replies are read, not stored; each
+  attempt keeps the tool calls and the number of model calls (`metadata.recorder`).
+- If no chat call arrived, or a reply could not be read, the steps stay unknown and step rules fail
+  as `steps_not_recorded`. "Test connection" shows `model_calls`, so check it first.
+- After a timeout the next attempt waits until open model calls end. A timed-out agent that starts a
+  new call later can still add it to the next attempt.
+- Routing that the model does in plain text is not a tool call and is not seen.
+
 ### `python` targets (no HTTP API)
 
 A system you can only call from Python is a target with `provider: python` and a function name.

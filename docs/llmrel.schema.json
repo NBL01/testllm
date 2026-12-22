@@ -426,6 +426,19 @@
             }
           ],
           "default": null
+        },
+        "recorder_upstream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Address of the model server your system uses. Your system then calls <tester>/recorder/<target id> instead.",
+          "title": "Recorder Upstream"
         }
       },
       "required": [

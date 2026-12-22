@@ -28,6 +28,7 @@ targets:
   #     # client_cert: /etc/llmrel/client.pem             # absolute paths; client_key needs client_cert
   #     # client_key: /etc/llmrel/client.key
   #     # validate_status: [200]                          # default: any 2xx
+  #   recorder_upstream: http://127.0.0.1:11434   # optional: your system's model server; your system then calls <tester>/recorder/support-rag
   # A system with no HTTP API: a Python function called in the tester's own process. See "python targets" in the runbook.
   # - id: support-agent
   #   provider: python

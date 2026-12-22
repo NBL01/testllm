@@ -26,6 +26,7 @@ from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.python_target import build_python_client
+from llm_reliability_analytics.runner.recorder import RecorderAddressError, recorder_app, recorder_server  # noqa: F401 - served by main and the CLI
 from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
 from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection

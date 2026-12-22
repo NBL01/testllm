@@ -162,6 +162,27 @@ llmrel: exit 1: baseline-regression: regressed: 26 cases worse, 0 better, sign t
 
 The accepted `run.json` becomes the next baseline. Known unstable cases can be quarantined: they still run, but do not decide the gate. Recipes for GitHub Actions, GitLab CI, Jenkins and Azure Pipelines are in the [runbook](docs/MVP_RUNBOOK.md#ci-gate).
 
+### See tool calls without an adapter
+
+If your system does not report which tools it called, let its model calls pass through the tester. Name your model server in the target:
+
+```yaml
+  - id: support-agent
+    provider: http
+    model: support-agent
+    recorder_upstream: http://127.0.0.1:11434   # the model server your system uses today
+    http: {url: "http://127.0.0.1:9000/ask", body: {question: "{{prompt}}"}, response: {output: answer}}
+```
+
+Then change one setting in your system, the address of its model: `http://127.0.0.1:8000/recorder/support-agent` (add `/v1` for OpenAI-style clients). Requests and replies pass through unchanged, and tool calls are read from Ollama chat, OpenAI chat completions and OpenAI responses, streamed or not.
+
+- Use a test copy of your system that nobody else is using during a run: every model call that arrives during an attempt counts for that attempt.
+- Your system depends on the tester while it points at it. When the tester is stopped, its model calls fail.
+- It sees the tools the model asked for, not whether they succeeded, and not which documents were used.
+- API keys pass through and are never stored.
+
+Details: [runbook](docs/MVP_RUNBOOK.md#the-recorder-tool-calls-without-an-adapter).
+
 ## Dataset format and graders
 
 Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
@@ -225,7 +246,7 @@ An agent can give the right answer by guessing, or a good answer from a document
 - **`sources_required`, `sources_forbidden`**: names of retrieved documents, matched as a whole name or the end of a path.
 - To grade the steps alone, use `composite_rule` with an empty `expected_answer`.
 
-Step rules need an `http` or `python` target that returns `tool_calls` or `contexts`. If it does not report them, the case fails as `steps_not_recorded`; it never passes unchecked. A system that reports its steps wrongly is graded wrongly.
+Tool calls come from the [recorder](#see-tool-calls-without-an-adapter), or from an `http` or `python` target that returns `tool_calls`; sources need a target that returns `contexts`. If they are not known, the case fails as `steps_not_recorded`; it never passes unchecked. A system that reports its steps wrongly is graded wrongly.
 
 ### Fix a rule after a run
 

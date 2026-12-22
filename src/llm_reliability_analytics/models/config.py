@@ -159,6 +159,8 @@ class TargetConfig(_Section):
     api_key_env: EnvName | None = None
     http: HttpTarget | None = Field(default=None, validate_default=True)
     python: PythonTarget | None = Field(default=None, validate_default=True)
+    recorder_upstream: str | None = Field(
+        default=None, description="Address of the model server your system uses. Your system then calls <tester>/recorder/<target id> instead.")
 
     @field_validator("base_url", "api_key_env")
     @classmethod
@@ -167,7 +169,14 @@ class TargetConfig(_Section):
             raise ValueError(f"{info.field_name} is only valid for provider openai_compatible")
         return value
 
-    @field_validator("base_url", mode="before")
+    @field_validator("recorder_upstream")
+    @classmethod
+    def _recorder_only_for_systems(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and info.data.get("provider", "http") not in {"http", "python"}:
+            raise ValueError("recorder_upstream is only valid for providers http and python")
+        return value
+
+    @field_validator("base_url", "recorder_upstream", mode="before")
     @classmethod
     def _plain_url(cls, value: str | None) -> str | None:
         return _plain_http_url(value)
