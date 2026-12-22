@@ -557,7 +557,7 @@ to report its steps). Three layers, each optional and on top of the one before:
 | Layer | What the client does | What it shows | Drawbacks |
 | --- | --- | --- | --- |
 | 1. Answers | Names the address and shape of their API | Final answer | Right answers for wrong reasons stay hidden |
-| 2. Recorder (**done**) | Points their system's model address at the tester | Tools the model asked for | Test copy only; no sources, no proof a tool succeeded; model calls fail while the tester is off |
+| 2. Recorder (**done**) | Points their system's model address at the tester | Tools the model asked for | Test copy only; no sources, no tools the code starts itself, no proof a tool succeeded; model calls fail while the tester is off |
 | 3. Telemetry | Turns on the OpenTelemetry export they already have | Tools, sources and steps the framework reports | Tool arguments are off by default; attribute names still change |
 
 **Recorder (done).** `recorder_upstream` on `http` and `python` targets, `/recorder/<target id>` on
@@ -565,14 +565,13 @@ the same server, and for the length of a run in `llmrel run`. Attempts run one a
 id is needed. Ceiling: a shared test system, or an agent that goes on after a timeout. Upgrade
 path: a run id in the model address.
 
-**Connection screen (next).** Opened when no system is connected yet, and from the menu later. It
-shows the three layers as switches, each with one line on what it adds and one on its drawbacks,
-the exact address to copy for the chosen system, and a check that says which layers really
-deliver (model calls seen, tools seen, sources seen). D2 stays: the screen produces the config
-text and never sends an address or key to the server; how that text reaches the config file is
-an open question.
+**Connection screen (done).** `/connect` opens when no system is configured and no demo has run,
+and from the menu later. It shows the three layers as switches, each with what it adds and its
+drawback, writes the `llmrel.yaml` text and the recorder address to copy, and checks which layers
+really deliver (answer, model calls, tool calls, sources) with a question of the user's choice.
+D2 stays: the page never sends an address or key to the server.
 
-**Live telemetry (after the screen).** A JSON `/v1/traces` endpoint on the existing OTLP parser.
+**Live telemetry (next).** A JSON `/v1/traces` endpoint on the existing OTLP parser.
 
 Not planned: kernel-level tracing (needs root and Linux), agent protocols (A2A, AG-UI) until a
 client uses one.
@@ -593,8 +592,8 @@ client uses one.
 | Done | WS8 offline bundle | WS0 |
 | Done | `python` target | WS1 |
 | Done | WS9 recorder | WS1 |
-| Next | WS9 connection screen | WS9 recorder |
-| Then | WS9 live telemetry (JSON) | WS7 |
+| Done | WS9 connection screen | WS9 recorder |
+| Next | WS9 live telemetry (JSON) | WS7 |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
@@ -642,6 +641,7 @@ config reference, offline install).
    beside its text rule (`oracles/steps.py`). Steps a target does not report fail as
    `steps_not_recorded`. Ceiling: one prompt per case, and one call can satisfy several
    required entries. Upgrade path: cases with several turns.
-8. **How does the connection screen save its result?** D2 keeps addresses and keys out of UI
-   requests. *Recommended:* the screen writes text to copy into `llmrel.yaml`. The alternative,
-   the server writing its own config file, is easier for the user but changes D2.
+8. **Should the connection screen get a Save button?** Copy and paste for now (decided on
+   2026-12-22); open for later. Saving would be easier for the user, but the server would write
+   its own config file on a browser's request, so anyone who can open the page could redirect
+   test questions and the keys sent with them. That changes D2.

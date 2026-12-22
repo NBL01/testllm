@@ -12,7 +12,7 @@ on one frozen dataset and adds a recommendation computed on read (`analytics/rec
 
 | Process | Owns | Must not do |
 | --- | --- | --- |
-| Next.js | Client forms, navigation (`/` redirects to `/jobs`; menu links Jobs, Compare, Advisor, New Job), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
+| Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Compare, Advisor, Connect, New Job), config text for a new target (`/connect`, copied by hand), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
 | FastAPI, one worker | Job transitions, async queue scheduling, model calls, storage, comparison endpoints, exports | Share operational DB ownership with another process |
 | Queue CLI | HTTP queue-processing and stats requests (passes `wait=true`) | Open DuckDB or execute evaluation code locally |
 | Offline maintenance tools | Explicit standalone batch and candidate CLI modules (`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`) | Run against the live backend's database/files |

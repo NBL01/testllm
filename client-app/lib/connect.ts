@@ -1,0 +1,64 @@
+import type { TranslationKey } from "./i18n";
+
+/** Turns the connection form into llmrel.yaml text; the server's loader stays the judge of what is valid. */
+
+export type SystemKind = "api" | "model" | "python";
+
+export type Setup = {
+  id: string; kind: SystemKind;
+  url: string; body: string; answer: string; sources: string;
+  model: string; callable: string; keyEnv: string;
+  recorder: boolean; upstream: string;
+};
+
+export const EMPTY_SETUP: Setup = {
+  id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "",
+  model: "", callable: "", keyEnv: "", recorder: true, upstream: "http://127.0.0.1:11434"
+};
+
+const isAddress = (value: string) => /^https?:\/\/[^\s?#@]+$/.test(value.trim());
+
+export function setupProblems(setup: Setup): TranslationKey[] {
+  const problems: TranslationKey[] = [];
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(setup.id)) problems.push("connect.problem.id");
+  if (setup.kind !== "python" && !isAddress(setup.url)) problems.push("connect.problem.url");
+  if (setup.kind === "api") {
+    if (!setup.answer.trim()) problems.push("connect.problem.answer");
+    try {
+      const body: unknown = JSON.parse(setup.body);
+      if (!body || typeof body !== "object" || Array.isArray(body) || !setup.body.includes("{{prompt}}")) problems.push("connect.problem.body");
+    } catch {
+      problems.push("connect.problem.body");
+    }
+  }
+  if (setup.kind === "model" && !setup.model.trim()) problems.push("connect.problem.model");
+  if (setup.kind === "python" && !/^[A-Za-z_][\w.]*:[A-Za-z_]\w*$/.test(setup.callable.trim())) problems.push("connect.problem.callable");
+  if (setup.kind !== "python" && setup.keyEnv && !/^[A-Z_][A-Z0-9_]*$/.test(setup.keyEnv)) problems.push("connect.problem.keyEnv");
+  if (usesRecorder(setup) && !isAddress(setup.upstream)) problems.push("connect.problem.upstream");
+  return problems;
+}
+
+/** A bare model has no tools to record. */
+export const usesRecorder = (setup: Setup) => setup.recorder && setup.kind !== "model";
+
+/** `wholeFile` adds what a new llmrel.yaml needs around the target. */
+export function configText(setup: Setup, wholeFile: boolean): string {
+  const text = (value: string) => JSON.stringify(value.trim()); // a JSON string is a valid YAML string
+  const lines = [`  - id: ${text(setup.id)}`];
+  if (setup.kind === "model") {
+    lines.push("    provider: openai_compatible", `    model: ${text(setup.model)}`, `    base_url: ${text(setup.url)}`);
+    if (setup.keyEnv) lines.push(`    api_key_env: ${text(setup.keyEnv)}`);
+  } else {
+    lines.push(`    provider: ${setup.kind === "api" ? "http" : "python"}`, `    model: ${text(setup.id)}`);
+    if (usesRecorder(setup)) lines.push(`    recorder_upstream: ${text(setup.upstream)}`);
+  }
+  if (setup.kind === "python") lines.push("    python:", `      callable: ${text(setup.callable)}`);
+  if (setup.kind === "api") {
+    lines.push("    http:", `      url: ${text(setup.url)}`, `      body: ${JSON.stringify(JSON.parse(setup.body))}`,
+      "      response:", `        output: ${text(setup.answer)}`);
+    if (setup.sources.trim()) lines.push(`        contexts: ${text(setup.sources)}`);
+    if (setup.keyEnv) lines.push("      auth:", "        type: bearer", `        token_env: ${text(setup.keyEnv)}`);
+  }
+  const target = `${lines.join("\n")}\n`;
+  return wholeFile ? `version: 1\ntargets:\n${target}datasets:\n  - id: my-tests\n    path: cases.jsonl\n` : target;
+}

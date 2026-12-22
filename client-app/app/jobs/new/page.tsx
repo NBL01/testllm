@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkTarget, createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
-import type { JobOptionsResponse, ModelsResponse, TargetCheckResult } from "@/lib/types";
+import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
 import { validateJobNumbers } from "@/lib/jobForm";
-import { formatMs, formatTarget, jobHref } from "@/lib/format";
-import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
+import { formatTarget, jobHref } from "@/lib/format";
+import { useLocale } from "@/app/LocaleProvider";
+import { CheckOutcome, toUiError, type TargetCheck, type UiError } from "@/app/TargetCheck";
 import { Notice, PageHeader } from "@/app/ui";
 
 type Provider = "mock" | "ollama" | "local" | "openai_compatible";
@@ -37,13 +38,6 @@ type StatusPanelState = {
   ollama: StatusFlag;
   installedModelCount: number | null;
   modelsEndpointAvailable: boolean;
-};
-
-type UiError = {
-  title: string;
-  likelyCause: string;
-  technicalDetail: string;
-  suggestedCommand?: string;
 };
 
 const defaultState: JobFormState = {
@@ -79,63 +73,6 @@ function dedupe(values: string[]): string[] {
     output.push(normalized);
   }
   return output;
-}
-
-function toUiError(error: unknown, t: LocaleContextValue["t"]): UiError {
-  if (error instanceof ApiClientError) {
-    if (error.kind === "backend_unreachable") {
-      return {
-        title: t("newJob.err.backendUnreachableTitle"),
-        likelyCause: t("newJob.err.backendUnreachableCause", { url: API_BASE_URL }),
-        technicalDetail: `${error.detail} (request path: ${error.path})`,
-        suggestedCommand: ".venv/bin/python -m uvicorn llm_reliability_analytics.main:app --app-dir src --reload"
-      };
-    }
-    if (error.kind === "endpoint_not_found") {
-      return {
-        title: t("newJob.err.endpointNotFoundTitle"),
-        likelyCause: t("newJob.err.endpointNotFoundCause"),
-        technicalDetail: `404 on ${error.path}: ${error.detail}`
-      };
-    }
-    if (error.kind === "validation_error") {
-      return {
-        title: t("newJob.err.validationTitle"),
-        likelyCause: t("newJob.err.validationCause"),
-        technicalDetail: `${error.status ?? 400}: ${error.detail}`
-      };
-    }
-    return {
-      title: t("newJob.err.requestFailedTitle"),
-      likelyCause: t("newJob.err.requestFailedCause"),
-      technicalDetail: `${error.status ?? t("common.na")}: ${error.detail}`
-    };
-  }
-  return {
-    title: t("newJob.err.unexpectedTitle"),
-    likelyCause: t("newJob.err.unexpectedCause"),
-    technicalDetail: error instanceof Error ? error.message : String(error)
-  };
-}
-
-type TargetCheck = { targetId: string; result?: TargetCheckResult; error?: UiError };
-
-function CheckOutcome({ check, locale, t }: { check: TargetCheck; locale: LocaleContextValue["locale"]; t: LocaleContextValue["t"] }) {
-  const { result, error } = check;
-  if (error) return <Notice tone="error" title={error.title} role="alert"><p className="meta"><code>{error.technicalDetail}</code></p></Notice>;
-  if (!result) return <p className="meta" role="status">{t("newJob.testing")}</p>;
-  const parts = [["newJob.checkOutput", result.output], ["newJob.checkContexts", result.contexts], ["newJob.checkToolCalls", result.tool_calls]] as const;
-  return (
-    <Notice tone={result.ok ? "success" : "error"} title={t(result.ok ? "newJob.checkOk" : "newJob.checkFailed")} role="status">
-      <p className="meta">{t("newJob.checkLatency", { latency: formatMs(result.latency_ms, locale) })}</p>
-      {result.error && <p className="error">{result.error_type}: {result.error}</p>}
-      {parts.map(([label, value]) => value !== null && <div key={label}>
-        <strong>{t(label)}</strong>
-        <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
-      </div>)}
-      {result.raw !== null && <details><summary>{t("newJob.checkRaw")}</summary><pre>{result.raw}</pre></details>}
-    </Notice>
-  );
 }
 
 export default function NewJobPage() {

@@ -88,7 +88,9 @@ Bundled datasets: a curated set of 30 realistic cases (`data/raw/curated_realist
 
 ## Connect your own system
 
-List your systems in `llmrel.yaml` and start the server with it:
+The first start opens the **Connect** page (also in the menu). Describe your system, choose what the tester may see, and copy the settings it writes; the last step checks what really arrives: the answer, model calls, tool calls and sources. The page never sends or saves what you type, so the settings reach the server only through your file.
+
+That file is `llmrel.yaml`. A longer example, and how to start the server with it:
 
 ```yaml
 version: 1
@@ -178,7 +180,7 @@ Then change one setting in your system, the address of its model: `http://127.0.
 
 - Use a test copy of your system that nobody else is using during a run: every model call that arrives during an attempt counts for that attempt.
 - Your system depends on the tester while it points at it. When the tester is stopped, its model calls fail.
-- It sees the tools the model asked for, not whether they succeeded, and not which documents were used.
+- It sees the tools the model asked for, not whether they succeeded, and not which documents were used. Tools your own code starts without the model asking are not seen, so a `tools_forbidden` rule can pass wrongly for them.
 - API keys pass through and are never stored.
 
 Details: [runbook](docs/MVP_RUNBOOK.md#the-recorder-tool-calls-without-an-adapter).

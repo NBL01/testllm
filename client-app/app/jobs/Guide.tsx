@@ -63,8 +63,8 @@ export function Guide() {
           : t("guide.demoRun")}{state(steps.demo_run)}</div></li>
         <li><div>{latest ? <Link href={jobHref(latest)}><u>{t("guide.readResult")}</u></Link> : t("guide.readResult")}
           <div className="meta">{t("guide.readResultHint")}</div></div></li>
-        <li className={steps.configure_target ? "done" : undefined}><div>{t("guide.configureTarget")}{state(steps.configure_target)}
-          {!steps.configure_target && <div className="meta">{t("guide.configureTargetHint")} <code>llmrel serve --config llmrel.yaml</code></div>}</div></li>
+        <li className={steps.configure_target ? "done" : undefined}><div><Link href="/connect"><u>{t("guide.configureTarget")}</u></Link>{state(steps.configure_target)}
+          {!steps.configure_target && <div className="meta">{t("guide.configureTargetHint")}</div>}</div></li>
         <li className={steps.real_run ? "done" : undefined}><div><Link href="/jobs/new"><u>{t("guide.realRun")}</u></Link>{state(steps.real_run)}</div></li>
         <li className={steps.ask_advisor ? "done" : undefined}><div><Link href="/advisor"><u>{t("guide.askAdvisor")}</u></Link>{state(steps.ask_advisor)}</div></li>
       </ol>

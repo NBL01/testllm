@@ -62,8 +62,8 @@ export function getJobOptions(): Promise<JobOptionsResponse> {
 }
 
 /** One prompt through a configured target; nothing is stored. POSTs carry no client timeout. */
-export function checkTarget(targetId: string): Promise<TargetCheckResult> {
-  return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body: {} });
+export function checkTarget(targetId: string, prompt?: string): Promise<TargetCheckResult> {
+  return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body: prompt ? { prompt } : {} });
 }
 
 export function getGuide(): Promise<Guide> {

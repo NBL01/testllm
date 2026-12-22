@@ -21,6 +21,7 @@ export type TargetCheckResult = {
   contexts: unknown[] | null;
   tool_calls: unknown[] | null;
   raw: string | null;
+  metadata?: { recorder?: { model_calls: number; problem?: string } };
 };
 
 export type Guide = {

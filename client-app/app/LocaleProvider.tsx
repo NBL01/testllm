@@ -76,7 +76,7 @@ export function useLocale(): LocaleContextValue {
 }
 
 const NAV: [href: string, key: TranslationKey][] = [
-  ["/jobs", "nav.jobs"], ["/compare", "nav.compare"], ["/advisor", "nav.advisor"], ["/jobs/new", "nav.newJob"]
+  ["/jobs", "nav.jobs"], ["/compare", "nav.compare"], ["/advisor", "nav.advisor"], ["/connect", "nav.connect"], ["/jobs/new", "nav.newJob"]
 ];
 
 export function Topbar() {
