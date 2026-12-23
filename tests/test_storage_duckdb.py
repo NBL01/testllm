@@ -215,3 +215,20 @@ def test_connects_racing_the_last_close_and_checkpoint_succeed(monkeypatch, tmp_
     for thread in threads:
         thread.join(timeout=120)
     assert errors == []
+
+
+def test_schema_is_checked_once_per_database_file(monkeypatch, tmp_path) -> None:
+    from llm_reliability_analytics.storage import db
+
+    checks = []
+    full_check = db.initialize_database
+    monkeypatch.setattr(db, "initialize_database", lambda: (checks.append(1), full_check()))
+    first, second = tmp_path / "first.duckdb", tmp_path / "second.duckdb"
+    for path in (first, first, second, first):
+        monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(path))
+        db.initialize_schema()
+    assert len(checks) == 3  # each switch to another file is a new check
+
+    first.rename(tmp_path / "moved.duckdb")
+    db.initialize_schema()
+    assert len(checks) == 4 and first.exists()

@@ -280,9 +280,16 @@ def initialize_database() -> None:
     conn.close()
 
 
+_checked_file: tuple[str, int] | None = None
+
+
 def initialize_schema() -> None:
-    """Alias used by the domain-oriented DuckDB storage module."""
-    initialize_database()
+    """Called before every query; checks each database file once, and again when the file was replaced."""
+    global _checked_file
+    path = get_db_path()
+    if not path.exists() or _checked_file != (str(path), path.stat().st_ino):
+        initialize_database()
+        _checked_file = (str(path), path.stat().st_ino)
 
 
 def _migrate_legacy_timestamps(conn) -> None:

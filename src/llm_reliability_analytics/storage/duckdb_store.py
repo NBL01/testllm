@@ -17,11 +17,11 @@ from llm_reliability_analytics.models.domain import (
     TestResult,
     TestRun,
 )
-from llm_reliability_analytics.storage.db import get_connection, initialize_schema, transaction_connection
+from llm_reliability_analytics.storage.db import get_connection, initialize_database, initialize_schema, transaction_connection
 
 
 def initialize_storage_schema() -> None:
-    initialize_schema()
+    initialize_database()
 
 
 def create_test_run(
