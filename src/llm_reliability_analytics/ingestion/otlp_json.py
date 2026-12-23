@@ -1,4 +1,4 @@
-"""Turn LLM spans of an OTLP-JSON trace export into draft test cases (GenAI and OpenInference attribute names)."""
+"""Read OTLP trace exports: LLM spans become draft test cases, tool and retriever spans the steps of an attempt."""
 
 from __future__ import annotations
 
@@ -7,6 +7,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import DecodeError
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from pydantic import BaseModel
 
 from llm_reliability_analytics.models.domain import OracleType, Provenance, TestCase, TestSource
@@ -66,6 +69,63 @@ def _spans(documents: list[Any]) -> Iterator[dict[str, Any]]:
         for resource in document["resourceSpans"]:
             for scope in resource.get("scopeSpans", []):
                 yield from scope.get("spans", [])
+
+
+def read_export(body: bytes, content_type: str) -> dict[str, Any]:
+    """One OTLP/HTTP trace export, JSON or protobuf, as an OTLP-JSON document."""
+    if "json" in content_type:
+        return json.loads(body)
+    message = ExportTraceServiceRequest()
+    try:
+        message.ParseFromString(body)
+    except DecodeError as exc:
+        raise ValueError("not an OTLP protobuf trace export") from exc
+    return {"resourceSpans": [], **MessageToDict(message)}
+
+
+def read_steps(document: Any) -> tuple[int, list[tuple[int, dict[str, Any]]], list[Any] | None]:
+    """Span count, executed tools with their start time, and retrieved documents, None without a retriever span."""
+    count, tools, sources = 0, [], None
+    for span in _spans([document]):
+        count += 1
+        attributes = _attributes(span.get("attributes", []))
+        kind, operation = attributes.get("openinference.span.kind"), attributes.get("gen_ai.operation.name")
+        if kind == "TOOL" or operation == "execute_tool":
+            name = attributes.get("tool.name") or attributes.get("gen_ai.tool.name") or span.get("name")
+            arguments = _arguments(attributes.get("gen_ai.tool.call.arguments", attributes.get("input.value")))
+            tools.append((int(span.get("startTimeUnixNano") or 0), {"name": str(name), "args": arguments}))
+        elif kind == "RETRIEVER" or operation == "vector_db_retrieve":
+            sources = (sources or []) + _retrieved(attributes)
+    return count, tools, sources
+
+
+def _json(value: Any) -> Any:
+    try:
+        return json.loads(value) if isinstance(value, str) else value
+    except json.JSONDecodeError:
+        return value
+
+
+def _arguments(value: Any) -> dict[str, Any]:
+    """A tool's arguments as an object: OpenLLMetry wraps them in `inputs`, and a single text argument has no name."""
+    parsed = _json(value)
+    if isinstance(parsed, dict):
+        return parsed["inputs"] if "input_str" in parsed and isinstance(parsed.get("inputs"), dict) else parsed
+    return {} if value in (None, "") else {"input": value}
+
+
+def _retrieved(attributes: dict[str, Any]) -> list[Any]:
+    """Documents of a retriever span: OpenInference lists them as attributes, OpenLLMetry inside the span's output."""
+    documents: list[Any] = []
+    while any(key.startswith(f"retrieval.documents.{len(documents)}.") for key in attributes):
+        base = f"retrieval.documents.{len(documents)}.document."
+        documents.append({name: _json(attributes[base + name]) if name == "metadata" else attributes[base + name]
+                          for name in ("id", "content", "metadata") if attributes.get(base + name) is not None})
+    if documents:
+        return documents
+    output = _json(attributes.get("gen_ai.task.output", attributes.get("output.value")))
+    listed = output.get("documents") if isinstance(output, dict) else None
+    return listed if isinstance(listed, list) else []
 
 
 def _text(content: Any) -> str:

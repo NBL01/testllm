@@ -185,6 +185,37 @@ Then change one setting in your system, the address of its model: `http://127.0.
 
 Details: [runbook](docs/MVP_RUNBOOK.md#the-recorder-tool-calls-without-an-adapter).
 
+### See what ran from your system's telemetry
+
+If your system already produces OpenTelemetry traces (most agent frameworks have an instrumentation package), let it send them to the tester during a test. Add one line to the target:
+
+```yaml
+  - id: support-agent
+    provider: http
+    model: support-agent
+    telemetry_wait: 10   # seconds to wait after each answer for the traces
+    http: {url: "http://127.0.0.1:9000/ask", body: {question: "{{prompt}}"}, response: {output: answer}}
+```
+
+Then set these in a test copy of your system (the Connect page writes them for you):
+
+```bash
+OTEL_TRACES_EXPORTER=otlp
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:8000/telemetry/support-agent/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf
+OTEL_BSP_SCHEDULE_DELAY=500
+```
+
+The tester reads the tools that really ran, with their arguments, and the documents a retriever returned. It understands the OpenInference, OpenTelemetry GenAI and OpenLLMetry names.
+
+- It sees only what your framework reports. A search written as plain code leaves no trace, so its sources stay unknown and source rules fail as `steps_not_recorded`. A tool written as plain code counts as not called, so a `tools_forbidden` rule can pass wrongly for it. Check with a question that needs each: the Connect page shows what arrived.
+- Use a test copy that nobody else is using: everything that arrives during an attempt counts for that attempt.
+- After each answer the tester waits for the next batch of traces, at most `telemetry_wait` seconds. The wait is not counted as latency.
+- With the recorder also on, telemetry decides the tool calls.
+- Arguments are as the framework records them. A LangChain tool with a single text argument reports it as `input`.
+
+Details: [runbook](docs/MVP_RUNBOOK.md#live-telemetry-tools-and-sources-from-opentelemetry).
+
 ## Dataset format and graders
 
 Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
@@ -248,7 +279,7 @@ An agent can give the right answer by guessing, or a good answer from a document
 - **`sources_required`, `sources_forbidden`**: names of retrieved documents, matched as a whole name or the end of a path.
 - To grade the steps alone, use `composite_rule` with an empty `expected_answer`.
 
-Tool calls come from the [recorder](#see-tool-calls-without-an-adapter), or from an `http` or `python` target that returns `tool_calls`; sources need a target that returns `contexts`. If they are not known, the case fails as `steps_not_recorded`; it never passes unchecked. A system that reports its steps wrongly is graded wrongly.
+Tool calls come from the [recorder](#see-tool-calls-without-an-adapter), from [telemetry](#see-what-ran-from-your-systems-telemetry), or from an `http` or `python` target that returns `tool_calls`; sources come from telemetry or a target that returns `contexts`. If they are not known, the case fails as `steps_not_recorded`; it never passes unchecked. A system that reports its steps wrongly is graded wrongly.
 
 ### Fix a rule after a run
 

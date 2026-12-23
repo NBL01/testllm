@@ -59,6 +59,7 @@ class LLMGeneration:
     raw: str | None = None
     contexts: list[Any] | None = None
     tool_calls: list[Any] | None = None
+    overhead_ms: float = 0.0  # time the tester added after the answer; never part of the latency
 
 
 class BaseLLMClient(ABC):

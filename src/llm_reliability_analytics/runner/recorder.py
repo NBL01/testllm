@@ -1,4 +1,4 @@
-"""The recorder: a client's system calls its model through this address, so the tool calls of each attempt are known."""
+"""What a client's system did during an attempt: its model calls pass through here, and its OpenTelemetry export arrives here."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import json
 import os
 import socket
 import threading
+import time
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -15,11 +17,12 @@ import httpx
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.types import Receive, Scope, Send
 
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
+from llm_reliability_analytics.ingestion.otlp_json import read_export, read_steps
 from llm_reliability_analytics.runner.llm_client import BaseLLMClient, LLMGeneration, LLMServiceUnavailableError
 
 CHAT_PATHS = ("/api/chat", "/chat/completions", "/responses")
@@ -33,11 +36,16 @@ class RecorderAddressError(ValueError):
 
 @dataclass
 class Recording:
-    """What one attempt asked its model for; unreadable when any chat reply could not be read."""
+    """What one attempt asked its model for and what its telemetry reported; a layer with an unreadable part is not used."""
 
     model_calls: int = 0
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     problem: str | None = None
+    spans: int = 0
+    executed: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
+    sources: list[Any] | None = None
+    telemetry_problem: str | None = None
+    batch_at: float = 0.0
 
     def add(self, body: bytes) -> None:
         self.model_calls += 1
@@ -53,9 +61,20 @@ class Recording:
         if generation.tool_calls is None and self.model_calls and not self.problem:
             generation.tool_calls = self.tool_calls
 
+    def apply_telemetry(self, generation: LLMGeneration) -> None:
+        """Steps the target reports itself win; without a tool span no tool ran, without a retriever span the sources stay unknown."""
+        problem = self.telemetry_problem or (None if self.spans else "no telemetry arrived")
+        generation.metadata = {**generation.metadata, "telemetry": {"spans": self.spans, **({"problem": problem} if problem else {})}}
+        if problem:
+            return
+        if generation.tool_calls is None:
+            generation.tool_calls = [call for _, call in sorted(self.executed, key=lambda step: step[0])]
+        if generation.contexts is None:
+            generation.contexts = self.sources
+
 
 class Recorder:
-    """Model traffic of one target; one attempt records at a time, so what arrives during it belongs to it."""
+    """Model traffic and telemetry of one target; one attempt records at a time, so what arrives during it belongs to it."""
 
     def __init__(self) -> None:
         self._turn = threading.Lock()
@@ -94,6 +113,28 @@ class Recorder:
                 recording.add(body)
             self._changed.notify_all()
 
+    def telemetry(self, arrived: float, steps: tuple[int, list[tuple[int, dict[str, Any]]], list[Any] | None] | None) -> None:
+        with self._changed:
+            if (recording := self._current) is None:
+                return
+            if steps is None:
+                recording.telemetry_problem = "a telemetry batch could not be read"
+            else:
+                recording.spans += steps[0]
+                recording.executed += steps[1]
+                if steps[2] is not None:
+                    recording.sources = (recording.sources or []) + steps[2]
+            recording.batch_at = arrived
+            self._changed.notify_all()
+
+    def await_telemetry(self, recording: Recording, seconds: float) -> float:
+        """Waits for a batch sent after the answer, since exporters send in batches; returns the seconds waited."""
+        # Ponytail: a batch that arrives later still counts for the next attempt; upgrade to matching trace ids from a traceparent header.
+        answered = time.monotonic()
+        with self._changed:
+            self._changed.wait_for(lambda: recording.batch_at > answered, seconds)
+        return time.monotonic() - answered
+
 
 _recorders: dict[str, Recorder] = {}
 
@@ -109,6 +150,8 @@ class RecordedClient(BaseLLMClient):
     inner: BaseLLMClient
     recorder: Recorder
     timeout_seconds: float
+    through_recorder: bool = True
+    telemetry_wait: float | None = None
 
     def generate(self, prompt: str) -> str:
         return self.generate_with_metadata(prompt).text
@@ -119,10 +162,19 @@ class RecordedClient(BaseLLMClient):
                 generation = self.inner.generate_with_metadata(prompt, seed=seed)
             except Exception as exc:
                 if (partial := getattr(exc, "generation", None)) is not None:
-                    recording.apply(partial)
+                    self._apply(recording, partial)
                 raise
-        recording.apply(generation)
+            if self.telemetry_wait:
+                generation.overhead_ms = self.recorder.await_telemetry(recording, self.telemetry_wait) * 1000
+        self._apply(recording, generation)
         return generation
+
+    def _apply(self, recording: Recording, generation: LLMGeneration) -> None:
+        """Telemetry first: it knows the tools that ran, the recorder only the ones the model asked for."""
+        if self.telemetry_wait:
+            recording.apply_telemetry(generation)
+        if self.through_recorder:
+            recording.apply(generation)
 
 
 def read_tool_calls(text: str) -> list[dict[str, Any]]:
@@ -200,14 +252,36 @@ class _Forward:
 recorder_app = Starlette(routes=[Route("/{target_id}/{path:path}", _Forward())])
 
 
+async def _receive_telemetry(request: Request) -> Response:
+    """An OTLP/HTTP trace export of a target's system; its steps go to the attempt that is running."""
+    arrived, target_id = time.monotonic(), request.path_params["target_id"]
+    config = loaded_config()
+    if not any(target.id == target_id and target.telemetry_wait for target in (config.targets if config else [])):
+        return JSONResponse({"error": f"no telemetry for target '{target_id}'; set telemetry_wait in the config"}, 404)
+    kind, body = request.headers.get("content-type", ""), await request.body()
+    try:
+        if request.headers.get("content-encoding") == "gzip":
+            body = zlib.decompressobj(31).decompress(body, MAX_RECORDED_BYTES + 1)
+        steps = read_steps(read_export(body, kind)) if len(body) <= MAX_RECORDED_BYTES else None
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError, zlib.error):
+        steps = None
+    recorder_for(target_id).telemetry(arrived, steps)
+    if steps is None:
+        return JSONResponse({"error": "not a readable OTLP trace export"}, 400)
+    return Response(b"{}" if "json" in kind else b"", media_type=kind or "application/x-protobuf")
+
+
+telemetry_app = Starlette(routes=[Route("/{target_id}/v1/traces", _receive_telemetry, methods=["POST"])])
+
+
 @contextmanager
 def recorder_server(host: str, port: int) -> Iterator[None]:
-    """The recorder at the address `llmrel serve` gives it, for a run without the server."""
+    """The recorder and the telemetry receiver at the address `llmrel serve` gives them, for a run without the server."""
     try:
         listener = socket.create_server((host, port))
     except OSError as exc:
         raise RecorderAddressError(f"the recorder cannot listen on {host}:{port} ({os.strerror(exc.errno)}); stop `llmrel serve` or pass --recorder-port") from exc
-    server = uvicorn.Server(uvicorn.Config(Starlette(routes=[Mount("/recorder", recorder_app)]), log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(Starlette(routes=[Mount("/recorder", recorder_app), Mount("/telemetry", telemetry_app)]), log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, name="recorder", daemon=True)
     thread.start()
     try:

@@ -76,7 +76,7 @@ class TestRunner:
                         test_case.prompt, seed=None if seed is None else seed + attempt_index - 1  # repeats must differ
                     )
                     actual_answer = generation.text
-                    measured_latency_ms = (perf_counter() - start) * 1000
+                    measured_latency_ms = (perf_counter() - start) * 1000 - generation.overhead_ms
                     if generation.latency_ms is not None:
                         latency_ms = float(generation.latency_ms)
                         latency_source = "provider_reported"

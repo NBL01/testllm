@@ -8,7 +8,7 @@ const loaded = { exports: {} };
 new Function('exports', ts.transpileModule(fs.readFileSync(path.join(__dirname, 'connect.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText)(loaded.exports);
-const { EMPTY_SETUP, configText, setupProblems } = loaded.exports;
+const { EMPTY_SETUP, configText, setupProblems, telemetryEnv } = loaded.exports;
 const api = { ...EMPTY_SETUP, url: 'http://127.0.0.1:9000/ask' };
 
 test('the connection form names what is missing for each kind of system', () => {
@@ -33,4 +33,13 @@ test('the recorder is written only when chosen and never for a bare model', () =
   assert.doesNotMatch(configText({ ...api, recorder: false }, false), /recorder_upstream/);
   assert.doesNotMatch(configText({ ...api, kind: 'model', model: 'm' }, false), /recorder_upstream/);
   assert.doesNotMatch(configText(api, false), /^(version|targets|datasets)/m);
+});
+
+test('telemetry is off until chosen, never for a bare model, and its settings touch only traces', () => {
+  assert.doesNotMatch(configText(api, false), /telemetry_wait/);
+  assert.match(configText({ ...api, telemetry: true }, false), /^    telemetry_wait: 10$/m);
+  assert.doesNotMatch(configText({ ...api, kind: 'model', model: 'm', telemetry: true }, false), /telemetry_wait/);
+  const env = telemetryEnv('http://127.0.0.1:8000', 'my-assistant').split('\n');
+  assert.ok(env.includes('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:8000/telemetry/my-assistant/v1/traces'));
+  assert.ok(env.every(line => /^OTEL_(TRACES_EXPORTER|EXPORTER_OTLP_TRACES_|BSP_)/.test(line)));
 });

@@ -444,6 +444,49 @@ of the path is appended to `recorder_upstream`, so put `/v1` in one of the two, 
   new call later can still add it to the next attempt.
 - Routing that the model does in plain text is not a tool call and is not seen.
 
+### Live telemetry (tools and sources from OpenTelemetry)
+
+`telemetry_wait` on an `http` or `python` target turns it on. The system sends its traces to
+`<tester address>/telemetry/<target id>/v1/traces` over OTLP/HTTP, as protobuf (the exporters'
+default) or JSON, with or without gzip. gRPC is not accepted: set the protocol to `http/protobuf`,
+or put a Collector with an `otlphttp` exporter in front.
+
+A system with no OpenTelemetry yet, here a LangChain or LangGraph service (tried with the SDK
+1.46.2 and openinference-instrumentation-langchain 0.1.94):
+
+```bash
+pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http openinference-instrumentation-langchain
+env OTEL_TRACES_EXPORTER=otlp OTEL_METRICS_EXPORTER=none OTEL_LOGS_EXPORTER=none \
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:8000/telemetry/support-agent/v1/traces \
+  OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf OTEL_BSP_SCHEDULE_DELAY=500 \
+  opentelemetry-instrument python -m uvicorn app:app
+```
+
+Without the two `none` settings the SDK also wants a metrics and a logs exporter and can fail to start.
+
+| Read from a span | OpenInference | OpenTelemetry GenAI and OpenLLMetry |
+| --- | --- | --- |
+| A tool that ran | `openinference.span.kind = TOOL`, `tool.name`, `input.value` | `gen_ai.operation.name = execute_tool`, `gen_ai.tool.name`, `gen_ai.tool.call.arguments` |
+| Retrieved documents | `openinference.span.kind = RETRIEVER`, `retrieval.documents.<i>.document.*` | `gen_ai.operation.name = vector_db_retrieve`, `documents` in `gen_ai.task.output` |
+
+- Tools are ordered by their start time. Arguments that are not a JSON object become
+  `{"input": "<text>"}`, so write the rule the way the job page shows the recorded call.
+- Spans arrived but none is a tool span: no tool ran. A tool the framework does not instrument is
+  therefore not seen, and `tools_forbidden` can pass wrongly for it.
+- Spans arrived but none is a retriever span: the sources stay unknown, and source rules fail as
+  `steps_not_recorded`. Try a question that needs each on the Connect page, which shows what arrived.
+- No span arrived, or a batch could not be read: the steps stay unknown and step rules fail as
+  `steps_not_recorded` (`metadata.telemetry.problem`).
+- Steps the target returns itself are used first, then telemetry, then the recorder.
+- The wait ends with the first batch sent after the answer. Exporters send in batches, every 5 s
+  unless `OTEL_BSP_SCHEDULE_DELAY` is lower. A system that exports every span at once and has no
+  web-server spans sends nothing after the answer, so each attempt waits the full time: lower
+  `telemetry_wait` there. The wait is never part of the latency.
+- A batch that arrives after the wait counts for the next attempt of that target, and so does traffic
+  of other users of the same system. Use a test copy.
+- `llmrel run` opens the receiver for the run on `--recorder-host` and `--recorder-port`.
+- Trace content is read, not stored; each attempt keeps the tool calls, the documents and the span count.
+
 ### `python` targets (no HTTP API)
 
 A system you can only call from Python is a target with `provider: python` and a function name.

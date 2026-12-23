@@ -78,4 +78,6 @@ def build_llm_client(
 
 
 def _recorded(client: BaseLLMClient, target: TargetConfig, timeout_seconds: float) -> BaseLLMClient:
-    return RecordedClient(client, recorder_for(target.id), timeout_seconds) if target.recorder_upstream else client
+    if not (target.recorder_upstream or target.telemetry_wait):
+        return client
+    return RecordedClient(client, recorder_for(target.id), timeout_seconds, bool(target.recorder_upstream), target.telemetry_wait)

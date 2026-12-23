@@ -26,7 +26,7 @@ from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
 from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.python_target import build_python_client
-from llm_reliability_analytics.runner.recorder import RecorderAddressError, recorder_app, recorder_server  # noqa: F401 - served by main and the CLI
+from llm_reliability_analytics.runner.recorder import RecorderAddressError, recorder_app, recorder_server, telemetry_app  # noqa: F401 - served by main and the CLI
 from llm_reliability_analytics.runner.openai_compatible_client import resolve_endpoint
 from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection
@@ -287,7 +287,7 @@ def check_target(target_id: str, prompt: str) -> TargetCheckResult:
         generation = client.generate_with_metadata(prompt, seed=defaults.seed)
     except Exception as exc:  # noqa: BLE001 - the failure is the result of the check
         error, generation = exc, getattr(exc, "generation", None)
-    latency_ms = (time.perf_counter() - start) * 1000
+    latency_ms = (time.perf_counter() - start) * 1000 - (generation.overhead_ms if generation is not None else 0)
     fingerprint = probe_fingerprint(client, target)
     if fingerprint is not None:
         add_response_model(fingerprint, client)

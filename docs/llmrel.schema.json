@@ -439,6 +439,21 @@
           "default": null,
           "description": "Address of the model server your system uses. Your system then calls <tester>/recorder/<target id> instead.",
           "title": "Recorder Upstream"
+        },
+        "telemetry_wait": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 60,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds to wait after each answer for your system's OpenTelemetry export, sent to <tester>/telemetry/<target id>/v1/traces.",
+          "title": "Telemetry Wait"
         }
       },
       "required": [

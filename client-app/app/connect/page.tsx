@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { checkTarget, getJobOptions } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiClient";
-import { configText, EMPTY_SETUP, setupProblems, usesRecorder, type Setup, type SystemKind } from "@/lib/connect";
+import { configText, EMPTY_SETUP, setupProblems, telemetryEnv, usesRecorder, usesTelemetry, type Setup, type SystemKind } from "@/lib/connect";
 import { formatTarget } from "@/lib/format";
 import type { TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
@@ -116,7 +116,8 @@ export default function ConnectPage() {
           note={setup.kind === "model" ? t("connect.notForModels") : undefined}>
           {usesRecorder(setup) && field("upstream")}
         </Layer>
-        <Layer name="telemetry" checked={false} disabled note={t("connect.later")} />
+        <Layer name="telemetry" checked={usesTelemetry(setup)} disabled={setup.kind === "model"} onChange={telemetry => set({ telemetry })}
+          note={setup.kind === "model" ? t("connect.notForModels") : undefined} />
       </ul>
     </section>
 
@@ -131,6 +132,9 @@ export default function ConnectPage() {
         {usesRecorder(setup) && <li><p>{t("connect.do.address", { from: setup.upstream })}</p>
           <Copyable label={t("connect.recorderAddress")} text={`${origin}/recorder/${setup.id}`} />
           <p className="meta">{t("connect.do.addressHint")}</p></li>}
+        {usesTelemetry(setup) && <li><p>{t("connect.do.telemetry")}</p>
+          <Copyable label={t("connect.telemetryEnv")} text={telemetryEnv(origin, setup.id)} />
+          <p className="meta">{t("connect.do.telemetryHint")}</p></li>}
       </ol>}
     </section>
 
@@ -163,11 +167,13 @@ export default function ConnectPage() {
 /** Which layers delivered something for this one question. */
 function Seen({ result }: { result: NonNullable<TargetCheck["result"]> }) {
   const { t } = useLocale();
-  const recorder = result.metadata?.recorder;
+  const { recorder, telemetry } = result.metadata ?? {};
   const rows: [TranslationKey, boolean, string][] = [
     ["connect.seen.answer", result.ok, t(result.ok ? "connect.seen.yes" : "connect.seen.no")],
     ["connect.seen.modelCalls", !!recorder?.model_calls && !recorder.problem,
       !recorder ? t("connect.seen.recorderOff") : recorder.problem ?? (recorder.model_calls ? String(recorder.model_calls) : t("connect.seen.noModelCalls"))],
+    ["connect.seen.telemetry", !!telemetry?.spans && !telemetry.problem,
+      !telemetry ? t("connect.seen.telemetryOff") : telemetry.problem ?? String(telemetry.spans)],
     ["connect.seen.tools", !!result.tool_calls?.length, result.tool_calls ? String(result.tool_calls.length) : t("connect.seen.unknown")],
     ["connect.seen.sources", !!result.contexts?.length, result.contexts ? String(result.contexts.length) : t("connect.seen.unknown")]
   ];

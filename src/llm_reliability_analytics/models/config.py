@@ -161,6 +161,9 @@ class TargetConfig(_Section):
     python: PythonTarget | None = Field(default=None, validate_default=True)
     recorder_upstream: str | None = Field(
         default=None, description="Address of the model server your system uses. Your system then calls <tester>/recorder/<target id> instead.")
+    telemetry_wait: float | None = Field(
+        default=None, gt=0, le=60,
+        description="Seconds to wait after each answer for your system's OpenTelemetry export, sent to <tester>/telemetry/<target id>/v1/traces.")
 
     @field_validator("base_url", "api_key_env")
     @classmethod
@@ -169,11 +172,11 @@ class TargetConfig(_Section):
             raise ValueError(f"{info.field_name} is only valid for provider openai_compatible")
         return value
 
-    @field_validator("recorder_upstream")
+    @field_validator("recorder_upstream", "telemetry_wait")
     @classmethod
-    def _recorder_only_for_systems(cls, value: str | None, info: ValidationInfo) -> str | None:
+    def _steps_only_for_systems(cls, value: str | float | None, info: ValidationInfo) -> str | float | None:
         if value is not None and info.data.get("provider", "http") not in {"http", "python"}:
-            raise ValueError("recorder_upstream is only valid for providers http and python")
+            raise ValueError(f"{info.field_name} is only valid for providers http and python")
         return value
 
     @field_validator("base_url", "recorder_upstream", mode="before")

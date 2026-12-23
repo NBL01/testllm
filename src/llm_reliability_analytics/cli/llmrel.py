@@ -65,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--min-pass-rate", type=float)
     run.add_argument("--min-effect", type=float, default=0.10)
     run.add_argument("--fail-on-inconclusive", action="store_true")
-    run.add_argument("--recorder-port", type=int, default=8000, help="Where targets with recorder_upstream reach the recorder (default: 8000).")
+    run.add_argument("--recorder-port", type=int, default=8000, help="Where targets with recorder_upstream or telemetry_wait reach the tester (default: 8000).")
     run.add_argument("--recorder-host", default="127.0.0.1")
     traces = commands.add_parser("import-traces", help="Turn an OTLP-JSON trace export into draft test cases.")
     traces.add_argument("file", type=Path, help="OTLP-JSON document, or the Collector file exporter's JSONL.")
@@ -211,7 +211,7 @@ def _execute(args: argparse.Namespace) -> int:
         config = load_config(args.config)
     except ConfigError as exc:
         raise _Exit(EXIT_USAGE, str(exc)) from exc
-    recorded = any(target.recorder_upstream for target in config.targets if args.target in (None, target.id))
+    recorded = any(target.recorder_upstream or target.telemetry_wait for target in config.targets if args.target in (None, target.id))
     try:
         with recorder_server(args.recorder_host, args.recorder_port) if recorded else nullcontext():
             return _execute_config(args, config)

@@ -24,8 +24,8 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
 | D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. YAML via PyYAML (`safe_load` only), decided 2026-12-19. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
 | D5 | The **CLI gate** is the CI integration: exit codes 0 to 5, `run.json`, JUnit that fails only on gate violations. | Across CI systems the exit code is the only reliable gate. No surveyed tool gates on a statistical test. | More CI recipes only as docs. |
-| D6 | **Traces come in as files (OTLP-JSON import) before any live receiver.** | OTel GenAI conventions are still Development status. File import needs no new dependency and works air-gapped. | Same parser can later back a JSON `/v1/traces` endpoint. |
-| D7 | **One Python wheel with the static Next.js UI bundled**, served by one FastAPI process. Offline wheelhouse with hashes. No telemetry, no CDN assets, no outbound calls except configured endpoints. | Competitors need 4 to 8 services or a SaaS control plane. Air-gapped buyers can follow only a single wheel. | Single-file binaries and containers are P2 or Defer. |
+| D6 | **Traces come in as files (OTLP-JSON import) before any live receiver.** | OTel GenAI conventions are still Development status. File import needs no new dependency and works air-gapped. | The live receiver followed in WS9 (2026-12-23) on the same parser, with `opentelemetry-proto` because exporters send protobuf by default. |
+| D7 | **One Python wheel with the static Next.js UI bundled**, served by one FastAPI process. Offline wheelhouse with hashes. It sends no telemetry of its own, loads no CDN assets and makes no outbound calls except to configured endpoints. | Competitors need 4 to 8 services or a SaaS control plane. Air-gapped buyers can follow only a single wheel. | Single-file binaries and containers are P2 or Defer. |
 | D8 | Statistics unit is the **case, not the attempt**. Verdicts have three outcomes: `improved`/`regressed`, `within_noise`, and `inconclusive` (underpowered). | Wilson over attempts under-covers (87.9% in own simulation). A 30-case suite can only detect differences of about 20 points. | Clustered SE and alpha spending only if clients ask. |
 | D9 | **"Which LLM to use"** is a recommendation over the client's candidate targets on their own dataset, from per-case statistics, computed on read and never stored. It may say "no clear winner". | Our data: all four small-model comparisons were not significant. A recommender that names a winner there is wrong. | Cost becomes a criterion once token and cost reporting exists. |
 | D10 | A **first-run guide** derives progress from existing data. | No progress table to keep in sync. | Stored state only if steps stop being derivable. |
@@ -143,7 +143,7 @@ packaging blockers"). Verified against the code on 2026-12-11.
 - TestClient: `GET /jobs/` returns HTML, `GET /jobs/detail/` returns HTML, `/health`
   returns JSON, and a missing asset returns 404, not `index.html`.
 - `grep -R "cdn\|googleapis\|posthog\|analytics" client-app/out` finds no external host;
-  the repo contains no telemetry code.
+  the app sends no telemetry of its own (WS9 only receives a client system's traces).
 - `pip wheel .` fails if `client-app/out` is absent; the built wheel contains `index.html`.
 - `pip install --require-hashes -r requirements.lock` succeeds in a clean Python 3.12 venv.
 - Packaged mode works with `NEXT_PUBLIC_API_BASE_URL=""`. The dev setup with the
@@ -515,9 +515,7 @@ with stdlib `json`, and turns LLM spans into **draft** cases.
 - Surface: an API route and a CLI subcommand that take a server-side file path (the same
   rule as datasets today), never a payload URL.
 
-Ponytail: JSON only, no live receiver, no protobuf. Ceiling: SDK exporters that cannot emit
-JSON. Upgrade path: a JSON `/v1/traces` endpoint on the same parser, then protobuf with
-`opentelemetry-proto` (Defer).
+Ponytail: the file import reads JSON only. The live receiver with protobuf was built in WS9.
 
 **Acceptance:** fixtures for `gen_ai.*` (new and old `gen_ai.prompt` names) and
 OpenInference spans produce cases with the right prompt, answer, model and provenance; a
@@ -558,7 +556,7 @@ to report its steps). Three layers, each optional and on top of the one before:
 | --- | --- | --- | --- |
 | 1. Answers | Names the address and shape of their API | Final answer | Right answers for wrong reasons stay hidden |
 | 2. Recorder (**done**) | Points their system's model address at the tester | Tools the model asked for | Test copy only; no sources, no tools the code starts itself, no proof a tool succeeded; model calls fail while the tester is off |
-| 3. Telemetry | Turns on the OpenTelemetry export they already have | Tools, sources and steps the framework reports | Tool arguments are off by default; attribute names still change |
+| 3. Telemetry (**done**) | Points the OpenTelemetry export they already have at the tester | Tools that ran and documents retrieved, as the framework reports them | Needs OpenTelemetry in their system; plain-code tools and searches leave no span; each attempt waits for the export; attribute names still change |
 
 **Recorder (done).** `recorder_upstream` on `http` and `python` targets, `/recorder/<target id>` on
 the same server, and for the length of a run in `llmrel run`. Attempts run one at a time, so no run
@@ -567,11 +565,21 @@ path: a run id in the model address.
 
 **Connection screen (done).** `/connect` opens when no system is configured and no demo has run,
 and from the menu later. It shows the three layers as switches, each with what it adds and its
-drawback, writes the `llmrel.yaml` text and the recorder address to copy, and checks which layers
-really deliver (answer, model calls, tool calls, sources) with a question of the user's choice.
+drawback, writes the `llmrel.yaml` text, the recorder address and the telemetry settings to copy,
+and checks which layers really deliver (answer, model calls, telemetry spans, tool calls, sources)
+with a question of the user's choice.
 D2 stays: the page never sends an address or key to the server.
 
-**Live telemetry (next).** A JSON `/v1/traces` endpoint on the existing OTLP parser.
+**Live telemetry (done).** `telemetry_wait` on `http` and `python` targets and
+`/telemetry/<target id>/v1/traces` on the same server (and in `llmrel run`), OTLP/HTTP as protobuf
+or JSON. Executed tools and retrieved documents are read in the OpenInference, GenAI and
+OpenLLMetry names; target-reported steps win, then telemetry, then the recorder. Decided on
+2026-12-23: `opentelemetry-proto` is a dependency, because the standard exporters send protobuf.
+Tried on a real LangGraph agent with two instrumentors; its hand-written search leaves no
+retriever span, so its sources stay unseen. Ceiling: attempts are matched by arrival time, so a
+late batch or a shared system mixes attempts, and single text arguments have no name. Upgrade
+path: send a `traceparent` header and match trace ids; take argument names from the model's
+request.
 
 Not planned: kernel-level tracing (needs root and Linux), agent protocols (A2A, AG-UI) until a
 client uses one.
@@ -593,7 +601,7 @@ client uses one.
 | Done | `python` target | WS1 |
 | Done | WS9 recorder | WS1 |
 | Done | WS9 connection screen | WS9 recorder |
-| Next | WS9 live telemetry (JSON) | WS7 |
+| Done | WS9 live telemetry (protobuf and JSON) | WS7 |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 

@@ -8,12 +8,12 @@ export type Setup = {
   id: string; kind: SystemKind;
   url: string; body: string; answer: string; sources: string;
   model: string; callable: string; keyEnv: string;
-  recorder: boolean; upstream: string;
+  recorder: boolean; upstream: string; telemetry: boolean;
 };
 
 export const EMPTY_SETUP: Setup = {
   id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "",
-  model: "", callable: "", keyEnv: "", recorder: true, upstream: "http://127.0.0.1:11434"
+  model: "", callable: "", keyEnv: "", recorder: true, upstream: "http://127.0.0.1:11434", telemetry: false
 };
 
 const isAddress = (value: string) => /^https?:\/\/[^\s?#@]+$/.test(value.trim());
@@ -41,6 +41,17 @@ export function setupProblems(setup: Setup): TranslationKey[] {
 /** A bare model has no tools to record. */
 export const usesRecorder = (setup: Setup) => setup.recorder && setup.kind !== "model";
 
+/** A bare model reports no steps either. */
+export const usesTelemetry = (setup: Setup) => setup.telemetry && setup.kind !== "model";
+
+/** What a system with OpenTelemetry needs to send its traces to the tester; only the trace settings are touched. */
+export const telemetryEnv = (origin: string, id: string) => [
+  "OTEL_TRACES_EXPORTER=otlp",
+  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${origin}/telemetry/${id}/v1/traces`,
+  "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf",
+  "OTEL_BSP_SCHEDULE_DELAY=500"
+].join("\n");
+
 /** `wholeFile` adds what a new llmrel.yaml needs around the target. */
 export function configText(setup: Setup, wholeFile: boolean): string {
   const text = (value: string) => JSON.stringify(value.trim()); // a JSON string is a valid YAML string
@@ -51,6 +62,7 @@ export function configText(setup: Setup, wholeFile: boolean): string {
   } else {
     lines.push(`    provider: ${setup.kind === "api" ? "http" : "python"}`, `    model: ${text(setup.id)}`);
     if (usesRecorder(setup)) lines.push(`    recorder_upstream: ${text(setup.upstream)}`);
+    if (usesTelemetry(setup)) lines.push("    telemetry_wait: 10");
   }
   if (setup.kind === "python") lines.push("    python:", `      callable: ${text(setup.callable)}`);
   if (setup.kind === "api") {

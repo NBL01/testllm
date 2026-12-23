@@ -11,7 +11,7 @@ from llm_reliability_analytics.api.routes import router
 from llm_reliability_analytics.api.internal import router as internal_router
 from llm_reliability_analytics.storage.duckdb_store import initialize_storage_schema
 from llm_reliability_analytics.storage.db import get_db_path
-from llm_reliability_analytics.workflow.evaluation_jobs import recorder_app, recover_interrupted_jobs, stop_worker
+from llm_reliability_analytics.workflow.evaluation_jobs import recorder_app, recover_interrupted_jobs, stop_worker, telemetry_app
 
 
 @contextmanager
@@ -61,6 +61,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(internal_router)
 app.mount("/recorder", recorder_app)
+app.mount("/telemetry", telemetry_app)
 
 # Mounted last so API path operations win; skipped without a build, so the two-process dev setup still works.
 ui_dir = Path(os.getenv("LLM_RELIABILITY_UI_DIR") or Path(__file__).parent / "ui")

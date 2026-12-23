@@ -37,16 +37,20 @@ test('the connection page writes settings the server accepts for every kind of s
 
   await page.getByRole('checkbox', { name: 'Recorder' }).uncheck();
   await expect(page.getByLabel('Recorder address', { exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Telemetry' }).check();
+  await expect(page.getByLabel('Telemetry settings', { exact: true })).toContainText('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:18000/telemetry/my-assistant/v1/traces');
+  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ recorder_upstream: null, telemetry_wait: 10 });
 
   await page.getByRole('radio', { name: 'Only from Python' }).check();
   await page.getByLabel(/^Function/).fill('my_adapter:answer');
-  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ provider: 'python', recorder_upstream: null });
+  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ provider: 'python', recorder_upstream: null, telemetry_wait: 10 });
 
   await page.getByRole('radio', { name: 'A model server (OpenAI-style)' }).check();
   await expect(page.getByRole('checkbox', { name: 'Recorder' })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'Telemetry' })).toBeDisabled();
   await page.getByLabel(/^Model name/).fill('llama');
   await page.getByLabel(/^Address/).fill('http://127.0.0.1:8001/v1');
-  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ provider: 'openai_compatible', model: 'llama', api_key_env: 'MY_KEY' });
+  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ provider: 'openai_compatible', model: 'llama', api_key_env: 'MY_KEY', telemetry_wait: null });
   for (const language of ['EN', 'RU']) {
     await page.getByRole('button', { name: language, exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -64,6 +68,7 @@ test('a configured system is checked with the chosen question and shows what arr
   const seen = page.getByRole('list', { name: 'What arrived' });
   await expect(seen).toContainText('Answer received');
   await expect(seen).toContainText('Model calls recorder not set up');
+  await expect(seen).toContainText('Telemetry spans telemetry not set up');
 });
 
 test('the first start opens the connection page and later starts open the jobs', async ({ page }) => {

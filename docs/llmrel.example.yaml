@@ -29,6 +29,7 @@ targets:
   #     # client_key: /etc/llmrel/client.key
   #     # validate_status: [200]                          # default: any 2xx
   #   recorder_upstream: http://127.0.0.1:11434   # optional: your system's model server; your system then calls <tester>/recorder/support-rag
+  #   telemetry_wait: 10                          # optional: your system sends its OpenTelemetry traces to <tester>/telemetry/support-rag/v1/traces
   # A system with no HTTP API: a Python function called in the tester's own process. See "python targets" in the runbook.
   # - id: support-agent
   #   provider: python
