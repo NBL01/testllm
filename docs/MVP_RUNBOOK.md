@@ -1,8 +1,7 @@
 # MVP Runbook
 
-This is the supported trusted-local operating procedure. Release acceptance is
-tracked separately in [release validation](MVP_RELEASE_VALIDATION.md) and the
-[product spec](PRODUCT_DIRECTION_SPEC.md).
+This is the supported trusted-local operating procedure. Product decisions and acceptance
+criteria are in the [product spec](PRODUCT_DIRECTION_SPEC.md).
 
 ## Supported topology
 
@@ -607,10 +606,9 @@ The runner must reach the model endpoint, and the variables named by `api_key_en
 
 ## Isolated verification
 
-Verification is a separate step; the latest recorded run is in
-[the validation document](MVP_RELEASE_VALIDATION.md). Create a unique temporary
-directory and set `LLM_RELIABILITY_DB_PATH` explicitly before invoking any test or
-API process. Never point verification at the operational database.
+Verification is a separate step. Create a unique temporary directory and set
+`LLM_RELIABILITY_DB_PATH` explicitly before invoking any test or API process. Never point
+verification at the operational database.
 
 ```bash
 env LLM_RELIABILITY_DB_PATH=/tmp/reliability-check/test.duckdb MPLBACKEND=Agg .venv/bin/python -m pytest -q
@@ -626,6 +624,6 @@ it never reads `client-app/.env.local` or the operational DB.
 Run the Python regression suite, client tests/build and API-backed browser checks
 from the development plan. Exercise bash and fish startup, client UI and queue CLI
 execution, backup/restore and migration only on temporary copies.
-Record commands, versions, results and remaining limits in the validation document.
+Record commands, versions, results and remaining limits.
 Live Ollama is optional and separate from deterministic mock checks; do not pull
 models or invoke paid providers as part of the default release gate.
