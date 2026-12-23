@@ -582,6 +582,20 @@ request.
 Not planned: kernel-level tracing (needs root and Linux), agent protocols (A2A, AG-UI) until a
 client uses one.
 
+### WS10: Fixes from the outside reviews of 2026-12-23
+
+**Part 1, no score changes (done).**
+
+- A refused dataset names the line, the case id, the field and the reason of the first 10 bad rows.
+  `difficulty` is optional, because nothing reads it.
+- `api/local_only.py`: the API answers only to loopback host names and `LLM_RELIABILITY_ALLOWED_HOSTS`,
+  and refuses changing requests from another website. This is not access control (D1 stands).
+- Requests that wait for a run (`?wait=true`) use the same single worker as all others, so one run at a
+  time is always true.
+- The job list no longer carries the frozen cases of every job.
+- `json_schema` never fetches a remote `$ref`; such a rule fails as `invalid_oracle_config`.
+- `/docs` is off, because it loads scripts from the internet (D7); `/openapi.json` stays.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -600,6 +614,7 @@ client uses one.
 | Done | WS9 recorder | WS1 |
 | Done | WS9 connection screen | WS9 recorder |
 | Done | WS9 live telemetry (protobuf and JSON) | WS7 |
+| Done | WS10 part 1: review fixes that change no score | |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 

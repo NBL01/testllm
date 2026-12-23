@@ -57,7 +57,7 @@ from llm_reliability_analytics.workflow.evaluation_jobs import (
     cancel_job,
     queue_stats,
     queue_job,
-    run_job,
+    run_job_and_wait,
 )
 from llm_reliability_analytics.workflow.evaluation_job_options import (
     EvaluationJobOptionsResponse,
@@ -249,7 +249,7 @@ def retry_evaluation_job_endpoint(job_id: str, request: EvaluationJobRetryReques
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/evaluation-jobs", response_model=EvaluationJobListResponse)
+@router.get("/evaluation-jobs", response_model=EvaluationJobListResponse, response_model_exclude={"items": {"__all__": {"dataset_snapshot"}}})
 def list_evaluation_jobs_endpoint(
     status: EvaluationJobStatus | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=5000),
@@ -311,7 +311,7 @@ def run_evaluation_job_endpoint(
         if not wait:
             return start_job(job_id)
         response.status_code = 200
-        return run_job(job_id)
+        return run_job_and_wait(job_id)
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EvaluationJobConflictError as exc:

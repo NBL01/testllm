@@ -290,3 +290,15 @@ def test_exact_match_compares_plain_numbers_numerically() -> None:
     assert oracle.evaluate(expected_answer="11", actual_answer="11.0").is_correct is True
     assert oracle.evaluate(expected_answer="10", actual_answer="1e1").is_correct is True
     assert oracle.evaluate(expected_answer="Paris", actual_answer="paris").is_correct is True  # text path unchanged
+
+
+def test_json_schema_never_fetches_a_remote_reference(monkeypatch) -> None:
+    opened: list = []
+    monkeypatch.setattr("urllib.request.urlopen", opened.append)
+    remote = evaluate_with_oracle("json_schema", "", "1", {"schema": {"$ref": "http://127.0.0.1:9/schema.json"}})
+    assert (remote.is_correct, remote.error_type) == (False, "invalid_oracle_config") and "schema.json" in remote.explanation
+    assert opened == []
+    local = {"$defs": {"word": {"type": "string"}}, "$ref": "#/$defs/word"}
+    assert evaluate_with_oracle("json_schema", "", '"x"', {"schema": local}).is_correct
+    meta = {"$ref": "https://json-schema.org/draft/2020-12/schema"}
+    assert evaluate_with_oracle("json_schema", "", '{"type": "string"}', {"schema": meta}).is_correct

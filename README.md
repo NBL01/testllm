@@ -23,7 +23,7 @@ You give it test cases with known answers. It runs them several times against a 
 
 Grading is deterministic: exact match, keywords, numbers with a tolerance, JSON Schema, regular expressions, word overlap and combined rules. No second LLM acts as a judge.
 
-> **Security:** there are no accounts and no access control. Keep the server on `127.0.0.1`, for trusted users of that machine only.
+> **Security:** there are no accounts and no access control. Keep the server on `127.0.0.1`, for trusted users of that machine only. Other websites open in your browser cannot use it: the server answers only to its own host names and refuses changes that come from another site.
 
 ## Tour
 
@@ -62,7 +62,7 @@ env NEXT_PUBLIC_API_BASE_URL="" npm --prefix client-app run build
 env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve
 ```
 
-Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). The API reference is at [/docs](http://127.0.0.1:8000/docs). Data is stored in `data/reliability.duckdb`; set `LLM_RELIABILITY_DB_PATH` to use another file.
+Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). The API description (OpenAPI) is at [/openapi.json](http://127.0.0.1:8000/openapi.json). Data is stored in `data/reliability.duckdb`; set `LLM_RELIABILITY_DB_PATH` to use another file.
 
 **No internet on the target machine?** On a connected machine with `uv` and the setup above, run `.venv/bin/python scripts/build_bundle.py`. It writes one archive with every package, checksums, SBOMs and install steps. See [Offline bundle](docs/MVP_RUNBOOK.md#offline-bundle).
 
@@ -227,14 +227,16 @@ Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Rel
 | `prompt` | Yes | `string` | Input prompt sent to the model. |
 | `expected_answer` | Yes | `string` | Reference answer, `\|\|`-separated alternatives, keyword list, regex, or JSON schema string. |
 | `category` | Yes | `string` | Grouping label for per-category pass rates (e.g. `factual_qa`, `numeric_reasoning`). |
-| `difficulty` | Yes | `easy` \| `medium` \| `hard` | Case difficulty level. |
 | `oracle_type` | Yes | Grader name (table below) | Selects the deterministic grader for this case. |
 | `id` | Optional | `string` | Stable case identifier; auto-generated UUID if omitted or blank. |
+| `difficulty` | Optional | `easy` \| `medium` \| `hard` | A label for you; no metric uses it. |
 | `metadata` | Optional | JSON object (JSON string in CSV) | Grader-specific options (defaults to `{}`). |
 | `dataset_version` | Optional | `string` | Defaults to `"v1"`. |
 | `test_source` | Optional | `regression` \| `trace_replay` \| `adversarial` \| `synthetic` | Defaults to `"regression"`. |
 | `status` | Optional | `draft` \| `approved` \| `archived` | Only `approved` rows and rows without a status enter a job. |
 | `provenance` | Optional | `{"kind": "trace", "ref": "<traceId>/<spanId>", "model": "..."}` | Written by `llmrel import-traces` (see the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces)). |
+
+A file with an invalid row is refused, and the message names the line, the field and the reason.
 
 Example JSONL row:
 
@@ -311,7 +313,7 @@ Run comparison (`/compare`) computes per-case flips and an exact two-sided sign 
 
 ## Operations
 
-- **Single writer & async execution:** Do not run multiple uvicorn workers or `--reload` during evaluations. The API acquires a per-database lock before schema init and restart recovery. `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 and schedules execution on an in-process single worker thread; the client polls for progress. Appending `?wait=true` blocks until completion (used by tests and the queue CLI).
+- **Single writer & async execution:** Do not run multiple uvicorn workers or `--reload` during evaluations. The API acquires a per-database lock before schema init and restart recovery. `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 and schedules execution on an in-process single worker thread; the client polls for progress. Appending `?wait=true` waits for the result (used by tests and the queue CLI); the run still takes its turn on the same thread.
 - **Frozen snapshots:** Job creation validates and freezes the normalized case snapshot (after limit/version resolution) and records `dataset_sha256`. Later edits to source files do not affect existing jobs, retries, or duplicates.
 - **Crash & cancel safety:** Each scored attempt is persisted incrementally to DuckDB. A graceful API shutdown stops the in-flight run after its current attempt (`canceled` with partial evidence) and leaves waiting jobs queued; after a hard kill, startup marks interrupted runs `failed`.
 - **Oracle provenance:** Runs without recorded per-case grader configuration are `research_only` and excluded from comparisons. Read `measurement_notes`, `schema_case_count`, `schema_attempt_count`, and `latency_sources` alongside headline metrics.

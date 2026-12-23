@@ -405,6 +405,11 @@ pre {
   font-weight: 500;
 }
 
+.error,
+.notice code {
+  white-space: pre-line;
+}
+
 .success {
   color: var(--success);
   font-weight: 500;

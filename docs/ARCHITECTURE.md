@@ -24,8 +24,10 @@ scripts: offline-only maintenance remains an operator responsibility.
 There is no distributed task broker, remote worker fleet, or multi-host storage mode.
 
 No authentication, authorization, tenant isolation, or remote deployment hardening
-is present. Bind all surfaces to loopback on a trusted machine. CORS is a browser
-compatibility setting, not an access-control mechanism.
+is present. Bind all surfaces to loopback on a trusted machine. `api/local_only.py` keeps other
+websites in the user's browser out: it answers only to loopback names and the hosts in
+`LLM_RELIABILITY_ALLOWED_HOSTS`, and refuses changing requests with a foreign `Origin`. It also covers
+the recorder and the telemetry receiver. CORS is a browser compatibility setting, not access control.
 
 ## Durable Evidence Model
 
@@ -67,11 +69,11 @@ and `canceled`.
    immediately, marks the job as `queued` (or keeps it `queued`), and submits it to
    an in-process worker thread (`ThreadPoolExecutor(max_workers=1)`) that serializes
    executions for DuckDB's single writer. The client polls queued and running jobs.
-   Passing `?wait=true` keeps the blocking behavior (used by tests and the queue CLI).
+   Passing `?wait=true` waits for the result; the run still takes its turn on the same worker.
 3. Queueing records `queued_at`; processing orders by enqueue time, with a stable
    job-ID tie-break, and isolates per-job failures. `POST /evaluation-jobs/process-queue`
    returns 202 and schedules up to `max_jobs` oldest queued jobs; `?wait=true`
-   processes them synchronously. The queue CLI passes `wait=true` itself. A claim
+   waits for them. The queue CLI passes `wait=true` itself. A claim
    conflict from another processor is skipped without failure/counting; the initial
    queue snapshot is processed and remaining jobs are picked up on a later poll.
 4. Draft/queued jobs can be canceled. Canceling a job that this API process is executing
@@ -128,7 +130,8 @@ and via `openai_compatible` through the async path.
 
 ## API Surfaces
 
-The live OpenAPI schema at `/docs` is the exact route/parameter reference.
+The live OpenAPI schema at `/openapi.json` is the exact route/parameter reference. The interactive
+`/docs` pages are off, because they load their scripts from the internet.
 
 | Surface | Main routes |
 | --- | --- |

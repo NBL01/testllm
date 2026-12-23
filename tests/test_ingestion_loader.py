@@ -92,3 +92,26 @@ def test_jsonl_invalid_json_is_skipped(tmp_path) -> None:
     assert summary.total_rows == 3
     assert summary.valid_rows == 2
     assert summary.invalid_rows == 1
+
+
+def test_every_invalid_row_says_where_it_is_and_why(tmp_path) -> None:
+    good = {"category": "c", "prompt": "p", "expected_answer": "a", "oracle_type": "exact_match"}  # no difficulty needed
+    rows = [good, {"id": "typo", **good, "oracle_type": "exact"}, {"prompt": "p", "expected_answer": "a"}]
+    path = tmp_path / "own.jsonl"
+    path.write_text("\n".join([*map(json.dumps, rows), "", "{oops}", "[1]"]), encoding="utf-8")
+
+    cases, summary = load_test_cases(path)
+
+    assert [case.difficulty for case in cases] == [None]
+    typo, missing, broken, shape = summary.problems
+    assert typo.startswith("Line 2 (id typo): oracle_type: Input should be 'exact_match'")
+    assert missing == "Line 3: category: Field required; oracle_type: Field required"
+    assert broken.startswith("Line 5: not valid JSON") and shape == "Line 6: Each row must be a JSON object/dict"
+
+
+def test_a_spreadsheet_csv_with_a_byte_order_mark_and_empty_difficulty_loads(tmp_path) -> None:
+    path = tmp_path / "excel.csv"
+    path.write_text("category,difficulty,prompt,expected_answer,oracle_type\nc,,p,a,exact_match\nc,,p,a,\n", encoding="utf-8-sig")
+    cases, summary = load_test_cases(path)
+    assert len(cases) == 1 and cases[0].category == "c"
+    assert summary.problems[0].startswith("Line 3: oracle_type: ")

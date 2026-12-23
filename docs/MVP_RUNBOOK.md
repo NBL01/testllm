@@ -7,7 +7,9 @@ criteria are in the [product spec](PRODUCT_DIRECTION_SPEC.md).
 
 Run one FastAPI process with one worker per database. The Next.js client and the
 queue CLI call that process over HTTP. Bind both servers to `127.0.0.1`.
-There is no authentication; CORS does not provide access control.
+There is no authentication; CORS does not provide access control. The API answers only to
+loopback host names (see `LLM_RELIABILITY_ALLOWED_HOSTS` below) and refuses changes that come from
+another website.
 
 The POSIX advisory ownership lock is acquired before schema initialization and
 startup recovery. A second cooperating API fails with `another API owns this
@@ -50,7 +52,7 @@ env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run d
 ```
 
 Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs/`) and
-[API documentation](http://127.0.0.1:8000/docs).
+[OpenAPI description](http://127.0.0.1:8000/openapi.json).
 The client menu links Jobs, Compare, Advisor and New Job.
 `GET /health` confirms HTTP availability.
 
@@ -79,7 +81,8 @@ prints the archive's own SHA-256; send it to the client separately.
 | --- | --- | --- |
 | `LLM_RELIABILITY_DB_PATH` | API and offline Python tools | Repository `data/reliability.duckdb`; set an absolute path explicitly. |
 | `LLM_RELIABILITY_LEGACY_TIMEZONE` | Schema migration | No default for populated legacy timestamps; original writer's IANA timezone is required. |
-| `LLM_RELIABILITY_CORS_ORIGINS` | API | Comma-separated origins; defaults to `http://localhost:3000,http://127.0.0.1:3000`. |
+| `LLM_RELIABILITY_CORS_ORIGINS` | API | Comma-separated origins of other pages that may call the API; defaults to `http://localhost:3000,http://127.0.0.1:3000`. |
+| `LLM_RELIABILITY_ALLOWED_HOSTS` | API | Comma-separated host names, without ports, that the API answers to besides `127.0.0.1`, `localhost` and `::1`. Needed for a reverse proxy, and for a system in a container that calls the recorder or sends telemetry under another name, such as `host.docker.internal`. `llmrel serve --host` adds its own address. Any other name gets a 403. |
 | `LLM_RELIABILITY_OPENAI_BASE_URL` | API | Base URL for `openai_compatible` provider; defaults to `http://127.0.0.1:11434/v1` (local Ollama). |
 | `LLM_RELIABILITY_OPENAI_API_KEY` | API | Optional Bearer token for `openai_compatible` provider; default empty. Read only by the backend server, never from requests or the browser; not echoed in errors. Paid endpoints are opt-in. |
 | `LLM_RELIABILITY_CONFIG` | API | Path to an `llmrel.yaml` (see CI gate below), set by `llmrel serve --config FILE` after validating it. With it, jobs must name a `target_id`; targets supply provider, model, endpoint and key. Unset: the built-in providers above, unchanged. |
@@ -115,10 +118,10 @@ snapshot, so they cannot promise frozen retry until that succeeds.
 
 Execution is asynchronous: `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 immediately;
 a draft becomes queued and one in-process worker thread runs jobs one at a time for DuckDB's
-single writer. The client polls queued and running jobs. Appending `?wait=true` keeps the
-blocking behavior (used by tests and the queue CLI). `POST /evaluation-jobs/process-queue`
-returns 202 and schedules up to `max_jobs` oldest queued jobs; `?wait=true` processes them
-synchronously. Requests return 202 immediately, so HTTP timeouts do not affect runs.
+single writer. The client polls queued and running jobs. Appending `?wait=true` waits for the
+result (used by tests and the queue CLI); the run still takes its turn on the same thread. `POST /evaluation-jobs/process-queue`
+returns 202 and schedules up to `max_jobs` oldest queued jobs; `?wait=true` waits for
+them. Requests return 202 immediately, so HTTP timeouts do not affect runs.
 
 Run this HTTP-only queue client alongside the API:
 
@@ -426,8 +429,9 @@ of the path is appended to `recorder_upstream`, so put `/v1` in one of the two, 
 
 - `llmrel serve` and any other start of the API always serve the recorder. `llmrel run` opens it only
   for the run, on `--recorder-host` and `--recorder-port` (default `127.0.0.1:8000`).
-- A system in a container or on another machine needs an address it can reach. The tester has no
-  access control, so open it only on a network you trust.
+- A system in a container or on another machine needs an address it can reach, and with
+  `llmrel serve` that host name must be in `LLM_RELIABILITY_ALLOWED_HOSTS`. The tester has no access
+  control, so open it only on a network you trust.
 - Tool calls the target returns itself are used first. The model replies are read, not stored; each
   attempt keeps the tool calls and the number of model calls (`metadata.recorder`).
 - If no chat call arrived, or a reply could not be read, the steps stay unknown and step rules fail

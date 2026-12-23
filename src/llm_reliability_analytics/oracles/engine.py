@@ -6,7 +6,9 @@ from typing import Any
 from jsonschema import SchemaError as JsonSchemaDefinitionError
 from jsonschema import ValidationError as JsonSchemaValidationError
 from jsonschema import validate
+from jsonschema_specifications import REGISTRY as SPECIFICATIONS
 from pydantic import BaseModel, Field
+from referencing.exceptions import Unresolvable
 
 from llm_reliability_analytics.oracles.normalization import normalize_answer
 
@@ -463,13 +465,13 @@ class JsonSchemaOracle(BaseOracle):
             extra_fields = []
 
         try:
-            validate(instance=candidate_json, schema=schema)
-        except JsonSchemaDefinitionError as exc:
+            validate(instance=candidate_json, schema=schema, registry=SPECIFICATIONS)  # never fetches a remote $ref
+        except (JsonSchemaDefinitionError, Unresolvable) as exc:
             return OracleEvaluation(
                 is_correct=False,
                 score=0.0,
                 error_type="invalid_oracle_config",
-                explanation=f"The case's JSON schema is invalid: {exc.message}",
+                explanation=f"The case's JSON schema is invalid: {getattr(exc, 'message', exc)}",
                 details={"parse_success": True, "schema_valid": None, "missing_fields": missing_fields,
                          "extra_fields": extra_fields, "parse_error": None},
             )

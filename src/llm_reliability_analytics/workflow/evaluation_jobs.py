@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -102,12 +102,12 @@ def _track_progress(job_id: str) -> Callable[[int, int], bool]:
     return on_attempt
 
 
-def _schedule(job_id: str) -> None:
+def _submit(task: Callable[[str], Any], job_id: str) -> Future:
     global _worker
     with _progress_lock:
         if _worker is None:
             _worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="evaluation-worker")
-        _worker.submit(_run_in_background, job_id)
+        return _worker.submit(task, job_id)
 
 
 def stop_worker(reason: str = "API shutting down.", wait: bool = True) -> None:
@@ -304,6 +304,9 @@ def check_target(target_id: str, prompt: str) -> TargetCheckResult:
     return result
 
 
+SHOWN_PROBLEMS = 10
+
+
 def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> EvaluationJob:
     payload = _apply_target(payload)
     _validate_job_create_payload(payload)
@@ -311,7 +314,9 @@ def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> Eva
     if not cases and not summary.invalid_rows:
         raise EmptyDatasetError("Dataset contains no test cases.")
     if not cases or summary.invalid_rows:
-        raise ValueError(f"Dataset must contain valid cases only ({summary.invalid_rows} invalid rows).")
+        shown = "\n".join(summary.problems[:SHOWN_PROBLEMS])
+        more = f"\n... and {summary.invalid_rows - SHOWN_PROBLEMS} more" if summary.invalid_rows > SHOWN_PROBLEMS else ""
+        raise ValueError(f"Dataset must contain valid cases only ({summary.invalid_rows} invalid rows).\n{shown}{more}")
     if len({case.id for case in cases}) != len(cases):
         raise ValueError("Dataset contains duplicate test case IDs.")
     cases = [case for case in cases if case.status in (None, "approved")]
@@ -582,13 +587,18 @@ def _run_in_background(job_id: str) -> None:
         logger.exception("Background evaluation failed for job %s", job_id)
 
 
+def run_job_and_wait(job_id: str) -> EvaluationJobRunResult:
+    """Runs on the one worker like every other job, after the ones ahead of it, and returns or raises what `run_job` does."""
+    return _submit(run_job, job_id).result()
+
+
 def start_job(job_id: str) -> EvaluationJob:
     """Queue a draft (a queued job stays queued) and schedule it; returns before execution."""
     job = get_job(job_id)
     if job.status in {"draft", "queued"} and not job.linked_run_id and not job.dataset_snapshot:
         raise ValueError("This job was created before dataset snapshots existed. Duplicate it to freeze current inputs.")
     queued = queue_job(job_id)
-    _schedule(job_id)
+    _submit(_run_in_background, job_id)
     return queued
 
 
@@ -597,7 +607,7 @@ def schedule_queued_jobs(max_jobs: int = 10) -> EvaluationJobQueueScheduleResult
     effective_max = max(1, int(max_jobs))
     queued_jobs = list_evaluation_jobs(limit=effective_max, status="queued", sort_by="queued_at", sort_order="asc")
     for job in queued_jobs:
-        _schedule(job.job_id)
+        _submit(_run_in_background, job.job_id)
     return EvaluationJobQueueScheduleResult(
         requested_max_jobs=effective_max, scheduled_count=len(queued_jobs), job_ids=[job.job_id for job in queued_jobs])
 
@@ -628,7 +638,7 @@ def process_queued_jobs(max_jobs: int = 10) -> EvaluationJobQueueProcessResult:
     failures = []
     for job in queued_jobs:
         try:
-            results.append(run_job(job.job_id))
+            results.append(run_job_and_wait(job.job_id))
         except EvaluationJobConflictError:
             continue  # Another request claimed or canceled this queued job.
         except Exception as exc:

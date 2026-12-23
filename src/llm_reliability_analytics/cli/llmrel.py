@@ -13,6 +13,7 @@ from typing import Any
 
 from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report
+from llm_reliability_analytics.api.local_only import ALLOWED_HOSTS_ENV, LOCAL_HOSTS
 from llm_reliability_analytics.ingestion.config_loader import CONFIG_ENV, ConfigError, load_config
 from llm_reliability_analytics.ingestion.otlp_json import import_traces
 from llm_reliability_analytics.models.config import DatasetConfig, RunConfig, TargetConfig
@@ -344,6 +345,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"llmrel: exit {EXIT_USAGE}: {exc}", file=sys.stderr)
                 return EXIT_USAGE
             os.environ[CONFIG_ENV] = str(args.config.resolve())
+        if args.host not in LOCAL_HOSTS:
+            os.environ[ALLOWED_HOSTS_ENV] = f"{os.getenv(ALLOWED_HOSTS_ENV, '')},{args.host}"
+            print(f"llmrel: warning: there is no login, so everyone who can reach {args.host}:{args.port} can read and change the tester's data",
+                  file=sys.stderr)
         uvicorn.run("llm_reliability_analytics.main:app", host=args.host, port=args.port)
         return 0
     if args.command == "import-traces":

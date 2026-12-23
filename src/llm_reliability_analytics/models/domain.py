@@ -69,7 +69,7 @@ class TestCase(BaseModel):
     test_source: TestSource = TestSource.REGRESSION
     dataset_version: str = "v1"
     category: str
-    difficulty: DifficultyLevel
+    difficulty: DifficultyLevel | None = None  # stored only; no metric reads it
     prompt: str
     expected_answer: str
     oracle_type: OracleType

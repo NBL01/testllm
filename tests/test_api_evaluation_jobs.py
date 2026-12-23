@@ -1,9 +1,11 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.main import app
 from llm_reliability_analytics.storage.db import get_connection
+from llm_reliability_analytics.storage.evaluation_job_repository import list_evaluation_jobs
 
 
 def test_evaluation_job_create_list_and_get(monkeypatch, tmp_path) -> None:
@@ -838,3 +840,52 @@ def test_create_job_ignores_removed_client_metadata_fields(monkeypatch, tmp_path
     payload = response.json()
     for field in ("submitted_by", "team_name", "client_name", "project_name"):
         assert field not in payload
+
+
+def test_a_rejected_dataset_names_the_rows(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "rejected.duckdb"))
+    dataset = tmp_path / "own.jsonl"
+    dataset.write_text('{"prompt": "p", "expected_answer": "a"}\n' * 12)
+    response = TestClient(app).post("/evaluation-jobs", json={"input_path": str(dataset)})
+    assert response.status_code == 400
+    lines = response.json()["detail"].split("\n")
+    assert lines[0] == "Dataset must contain valid cases only (12 invalid rows)."
+    assert lines[1] == "Line 1: category: Field required; oracle_type: Field required"
+    assert len(lines) == 12 and lines[-1] == "... and 2 more"
+
+
+def test_the_job_list_leaves_out_the_frozen_cases(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "light.duckdb"))
+    client = TestClient(app)
+    job = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl"}).json()
+    [listed] = client.get("/evaluation-jobs").json()["items"]
+    assert "dataset_snapshot" not in listed and listed["dataset_sha256"] == job["dataset_sha256"]
+    assert [item.dataset_snapshot for item in list_evaluation_jobs()] == [[]]
+    assert len(client.get(f"/evaluation-jobs/{job['job_id']}").json()["dataset_snapshot"]) == 20
+
+
+def test_runs_that_wait_share_the_one_worker(monkeypatch, tmp_path) -> None:
+    from llm_reliability_analytics.runner.mock_client import MockLLMClient
+
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "together.duckdb"))
+    client, active, most = TestClient(app), [], []
+    original = MockLLMClient.generate_with_metadata
+
+    def generate(self, prompt, seed=None):
+        active.append(self)
+        most.append(len({id(item) for item in active}))
+        time.sleep(0.005)
+        try:
+            return original(self, prompt, seed)
+        finally:
+            active.remove(self)
+
+    monkeypatch.setattr(MockLLMClient, "generate_with_metadata", generate)
+    first, second, third = (client.post("/evaluation-jobs", json={"limit": 5}).json()["job_id"] for _ in range(3))
+    client.post(f"/evaluation-jobs/{third}/queue")
+    with ThreadPoolExecutor(3) as pool:
+        answers = list(pool.map(client.post, [f"/evaluation-jobs/{first}/run?wait=true", f"/evaluation-jobs/{second}/run?wait=true",
+                                              "/evaluation-jobs/process-queue?wait=true"]))
+    assert [answer.status_code for answer in answers] == [200, 200, 200] and answers[2].json()["processed_count"] == 1
+    assert {client.get(f"/evaluation-jobs/{job}").json()["status"] for job in (first, second, third)} == {"completed"}
+    assert max(most) == 1

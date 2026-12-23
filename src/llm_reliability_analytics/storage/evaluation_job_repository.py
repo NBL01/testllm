@@ -180,6 +180,7 @@ def list_evaluation_jobs(
     sort_order: str = "desc",
     search_query: str | None = None,
 ) -> list[EvaluationJob]:
+    """Jobs without their frozen cases, which can be megabytes per job; `get_evaluation_job` has them."""
     initialize_schema()
     conn = get_connection()
     effective_offset = max(0, int(offset))
@@ -208,7 +209,7 @@ def list_evaluation_jobs(
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     rows = conn.execute(
         f"""
-        SELECT {_JOB_COLUMNS}
+        SELECT {_JOB_COLUMNS.replace('dataset_snapshot', 'NULL')}
         FROM evaluation_jobs
         {where_sql}
         ORDER BY {resolved_sort_by} {resolved_sort_order}, job_id {resolved_sort_order}

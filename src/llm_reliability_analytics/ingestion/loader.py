@@ -2,8 +2,9 @@ import csv
 import json
 import logging
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -21,6 +22,7 @@ class IngestionSummary(BaseModel):
     total_rows: int
     valid_rows: int
     invalid_rows: int
+    problems: list[str] = Field(default_factory=list, description="One line per invalid row: where it is and what is wrong.")
     dataset_versions: list[str] = Field(default_factory=list)
     test_source_distribution: dict[str, int] = Field(default_factory=dict)
     category_distribution: dict[str, int] = Field(default_factory=dict)
@@ -33,13 +35,21 @@ def load_test_cases(file_path: str | Path) -> tuple[list[TestCase], IngestionSum
     Relative paths are first checked as-is, then under ``data/raw/``.
     """
     path = _resolve_input_path(file_path)
-    suffix = path.suffix.lower()
+    read_rows = {".jsonl": _jsonl_rows, ".csv": _csv_rows}.get(path.suffix.lower())
+    if read_rows is None:
+        raise ValueError(f"Unsupported file format: {path.suffix}. Use .jsonl or .csv")
 
-    if suffix == ".jsonl":
-        return _load_from_jsonl(path)
-    if suffix == ".csv":
-        return _load_from_csv(path)
-    raise ValueError(f"Unsupported file format: {path.suffix}. Use .jsonl or .csv")
+    test_cases: list[TestCase] = []
+    problems: list[str] = []
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        for line, row in read_rows(handle):
+            try:
+                row = json.loads(row) if isinstance(row, str) else row
+                test_cases.append(_validate_row(row))
+            except (ValueError, TypeError) as exc:
+                problems.append(_problem(line, row, exc))
+                logger.warning("Skipping invalid row in %s: %s", path.name, problems[-1])
+    return test_cases, _build_ingestion_summary(test_cases, problems)
 
 
 def resolve_input_path(file_path: str | Path) -> Path:
@@ -47,78 +57,27 @@ def resolve_input_path(file_path: str | Path) -> Path:
     return _resolve_input_path(file_path)
 
 
-def _load_from_jsonl(path: Path) -> tuple[list[TestCase], IngestionSummary]:
-    test_cases: list[TestCase] = []
-    total_rows = 0
-    valid_rows = 0
-    invalid_rows = 0
-
-    with path.open("r", encoding="utf-8") as file_handle:
-        for line_number, line in enumerate(file_handle, start=1):
-            content = line.strip()
-            if not content:
-                continue
-
-            total_rows += 1
-            try:
-                parsed = json.loads(content)
-                test_case = _validate_row(parsed)
-            except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as exc:
-                invalid_rows += 1
-                logger.warning(
-                    "Skipping invalid JSONL row %s in %s: %s",
-                    line_number,
-                    path.name,
-                    exc,
-                )
-                continue
-
-            test_cases.append(test_case)
-            valid_rows += 1
-
-    summary = _build_ingestion_summary(
-        test_cases=test_cases,
-        total_rows=total_rows,
-        valid_rows=valid_rows,
-        invalid_rows=invalid_rows,
-    )
-    return test_cases, summary
+def _jsonl_rows(handle: TextIO) -> Iterator[tuple[int, Any]]:
+    for line, text in enumerate(handle, start=1):
+        if text.strip():
+            yield line, text
 
 
-def _load_from_csv(path: Path) -> tuple[list[TestCase], IngestionSummary]:
-    test_cases: list[TestCase] = []
-    total_rows = 0
-    valid_rows = 0
-    invalid_rows = 0
+def _csv_rows(handle: TextIO) -> Iterator[tuple[int, Any]]:
+    reader = csv.DictReader(handle)
+    for row in reader:
+        if any(str(value).strip() for value in row.values() if value is not None):  # spreadsheets export blank trailing rows
+            yield reader.line_num, row
 
-    with path.open("r", encoding="utf-8", newline="") as file_handle:
-        reader = csv.DictReader(file_handle)
-        for row_index, row in enumerate(reader, start=1):
-            if not any(str(value).strip() for value in row.values() if value is not None):
-                continue  # blank line, e.g. a trailing row from a spreadsheet export
-            total_rows += 1
-            try:
-                test_case = _validate_row(row)
-            except (ValidationError, ValueError, TypeError) as exc:
-                invalid_rows += 1
-                logger.warning(
-                    "Skipping invalid CSV row %s in %s: %s",
-                    row_index,
-                    path.name,
-                    exc,
-                )
-                continue
 
-            test_cases.append(test_case)
-            valid_rows += 1
-
-    summary = _build_ingestion_summary(
-        test_cases=test_cases,
-        total_rows=total_rows,
-        valid_rows=valid_rows,
-        invalid_rows=invalid_rows,
-    )
-    return test_cases, summary
+def _problem(line: int, row: Any, exc: Exception) -> str:
+    reason = str(exc)
+    if isinstance(exc, ValidationError):
+        reason = "; ".join(f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors())
+    elif isinstance(exc, json.JSONDecodeError):
+        reason = f"not valid JSON: {exc.msg} (column {exc.colno})"
+    case_id = row.get("id") if isinstance(row, dict) else None
+    return f"Line {line}{f' (id {case_id})' if case_id else ''}: {reason}"
 
 
 def _validate_row(raw_row: Any) -> TestCase:
@@ -131,7 +90,7 @@ def _validate_row(raw_row: Any) -> TestCase:
     if "id" in row and (row["id"] is None or str(row["id"]).strip() == ""):
         row.pop("id")
 
-    for name in ("status", "provenance"):
+    for name in ("difficulty", "status", "provenance"):
         if row.get(name) in (None, ""):
             row.pop(name, None)
 
@@ -179,21 +138,17 @@ def _resolve_input_path(file_path: str | Path) -> Path:
     raise FileNotFoundError(f"Input file not found: {file_path}")
 
 
-def _build_ingestion_summary(
-    test_cases: list[TestCase],
-    total_rows: int,
-    valid_rows: int,
-    invalid_rows: int,
-) -> IngestionSummary:
+def _build_ingestion_summary(test_cases: list[TestCase], problems: list[str]) -> IngestionSummary:
     category_distribution = Counter(test_case.category for test_case in test_cases)
     test_source_distribution = Counter(test_case.test_source.value for test_case in test_cases)
     oracle_type_distribution = Counter(test_case.oracle_type.value for test_case in test_cases)
     dataset_versions = sorted({test_case.dataset_version for test_case in test_cases})
 
     return IngestionSummary(
-        total_rows=total_rows,
-        valid_rows=valid_rows,
-        invalid_rows=invalid_rows,
+        total_rows=len(test_cases) + len(problems),
+        valid_rows=len(test_cases),
+        invalid_rows=len(problems),
+        problems=problems,
         dataset_versions=dataset_versions,
         test_source_distribution=dict(test_source_distribution),
         category_distribution=dict(category_distribution),
