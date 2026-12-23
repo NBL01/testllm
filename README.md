@@ -313,16 +313,14 @@ Run comparison (`/compare`) computes per-case flips and an exact two-sided sign 
 
 - **Single writer & async execution:** Do not run multiple uvicorn workers or `--reload` during evaluations. The API acquires a per-database lock before schema init and restart recovery. `POST /evaluation-jobs/{job_id}/run` returns HTTP 202 and schedules execution on an in-process single worker thread; the client polls for progress. Appending `?wait=true` blocks until completion (used by tests and the queue CLI).
 - **Frozen snapshots:** Job creation validates and freezes the normalized case snapshot (after limit/version resolution) and records `dataset_sha256`. Later edits to source files do not affect existing jobs, retries, or duplicates.
-- **Crash & cancel safety:** Each scored attempt and trace is persisted incrementally to DuckDB. A graceful API shutdown stops the in-flight run after its current attempt (`canceled` with partial evidence) and leaves waiting jobs queued; after a hard kill, startup marks interrupted runs `failed`.
+- **Crash & cancel safety:** Each scored attempt is persisted incrementally to DuckDB. A graceful API shutdown stops the in-flight run after its current attempt (`canceled` with partial evidence) and leaves waiting jobs queued; after a hard kill, startup marks interrupted runs `failed`.
 - **Oracle provenance:** Runs without recorded per-case grader configuration are `research_only` and excluded from comparisons. Read `measurement_notes`, `schema_case_count`, `schema_attempt_count`, and `latency_sources` alongside headline metrics.
 - **Exports:** CSV exports all stored failed attempts with quoted fields and spreadsheet-formula neutralization (no 5,000-row cap). JSON includes `failed_case_total` and a labeled `failed_cases_sample`. Exports during an active run contain only evidence persisted so far.
-- **Queue CLI & offline maintenance tools:** For scripted batch draining over HTTP, the queue CLI calls `POST /evaluation-jobs/process-queue?wait=true` in enqueue order, skipping claim conflicts without failing later jobs:
+- **Queue CLI:** For scripted batch draining over HTTP, the queue CLI calls `POST /evaluation-jobs/process-queue?wait=true` in enqueue order, skipping claim conflicts without failing later jobs:
 
 ```bash
 env PYTHONPATH=src LLM_RELIABILITY_API_BASE_URL=http://127.0.0.1:8000 .venv/bin/python -m llm_reliability_analytics.cli.process_queue --max-jobs 5 --poll-interval-seconds 3 --iterations 20
 ```
-
-Candidate generation (`llm_reliability_analytics.cli.generate_candidates`) and direct batch runs (`llm_reliability_analytics.cli.run_batch`) are offline maintenance tools only — stop the API server before running them against the same DuckDB file.
 
 Environment variables, backup and restore, and failure recovery are in the [runbook](docs/MVP_RUNBOOK.md).
 

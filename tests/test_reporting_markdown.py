@@ -14,7 +14,6 @@ def test_markdown_report_includes_required_sections(monkeypatch, tmp_path) -> No
         run_name="reporting-test-run",
         model_name="mock-llm",
         dataset_version="v1",
-        mode="deterministic",
         seed=42,
         limit=6,
         repeats_per_case=2,

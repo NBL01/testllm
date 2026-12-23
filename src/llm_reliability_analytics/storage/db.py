@@ -24,21 +24,9 @@ DB_PATH = DATA_DIR / "reliability.duckdb"
 logger = logging.getLogger(__name__)
 
 EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
-    "test_cases": [
-        "test_case_id",
-        "test_source",
-        "dataset_version",
-        "category",
-        "difficulty",
-        "prompt",
-        "expected_answer",
-        "oracle_type",
-        "metadata",
-    ],
     "test_runs": [
         "id",
         "name",
-        "run_label",
         "model_name",
         "provider",
         "model_version",
@@ -50,8 +38,6 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
         "repeat_count",
         "mode",
         "notes",
-        "run_group_id",
-        "repetition_index",
         "status",
         "started_at",
         "finished_at",
@@ -83,47 +69,6 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
         "critical_error_flag",
         "normalized_answer",
         "target_result_json",
-    ],
-    "evaluation_traces": [
-        "trace_id",
-        "run_id",
-        "test_case_id",
-        "attempt_index",
-        "prompt",
-        "raw_output",
-        "normalized_output",
-        "category",
-        "test_source",
-        "oracle_type",
-        "score",
-        "is_correct",
-        "error_type",
-        "explanation",
-        "created_at",
-    ],
-    "candidate_test_cases": [
-        "candidate_id",
-        "category",
-        "difficulty",
-        "prompt",
-        "expected_answer",
-        "oracle_type",
-        "source_context",
-        "rationale",
-        "quality_score",
-        "validation_errors",
-        "status",
-        "metadata",
-        "created_at",
-        "updated_at",
-    ],
-    "candidate_review_events": [
-        "event_id",
-        "candidate_id",
-        "old_status",
-        "new_status",
-        "reviewer",
-        "note",
         "created_at",
     ],
     "evaluation_jobs": [
@@ -155,21 +100,9 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
 }
 
 MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
-    "test_cases": {
-        "test_case_id": "TEXT",
-        "test_source": "TEXT",
-        "dataset_version": "TEXT",
-        "category": "TEXT",
-        "difficulty": "TEXT",
-        "prompt": "TEXT",
-        "expected_answer": "TEXT",
-        "oracle_type": "TEXT",
-        "metadata": "JSON",
-    },
     "test_runs": {
         "id": "TEXT",
         "name": "TEXT",
-        "run_label": "TEXT",
         "model_name": "TEXT",
         "provider": "TEXT",
         "model_version": "TEXT",
@@ -181,8 +114,6 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
         "repeat_count": "INTEGER",
         "mode": "TEXT",
         "notes": "TEXT",
-        "run_group_id": "TEXT",
-        "repetition_index": "INTEGER",
         "status": "TEXT",
         "started_at": "TIMESTAMPTZ",
         "finished_at": "TIMESTAMPTZ",
@@ -214,47 +145,6 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
         "critical_error_flag": "BOOLEAN",
         "normalized_answer": "TEXT",
         "target_result_json": "TEXT",
-    },
-    "evaluation_traces": {
-        "trace_id": "TEXT",
-        "run_id": "TEXT",
-        "test_case_id": "TEXT",
-        "attempt_index": "INTEGER",
-        "prompt": "TEXT",
-        "raw_output": "TEXT",
-        "normalized_output": "TEXT",
-        "category": "TEXT",
-        "test_source": "TEXT",
-        "oracle_type": "TEXT",
-        "score": "DOUBLE",
-        "is_correct": "BOOLEAN",
-        "error_type": "TEXT",
-        "explanation": "TEXT",
-        "created_at": "TIMESTAMPTZ",
-    },
-    "candidate_test_cases": {
-        "candidate_id": "TEXT",
-        "category": "TEXT",
-        "difficulty": "TEXT",
-        "prompt": "TEXT",
-        "expected_answer": "TEXT",
-        "oracle_type": "TEXT",
-        "source_context": "TEXT",
-        "rationale": "TEXT",
-        "quality_score": "DOUBLE",
-        "validation_errors": "JSON",
-        "status": "TEXT",
-        "metadata": "JSON",
-        "created_at": "TIMESTAMPTZ",
-        "updated_at": "TIMESTAMPTZ",
-    },
-    "candidate_review_events": {
-        "event_id": "TEXT",
-        "candidate_id": "TEXT",
-        "old_status": "TEXT",
-        "new_status": "TEXT",
-        "reviewer": "TEXT",
-        "note": "TEXT",
         "created_at": "TIMESTAMPTZ",
     },
     "evaluation_jobs": {
@@ -286,24 +176,10 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
 }
 
 CREATE_TABLE_SQL: dict[str, str] = {
-    "test_cases": """
-        CREATE TABLE IF NOT EXISTS test_cases (
-            test_case_id TEXT PRIMARY KEY,
-            test_source TEXT NOT NULL,
-            dataset_version TEXT NOT NULL,
-            category TEXT NOT NULL,
-            difficulty TEXT NOT NULL,
-            prompt TEXT NOT NULL,
-            expected_answer TEXT NOT NULL,
-            oracle_type TEXT NOT NULL,
-            metadata JSON
-        );
-    """,
     "test_runs": """
         CREATE TABLE IF NOT EXISTS test_runs (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            run_label TEXT,
             model_name TEXT NOT NULL,
             provider TEXT NOT NULL,
             model_version TEXT NOT NULL,
@@ -315,8 +191,6 @@ CREATE_TABLE_SQL: dict[str, str] = {
             repeat_count INTEGER NOT NULL,
             mode TEXT NOT NULL,
             notes TEXT,
-            run_group_id TEXT NOT NULL,
-            repetition_index INTEGER NOT NULL,
             status TEXT NOT NULL,
             started_at TIMESTAMPTZ,
             finished_at TIMESTAMPTZ,
@@ -350,55 +224,8 @@ CREATE_TABLE_SQL: dict[str, str] = {
             critical_error_flag BOOLEAN,
             normalized_answer TEXT,
             target_result_json TEXT,
-            PRIMARY KEY (run_id, test_case_id, attempt_index)
-        );
-    """,
-    "evaluation_traces": """
-        CREATE TABLE IF NOT EXISTS evaluation_traces (
-            trace_id TEXT PRIMARY KEY,
-            run_id TEXT NOT NULL,
-            test_case_id TEXT,
-            attempt_index INTEGER,
-            prompt TEXT,
-            raw_output TEXT,
-            normalized_output TEXT,
-            category TEXT,
-            test_source TEXT,
-            oracle_type TEXT,
-            score DOUBLE,
-            is_correct BOOLEAN,
-            error_type TEXT,
-            explanation TEXT,
-            created_at TIMESTAMPTZ
-        );
-    """,
-    "candidate_test_cases": """
-        CREATE TABLE IF NOT EXISTS candidate_test_cases (
-            candidate_id TEXT PRIMARY KEY,
-            category TEXT NOT NULL,
-            difficulty TEXT NOT NULL,
-            prompt TEXT NOT NULL,
-            expected_answer TEXT NOT NULL,
-            oracle_type TEXT NOT NULL,
-            source_context TEXT,
-            rationale TEXT,
-            quality_score DOUBLE NOT NULL,
-            validation_errors JSON,
-            status TEXT NOT NULL,
-            metadata JSON,
             created_at TIMESTAMPTZ,
-            updated_at TIMESTAMPTZ
-        );
-    """,
-    "candidate_review_events": """
-        CREATE TABLE IF NOT EXISTS candidate_review_events (
-            event_id TEXT PRIMARY KEY,
-            candidate_id TEXT NOT NULL,
-            old_status TEXT,
-            new_status TEXT NOT NULL,
-            reviewer TEXT,
-            note TEXT,
-            created_at TIMESTAMPTZ
+            PRIMARY KEY (run_id, test_case_id, attempt_index)
         );
     """,
     "evaluation_jobs": """
@@ -482,16 +309,9 @@ def initialize_database() -> None:
     except Exception:
         conn.close()
         raise
-    for table_name in (
-        "test_cases",
-        "test_runs",
-        "test_results",
-        "evaluation_traces",
-        "candidate_test_cases",
-        "candidate_review_events",
-        "evaluation_jobs",
-    ):
+    for table_name in CREATE_TABLE_SQL:
         _ensure_table_schema(conn, table_name)
+    _release_retired_columns(conn)
     conn.close()
 
 
@@ -560,9 +380,36 @@ def _ensure_table_schema(conn: duckdb.DuckDBPyConnection, table_name: str) -> No
         table_name,
         missing_columns,
     )
-    for column_name in missing_columns:
-        column_type = expected_types[column_name]
-        conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type};")
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        for column_name in missing_columns:
+            column_type = expected_types[column_name]
+            conn.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type};")
+        if table_name == "test_results" and "created_at" in missing_columns:
+            _copy_from_retired_tables(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def _copy_from_retired_tables(conn: duckdb.DuckDBPyConnection) -> None:
+    """Older databases kept attempt times, and some missing answers and rules, in two tables that are no longer used."""
+    if {"run_id", "test_case_id", "attempt_index", "created_at"} <= set(_table_columns(conn, "evaluation_traces")):
+        conn.execute("UPDATE test_results SET created_at = t.created_at FROM evaluation_traces t WHERE t.run_id = test_results.run_id "
+                     "AND t.test_case_id = test_results.test_case_id AND t.attempt_index = test_results.attempt_index")
+    if {"test_case_id", "expected_answer", "oracle_type"} <= set(_table_columns(conn, "test_cases")):
+        conn.execute("UPDATE test_results SET expected_answer = COALESCE(test_results.expected_answer, c.expected_answer), "
+                     "oracle_type = COALESCE(test_results.oracle_type, c.oracle_type) FROM test_cases c "
+                     "WHERE c.test_case_id = test_results.test_case_id "
+                     "AND (test_results.expected_answer IS NULL OR test_results.oracle_type IS NULL)")
+
+
+def _release_retired_columns(conn: duckdb.DuckDBPyConnection) -> None:
+    """Older databases demand a value for two test_runs columns that are no longer written."""
+    for (column,) in conn.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'test_runs' "
+                                  "AND column_name IN ('run_group_id', 'repetition_index') AND is_nullable = 'NO'").fetchall():
+        conn.execute(f"ALTER TABLE test_runs ALTER COLUMN {column} DROP NOT NULL")
 
 
 def _table_exists(conn: duckdb.DuckDBPyConnection, table_name: str) -> bool:

@@ -15,7 +15,6 @@ on one frozen dataset and adds a recommendation computed on read (`analytics/rec
 | Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Compare, Advisor, Connect, New Job), config text for a new target (`/connect`, copied by hand), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
 | FastAPI, one worker | Job transitions, async queue scheduling, model calls, storage, comparison endpoints, exports | Share operational DB ownership with another process |
 | Queue CLI | HTTP queue-processing and stats requests (passes `wait=true`) | Open DuckDB or execute evaluation code locally |
-| Offline maintenance tools | Explicit standalone batch and candidate CLI modules (`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`) | Run against the live backend's database/files |
 
 The API lifespan holds `api_database_owner` from
 `src/llm_reliability_analytics/main.py` before migration and recovery. The POSIX
@@ -34,10 +33,11 @@ compatibility setting, not an access-control mechanism.
 | --- | --- |
 | `evaluation_jobs` | Requested configuration, state, dataset snapshot/hash, source-job linkage, nullable `study_id` and execution timestamps |
 | `test_runs` | Execution artifact, status, provider/model/settings and metadata |
-| `test_results` | Attempt-level input/output, scoring, error and latency evidence; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
-| `evaluation_traces` | Review/replay evidence with original expected answer and oracle configuration |
-| `test_cases` | Reusable current case inventory; not authoritative truth for historical attempts |
-| `candidate_test_cases`, `candidate_review_events` | Human-curated candidate state and review history |
+| `test_results` | Attempt-level input/output, scoring, error and latency evidence, with the original expected answer, oracle configuration and `created_at`; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
+
+Older databases also hold `evaluation_traces`, `test_cases`, `candidate_test_cases` and `candidate_review_events`.
+The first start copies attempt times, and any missing expected answer or oracle type, into
+`test_results`. After that nothing reads or writes those tables, and they are never dropped.
 
 A new job validates its JSONL/CSV cases, rejects invalid rows and duplicate case IDs,
 resolves the case limit and dataset version, then persists the normalized snapshot.
@@ -51,9 +51,8 @@ the snapshot and hash in a new job with `source_job_id`; a legacy job without a
 snapshot instead revalidates current inputs before creating one.
 
 Original expected answers and oracle input configuration belong to stored evidence.
-Replay refuses incomplete legacy traces requiring review; it does not turn a failed
-model output into the expected answer. Setting `evaluation_mode=trace_replay`
-on a supplied dataset is only a label, not an instruction to fetch a source run.
+Setting `evaluation_mode=trace_replay` on a supplied dataset is only a label, not an
+instruction to fetch a source run.
 
 ## Lifecycle and Queue
 
@@ -141,9 +140,6 @@ The live OpenAPI schema at `/docs` is the exact route/parameter reference.
 | Complete CSV | `/evaluation-jobs/{job_id}/failed-cases.csv` |
 | Comparison | POST `/internal/metrics/compare` (409 lists eligibility issues) |
 
-Direct batch runs and candidate generation are not exposed over HTTP; they remain available
-only as offline CLI modules (`llm_reliability_analytics.cli.run_batch`, `llm_reliability_analytics.cli.generate_candidates`).
-
 ## Metrics, Comparisons and Exports
 
 Headline metrics are disaggregated:
@@ -186,5 +182,5 @@ original writer timezone. Conversion checkpoints and creates a timestamped file
 there is no automatic `*_backup_<timestamp>` table scheme.
 
 Back up/restore only with the API, polling and maintenance writers stopped.
-Preserve datasets and candidate exports separately from the DB. Do not delete a
+Preserve datasets separately from the DB. Do not delete a
 live ownership-lock file or swap the DB beneath a running process.

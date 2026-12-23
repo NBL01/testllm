@@ -25,8 +25,6 @@ ALLOWED = {
     ("api.routes", "runner.ollama_client"),
     ("api.routes", "storage.duckdb_store"),
     ("api.routes", "storage.evaluation_job_repository"),
-    ("cli.generate_candidates", "runner.client_factory"),
-    ("cli.run_batch", "runner.llm_client"),
     ("reporting.markdown", "workflow.service"),
 }
 

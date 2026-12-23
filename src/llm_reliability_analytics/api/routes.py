@@ -1,4 +1,4 @@
-"""API endpoints for evaluation runs and candidate test authoring workflow."""
+"""API endpoints for evaluation runs, jobs and studies."""
 
 from typing import Any, Literal
 

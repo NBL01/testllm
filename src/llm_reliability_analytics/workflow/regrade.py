@@ -20,7 +20,6 @@ from llm_reliability_analytics.storage.evaluation_job_repository import (
     create_evaluation_job,
     update_evaluation_job,
 )
-from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run
 from llm_reliability_analytics.workflow.evaluation_jobs import (
     EvaluationJobConflictError,
     create_job_run,
@@ -111,6 +110,5 @@ def _store(source: EvaluationJob, snapshot: list[dict], results: list[TestResult
     for result in results:
         result.run_id = run.id
     insert_batch_results(results)
-    capture_traces_for_run(results)
     return update_evaluation_job(job.job_id, status="completed", linked_run_id=run.id, started_at=now,
                                  completed_at=datetime.now(timezone.utc)) or job

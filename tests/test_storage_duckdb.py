@@ -1,6 +1,7 @@
+from datetime import datetime, timezone
+
 import duckdb
 
-from llm_reliability_analytics.models.domain import TestCase as DomainTestCase
 from llm_reliability_analytics.models.domain import TestResult as DomainTestResult
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.storage.duckdb_store import (
@@ -9,8 +10,8 @@ from llm_reliability_analytics.storage.duckdb_store import (
     fetch_results_for_run,
     initialize_storage_schema,
     insert_batch_results,
-    upsert_test_cases,
 )
+from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 
 
 def test_initialize_storage_schema_creates_required_tables(monkeypatch, tmp_path) -> None:
@@ -19,69 +20,21 @@ def test_initialize_storage_schema_creates_required_tables(monkeypatch, tmp_path
 
     initialize_storage_schema()
     conn = get_connection()
-    rows = conn.execute(
-        """
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = 'main'
-          AND table_name IN (
-              'test_cases',
-              'test_runs',
-              'test_results',
-              'evaluation_traces',
-              'evaluation_jobs',
-              'candidate_test_cases',
-              'candidate_review_events'
-          )
-        ORDER BY table_name;
-        """
-    ).fetchall()
+    rows = conn.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' ORDER BY table_name").fetchall()
     conn.close()
 
-    assert [row[0] for row in rows] == [
-        "candidate_review_events",
-        "candidate_test_cases",
-        "evaluation_jobs",
-        "evaluation_traces",
-        "test_cases",
-        "test_results",
-        "test_runs",
-    ]
+    assert [row[0] for row in rows] == ["evaluation_jobs", "test_results", "test_runs"]
 
 
-def test_upsert_test_cases_create_run_insert_results_and_fetch_summary(monkeypatch, tmp_path) -> None:
+def test_create_run_insert_results_and_fetch_summary(monkeypatch, tmp_path) -> None:
     db_path = tmp_path / "workflow_test.duckdb"
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
 
     initialize_storage_schema()
-    test_cases = [
-        DomainTestCase(
-            id="case-1",
-            category="math",
-            difficulty="easy",
-            prompt="What is 2 + 2?",
-            expected_answer="4",
-            oracle_type="exact_match",
-            metadata={"source": "unit-test"},
-        ),
-        DomainTestCase(
-            id="case-2",
-            category="factual",
-            difficulty="medium",
-            prompt="Capital of France?",
-            expected_answer="Paris",
-            oracle_type="exact_match",
-            metadata={"source": "unit-test"},
-        ),
-    ]
-    inserted_cases = upsert_test_cases(test_cases)
-    assert inserted_cases == 2
-
     run = create_test_run(name="demo-run", model_name="mock-llm-v1")
     assert run.name == "demo-run"
     assert run.model_name == "mock-llm-v1"
     assert run.dataset_version == "v1"
-    assert run.repetition_index == 1
 
     results = [
         DomainTestResult(
@@ -114,7 +67,6 @@ def test_upsert_test_cases_create_run_insert_results_and_fetch_summary(monkeypat
 
     assert summary.run_id == run.id
     assert summary.dataset_version == "v1"
-    assert summary.repetition_index == 1
     assert summary.total_test_cases == 2
     assert summary.passed == 1
     assert summary.failed == 1
@@ -124,81 +76,55 @@ def test_upsert_test_cases_create_run_insert_results_and_fetch_summary(monkeypat
     assert summary.error_taxonomy_distribution == {}
 
 
-def test_initialize_storage_schema_migrates_legacy_test_cases_table(monkeypatch, tmp_path) -> None:
-    db_path = tmp_path / "legacy_schema.duckdb"
+def test_old_database_moves_evidence_into_results_and_keeps_its_retired_tables(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "old.duckdb"
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
-
+    initialize_storage_schema()
+    run = create_test_run(name="old-run", model_name="mock-old")
+    insert_batch_results([
+        DomainTestResult(run_id=run.id, test_case_id=case, category="math", actual_answer="4", is_correct=True, score=1.0,
+                         latency_ms=1.0, expected_answer=expected, oracle_type=oracle)
+        for case, expected, oracle in [("early", "own", "regex_match"), ("late", None, None)]
+    ])
     conn = duckdb.connect(str(db_path))
-    conn.execute(
-        """
-        CREATE TABLE test_cases (
-            batch_id TEXT,
-            case_id TEXT,
-            prompt TEXT
-        );
-        """
-    )
+    conn.execute("ALTER TABLE test_results DROP COLUMN created_at")
+    conn.execute("ALTER TABLE test_runs ADD COLUMN run_group_id TEXT")
+    conn.execute("UPDATE test_runs SET run_group_id = 'group-a'")
+    conn.execute("ALTER TABLE test_runs ALTER COLUMN run_group_id SET NOT NULL")
+    conn.execute("CREATE TABLE evaluation_traces (run_id TEXT, test_case_id TEXT, attempt_index INTEGER, created_at TIMESTAMPTZ)")
+    conn.execute("INSERT INTO evaluation_traces VALUES (?, 'early', 1, '2026-01-01 10:00:00+00'), (?, 'late', 1, '2026-01-01 11:00:00+00')", [run.id, run.id])
+    conn.execute("CREATE TABLE test_cases (test_case_id TEXT, expected_answer TEXT, oracle_type TEXT)")
+    conn.execute("INSERT INTO test_cases VALUES ('early', 'edited later', 'exact_match'), ('late', '4', 'exact_match')")
     conn.close()
 
-    initialize_storage_schema()
-
+    for _ in range(2):
+        initialize_storage_schema()
+        _, traces = fetch_traces_page(run_id=run.id)
+        assert [(t["test_case_id"], t["created_at"], t["expected_answer"], t["oracle_type"]) for t in traces] == [
+            ("late", datetime(2026, 1, 1, 11, tzinfo=timezone.utc), "4", "exact_match"),
+            ("early", datetime(2026, 1, 1, 10, tzinfo=timezone.utc), "own", "regex_match"),
+        ]
+    create_test_run(name="new-run", model_name="mock-new")
     conn = get_connection()
-    columns = conn.execute(
-        """
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema = 'main'
-          AND table_name = 'test_cases'
-        ORDER BY ordinal_position;
-        """
-    ).fetchall()
-    backup_count = conn.execute(
-        """
-        SELECT COUNT(*)
-        FROM information_schema.tables
-        WHERE table_schema = 'main'
-          AND table_name LIKE 'test_cases__backup_%';
-        """
-    ).fetchone()[0]
+    assert conn.execute("SELECT COUNT(*) FROM evaluation_traces").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM test_cases").fetchone()[0] == 2
+    assert conn.execute("SELECT name, run_group_id FROM test_runs ORDER BY name").fetchall() == [("new-run", None), ("old-run", "group-a")]
     conn.close()
 
-    expected_columns = {
-        "test_case_id",
-        "test_source",
-        "dataset_version",
-        "category",
-        "difficulty",
-        "prompt",
-        "expected_answer",
-        "oracle_type",
-        "metadata",
-    }
-    present_columns = {column[0] for column in columns}
-    assert expected_columns.issubset(present_columns)
-    assert {"batch_id", "case_id", "prompt"}.issubset(present_columns)
-    assert backup_count == 0
 
-
-def test_create_test_run_auto_increments_repetition_index(monkeypatch, tmp_path) -> None:
-    db_path = tmp_path / "repetition_schema.duckdb"
+def test_old_database_with_an_unknown_test_cases_shape_still_opens(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "legacy.duckdb"
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
+    conn = duckdb.connect(str(db_path))
+    conn.execute("CREATE TABLE test_cases (batch_id TEXT, case_id TEXT, prompt TEXT)")
+    conn.execute("CREATE TABLE test_results (run_id TEXT, test_case_id TEXT, attempt_index INTEGER, is_correct BOOLEAN)")
+    conn.execute("INSERT INTO test_results VALUES ('r', 'c', 1, TRUE)")
+    conn.close()
+
     initialize_storage_schema()
 
-    run_a = create_test_run(
-        name="exp-run",
-        model_name="mock-v2",
-        dataset_version="v2",
-        run_group_id="group-a",
-    )
-    run_b = create_test_run(
-        name="exp-run",
-        model_name="mock-v2",
-        dataset_version="v2",
-        run_group_id="group-a",
-    )
-
-    assert run_a.repetition_index == 1
-    assert run_b.repetition_index == 2
+    total, traces = fetch_traces_page(run_id="r")
+    assert (total, traces[0]["created_at"], traces[0]["expected_answer"]) == (1, None, None)
 
 
 def test_insert_batch_results_stores_each_attempt_separately(monkeypatch, tmp_path) -> None:

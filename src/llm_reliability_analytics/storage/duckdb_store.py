@@ -17,7 +17,6 @@ from llm_reliability_analytics.models.domain import (
     EvaluationMode,
     ErrorTaxonomy,
     RunStatus,
-    TestCase,
     TestResult,
     TestRun,
 )
@@ -26,7 +25,6 @@ from llm_reliability_analytics.storage.db import get_connection, initialize_sche
 
 class RunAggregatedSummary(BaseModel):
     run_id: str
-    run_label: str = ""
     model_name: str = ""
     provider: str = ""
     model_version: str = ""
@@ -38,8 +36,6 @@ class RunAggregatedSummary(BaseModel):
     repeat_count: int = Field(default=1, ge=1)
     mode: str = "mock"
     notes: str = ""
-    run_group_id: str = ""
-    repetition_index: int = Field(default=1, ge=1)
     total_test_cases: int = Field(ge=0)
     passed: int = Field(ge=0)
     failed: int = Field(ge=0)
@@ -53,57 +49,9 @@ def initialize_storage_schema() -> None:
     initialize_schema()
 
 
-def upsert_test_cases(test_cases: list[TestCase]) -> int:
-    if not test_cases:
-        return 0
-
-    initialize_schema()
-    with transaction_connection() as conn:
-        case_ids = [test_case.id for test_case in test_cases]
-        placeholders = ", ".join(["?"] * len(case_ids))
-        conn.execute(f"DELETE FROM test_cases WHERE test_case_id IN ({placeholders});", case_ids)
-
-        rows = [
-            (
-                test_case.id,
-                test_case.test_source.value,
-                test_case.dataset_version,
-                test_case.category,
-                test_case.difficulty.value,
-                test_case.prompt,
-                test_case.expected_answer,
-                test_case.oracle_type.value,
-                json.dumps(test_case.metadata),
-            )
-            for test_case in test_cases
-        ]
-        conn.executemany(
-            """
-            INSERT INTO test_cases (
-                test_case_id,
-                test_source,
-                dataset_version,
-                category,
-                difficulty,
-                prompt,
-                expected_answer,
-                oracle_type,
-                metadata
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """,
-            rows,
-        )
-    return len(rows)
-
-
-# Backward-compatible alias used by older code/tests.
-
-
 def create_test_run(
     name: str,
     model_name: str,
-    run_label: str | None = None,
     provider: str = "local",
     model_version: str = "n/a",
     dataset_version: str = "v1",
@@ -114,22 +62,16 @@ def create_test_run(
     repeat_count: int = 1,
     mode: str = "mock",
     notes: str = "",
-    run_group_id: str | None = None,
-    repetition_index: int | None = None,
     metadata: dict[str, Any] | None = None,
     run_id: str | None = None,
     connection=None,
 ) -> TestRun:
     if connection is None:
         initialize_schema()
-    normalized_group_id = run_group_id or f"{name}:{model_name}:{dataset_version}"
-    resolved_repetition_index = repetition_index or _next_repetition_index(normalized_group_id)
     resolved_created_at = created_at or datetime.now(timezone.utc)
-    resolved_run_label = run_label or f"{model_name} | {dataset_version} | {resolved_created_at:%Y-%m-%d %H:%M}"
     run = TestRun(
         id=run_id or str(uuid4()),
         name=name,
-        run_label=resolved_run_label,
         model_name=model_name,
         provider=provider,
         model_version=model_version,
@@ -141,8 +83,6 @@ def create_test_run(
         repeat_count=max(1, int(repeat_count)),
         mode=mode,
         notes=notes,
-        run_group_id=normalized_group_id,
-        repetition_index=resolved_repetition_index,
         status=RunStatus.RUNNING,
         started_at=resolved_created_at,
         finished_at=None,
@@ -155,7 +95,6 @@ def create_test_run(
         INSERT INTO test_runs (
             id,
             name,
-            run_label,
             model_name,
             provider,
             model_version,
@@ -167,19 +106,16 @@ def create_test_run(
             repeat_count,
             mode,
             notes,
-            run_group_id,
-            repetition_index,
             status,
             started_at,
             finished_at,
             metadata
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         [
             run.id,
             run.name,
-            run.run_label,
             run.model_name,
             run.provider,
             run.model_version,
@@ -191,8 +127,6 @@ def create_test_run(
             run.repeat_count,
             run.mode,
             run.notes,
-            run.run_group_id,
-            run.repetition_index,
             run.status.value,
             run.started_at,
             run.finished_at,
@@ -245,6 +179,7 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
     if finalize:  # single attempts of a running job arrive here; the run already prepared the schema
         initialize_schema()
     run_id = results[0].run_id
+    created_at = datetime.now(timezone.utc)
     with transaction_connection() as conn:
 
         rows = [
@@ -274,6 +209,7 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 result.critical_error_flag,
                 result.normalized_answer,
                 result.target_result_json,
+                created_at,
             )
             for result in results
         ]
@@ -304,9 +240,10 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 error_taxonomy,
                 critical_error_flag,
                 normalized_answer,
-                target_result_json
+                target_result_json,
+                created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             rows,
         )
@@ -338,7 +275,6 @@ def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedS
         f"""
         SELECT
             r.run_id,
-            tr.run_label,
             tr.model_name,
             tr.provider,
             tr.model_version,
@@ -350,8 +286,6 @@ def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedS
             tr.repeat_count,
             tr.mode,
             tr.notes,
-            tr.run_group_id,
-            tr.repetition_index,
             COUNT(*) AS total_test_cases,
             SUM(CASE WHEN r.is_correct THEN 1 ELSE 0 END) AS passed,
             SUM(CASE WHEN r.is_correct THEN 0 ELSE 1 END) AS failed,
@@ -363,7 +297,6 @@ def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedS
         {where_clause}
         GROUP BY
             r.run_id,
-            tr.run_label,
             tr.model_name,
             tr.provider,
             tr.model_version,
@@ -374,9 +307,7 @@ def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedS
             tr.max_output_tokens,
             tr.repeat_count,
             tr.mode,
-            tr.notes,
-            tr.run_group_id,
-            tr.repetition_index
+            tr.notes
         ORDER BY r.run_id;
         """,
         filters,
@@ -414,25 +345,22 @@ def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedS
         summaries.append(
             RunAggregatedSummary(
                 run_id=current_run_id,
-                run_label=row[1] or "",
-                model_name=row[2] or "",
-                provider=row[3] or "",
-                model_version=row[4] or "",
-                dataset_version=row[5],
-                evaluation_mode=row[6] or EvaluationMode.REGRESSION.value,
-                created_at=row[7],
-                temperature=float(row[8] or 0.0),
-                max_output_tokens=int(row[9] or 128),
-                repeat_count=int(row[10] or 1),
-                mode=row[11] or "mock",
-                notes=row[12] or "",
-                run_group_id=row[13],
-                repetition_index=int(row[14]),
-                total_test_cases=int(row[15]),
-                passed=int(row[16]),
-                failed=int(row[17]),
-                accuracy=float(row[18]) if row[18] is not None else 0.0,
-                average_latency_ms=float(row[19]) if row[19] is not None else 0.0,
+                model_name=row[1] or "",
+                provider=row[2] or "",
+                model_version=row[3] or "",
+                dataset_version=row[4],
+                evaluation_mode=row[5] or EvaluationMode.REGRESSION.value,
+                created_at=row[6],
+                temperature=float(row[7] or 0.0),
+                max_output_tokens=int(row[8] or 128),
+                repeat_count=int(row[9] or 1),
+                mode=row[10] or "mock",
+                notes=row[11] or "",
+                total_test_cases=int(row[12]),
+                passed=int(row[13]),
+                failed=int(row[14]),
+                accuracy=float(row[15]) if row[15] is not None else 0.0,
+                average_latency_ms=float(row[16]) if row[16] is not None else 0.0,
                 error_distribution=error_distribution,
                 error_taxonomy_distribution=error_taxonomy_distribution,
             )
@@ -455,8 +383,8 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             r.category,
             r.test_source,
             r.prompt,
-            COALESCE(r.expected_answer, tc.expected_answer),
-            COALESCE(r.oracle_type, tc.oracle_type),
+            r.expected_answer,
+            r.oracle_type,
             r.raw_output,
             r.normalized_output,
             r.actual_answer,
@@ -473,8 +401,6 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             r.critical_error_flag,
             r.normalized_answer
         FROM test_results r
-        LEFT JOIN test_cases tc
-            ON tc.test_case_id = r.test_case_id
         WHERE r.run_id = ?
         ORDER BY r.test_case_id, r.attempt_index;
         """,
@@ -529,17 +455,3 @@ def fetch_attempt_counts(run_ids: list[str]) -> dict[str, tuple[int, int]]:
         return {row[0]: (int(row[1]), int(row[2])) for row in rows}
     finally:
         conn.close()
-
-
-def _next_repetition_index(run_group_id: str) -> int:
-    conn = get_connection()
-    row = conn.execute(
-        """
-        SELECT COALESCE(MAX(repetition_index), 0)
-        FROM test_runs
-        WHERE run_group_id = ?;
-        """,
-        [run_group_id],
-    ).fetchone()
-    conn.close()
-    return int(row[0]) + 1

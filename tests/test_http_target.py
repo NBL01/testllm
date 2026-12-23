@@ -37,7 +37,7 @@ from llm_reliability_analytics.runner.llm_client import (
 from llm_reliability_analytics.storage.db import initialize_schema
 from llm_reliability_analytics.storage.duckdb_store import insert_batch_results
 from llm_reliability_analytics.storage.evaluation_job_repository import EvaluationJobCreate
-from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run, fetch_traces_page
+from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 from llm_reliability_analytics.workflow.evaluation_jobs import create_job, get_job, run_job
 from support import RAW, everything_stored, isolated, use_config  # noqa: F401 - isolated is an autouse fixture
 
@@ -539,10 +539,8 @@ def test_an_old_database_gains_the_column_and_old_rows_read_null(tmp_path):
                  "'measured',NULL,NULL,'{}','none',FALSE,'4')")
     conn.close()
     initialize_schema()
-    old = domain.TestResult(run_id="r", test_case_id="old", is_correct=True, score=1.0, latency_ms=5.0, prompt="p", raw_output="4")
     new = domain.TestResult(run_id="r", test_case_id="new", is_correct=True, score=1.0, latency_ms=5.0, prompt="p", raw_output="4",
                      target_result_json=json.dumps({"raw": "{}"}))
-    capture_traces_for_run([old, new])
     insert_batch_results([new], finalize=False)
     _, items = fetch_traces_page(run_id="r", include_target_result=True)
     assert {item["test_case_id"]: item["target_result"] for item in items} == {"old": None, "new": {"raw": "{}"}}

@@ -758,21 +758,6 @@ def _scored(case: str, score: float, category: str = "math") -> Result:
                   score=score, latency_ms=1.0)
 
 
-def test_trace_replay_replays_each_failed_case_once_and_caps_distinct_cases(monkeypatch) -> None:
-    from llm_reliability_analytics.datasets import trace_loader
-
-    def trace(case: str, attempt: int) -> dict:
-        return {"trace_id": f"run:{case}:{attempt}", "run_id": "run", "test_case_id": case, "attempt_index": attempt,
-                "prompt": f"{case}?", "expected_answer": "4", "oracle_type": "exact_match", "oracle_config": {},
-                "category": "math", "error_type": "wrong_answer", "score": 0.0}
-
-    traces = [trace("noisy", i) for i in range(1, 6)] + [trace("other", 1), trace("third", 1)]
-    monkeypatch.setattr(trace_loader, "fetch_traces_page", lambda **kw: (len(traces), traces[:1]))
-    monkeypatch.setattr(trace_loader, "fetch_traces", lambda **kw: traces[: kw["max_rows"]])
-    cases = trace_loader.load_trace_replay_test_cases("run", dataset_version="replay-v1", max_cases=2)
-    assert [case.prompt for case in cases] == ["noisy?", "other?"]  # five attempts of one case no longer crowd out the rest
-
-
 def test_markdown_tables_escape_dataset_category_and_error_names() -> None:
     from llm_reliability_analytics.analytics.reliability import compute_reliability_report
     from llm_reliability_analytics.reporting.markdown import _build_category_breakdown, _build_error_breakdown

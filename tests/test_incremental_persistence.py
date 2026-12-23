@@ -6,7 +6,7 @@ from llm_reliability_analytics.models.domain import TestCase as DomainTestCase
 from llm_reliability_analytics.runner.llm_client import BaseLLMClient, LLMConnectionError
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.storage.duckdb_store import fetch_results_for_run
-from llm_reliability_analytics.storage.trace_repository import fetch_traces
+from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 from llm_reliability_analytics.workflow import service
 
 
@@ -45,17 +45,16 @@ def _sample_cases() -> list[DomainTestCase]:
 def test_attempts_are_persisted_before_on_attempt_callback(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "incremental.duckdb"))
 
-    observed: list[tuple[int, int, int, int, str]] = []
+    observed: list[tuple[int, int, int, str]] = []
 
     def on_attempt(done: int, total: int) -> bool:
         conn = get_connection()
         try:
             result_count = conn.execute("SELECT COUNT(*) FROM test_results").fetchone()[0]
-            trace_count = conn.execute("SELECT COUNT(*) FROM evaluation_traces").fetchone()[0]
             run_status = conn.execute("SELECT status FROM test_runs").fetchone()[0]
         finally:
             conn.close()
-        observed.append((done, total, result_count, trace_count, run_status))
+        observed.append((done, total, result_count, run_status))
         return True
 
     outcome = service.run_batch_workflow(
@@ -68,13 +67,13 @@ def test_attempts_are_persisted_before_on_attempt_callback(monkeypatch, tmp_path
     )
 
     assert observed == [
-        (1, 3, 1, 1, "running"),
-        (2, 3, 2, 2, "running"),
-        (3, 3, 3, 3, "running"),
+        (1, 3, 1, "running"),
+        (2, 3, 2, "running"),
+        (3, 3, 3, "running"),
     ]
 
     stored_results = fetch_results_for_run(outcome.run_id)
-    stored_traces = fetch_traces(run_id=outcome.run_id)
+    _, stored_traces = fetch_traces_page(run_id=outcome.run_id)
     assert len(stored_results) == 3
     assert len(stored_traces) == 3
     assert all(r.latency_source == "mock_simulated" for r in stored_results)
@@ -132,7 +131,7 @@ def test_mid_run_crash_preserves_completed_attempt_score_and_trace(monkeypatch, 
     assert stored_results[0].actual_answer == "4"
     assert stored_results[0].latency_source == "mock_simulated"
 
-    stored_traces = fetch_traces(run_id=run_id)
+    _, stored_traces = fetch_traces_page(run_id=run_id)
     assert len(stored_traces) == 1
     assert stored_traces[0]["test_case_id"] == "case-1"
     assert stored_traces[0]["is_correct"] is True
@@ -177,6 +176,6 @@ def test_fatal_provider_abort_preserves_completed_attempt_without_duplicates(mon
     assert stored_results[0].is_correct is True
     assert stored_results[0].score == 1.0
 
-    stored_traces = fetch_traces(run_id=run_id)
+    _, stored_traces = fetch_traces_page(run_id=run_id)
     assert len(stored_traces) == 1
     assert stored_traces[0]["test_case_id"] == "case-1"

@@ -17,8 +17,8 @@ alone does not mean an owner is running. Do not delete it while processes are
 active. The lock does not protect against standalone scripts opening DuckDB.
 
 Do not use multiple API workers or reload while evaluations are active. Stop the
-API and queue polling before direct database maintenance, notebooks, batch/replay
-scripts, or manipulation of backend-managed dataset and candidate files.
+API and queue polling before direct database maintenance, notebooks, or manipulation
+of backend-managed dataset files.
 
 ## Setup and startup
 
@@ -135,11 +135,8 @@ Each pass processes its initial queue snapshot; claim conflicts from another pro
 skipped without failure or counting and remain eligible for a later poll. Inspect the queue
 and individual job state for failure details. The CLI summary is not a per-job success report.
 
-Candidate generation and direct batch runs remain only as CLI modules
-(`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`);
-do not document their flags. Standalone batch and generation scripts and notebooks are
-offline maintenance tools only: stop the backend and queue polling before using them against its DB
-or managed files.
+Notebooks are offline maintenance tools only: stop the backend and queue polling before using
+them against its DB or managed files.
 
 Draft and queued jobs can be canceled outright. A running job shows live progress
 (attempts done of total) and a **Stop Run** action: the run stops after its current
@@ -179,9 +176,8 @@ placeholder paths; replace them deliberately before running.
    .venv/bin/python -c 'import duckdb; c=duckdb.connect("/absolute/path/evaluation.duckdb"); c.execute("CHECKPOINT"); c.close()'
    ```
 
-2. Copy the stopped DB to a unique backup path. Back up custom datasets, promoted
-   datasets and candidate files separately if those artifacts are needed; a DuckDB
-   backup does not include files under `data/`.
+2. Copy the stopped DB to a unique backup path. Back up custom datasets separately if you need
+   them; a DuckDB backup does not include files under `data/`.
 
    ```bash
    cp -p /absolute/path/evaluation.duckdb /absolute/path/backups/evaluation-YYYYMMDD-HHMMSS.duckdb
@@ -626,11 +622,6 @@ npm --prefix client-app run test:e2e
 The browser suite builds a clean production copy of the client and serves it from two FastAPI
 processes on ports 18000 and 18001 (without and with a config) and fresh temporary databases, so
 it never reads `client-app/.env.local` or the operational DB.
-
-Candidate generation and direct batch runs are CLI modules
-(`llm_reliability_analytics.cli.generate_candidates`, `llm_reliability_analytics.cli.run_batch`);
-any filesystem artifacts they create are relative to their configured paths.
-A temporary DB alone does not isolate external filesystem effects.
 
 Run the Python regression suite, client tests/build and API-backed browser checks
 from the development plan. Exercise bash and fish startup, client UI and queue CLI

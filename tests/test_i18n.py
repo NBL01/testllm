@@ -74,7 +74,6 @@ def test_markdown_report_and_job_context_localization(monkeypatch, tmp_path) -> 
         run_name="i18n-report-run",
         model_name="mock-baseline",
         dataset_version="v1",
-        mode="deterministic",
         seed=42,
         limit=4,
         repeats_per_case=2,

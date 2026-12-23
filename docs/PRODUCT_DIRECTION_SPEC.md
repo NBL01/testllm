@@ -73,9 +73,8 @@ are further implementations of it.
   `workflow.get_run_evidence`, the same function the CLI gate uses.
 - `tests/test_architecture.py` enforces the table. Its allowlist holds today's known
   violations: `api.internal` imports `storage.db` (database path), `api.routes` imports
-  `storage`/`runner`, `cli.run_batch` and `cli.generate_candidates` import `runner`,
-  `reporting.markdown` imports `workflow.service`. `cli.llmrel` has none. Delete a line
-  when its import goes.
+  `storage`/`runner`, `reporting.markdown` imports `workflow.service`. The `cli` package has
+  none. Delete a line when its import goes.
 
 **One runnable check:** `tests/test_architecture.py` parses imports with `ast` (no new
 dependency), enforces the table above, and holds the known violations as explicit
@@ -520,8 +519,7 @@ Ponytail: the file import reads JSON only. The live receiver with protobuf was b
 **Acceptance:** fixtures for `gen_ai.*` (new and old `gen_ai.prompt` names) and
 OpenInference spans produce cases with the right prompt, answer, model and provenance; a
 content-less span gives the env-var message; imported cases are excluded from a job until
-approved. `datasets/trace_loader.py` replays stored traces, not OTLP files: reuse its
-`TestCase` construction only where it fits, and do not duplicate it.
+approved.
 
 ### WS8: Distribution (P2, bundle done)
 

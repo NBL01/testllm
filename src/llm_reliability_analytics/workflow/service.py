@@ -1,12 +1,4 @@
-"""Core workflow orchestration.
-
-This module keeps the architecture easy to explain:
-1) load validated test cases
-2) run prompts through selected LLM provider (mock or local Ollama)
-3) score outputs with oracles
-4) store results in DuckDB
-5) compute and return analytics report
-"""
+"""One evaluation run: send the prompts to the target, grade and store each attempt, then report."""
 
 import json
 from contextlib import contextmanager
@@ -21,7 +13,6 @@ from llm_reliability_analytics.analytics.reliability import (
     ReliabilityReport,
     compute_reliability_report,
 )
-from llm_reliability_analytics.datasets.trace_loader import load_trace_replay_test_cases
 from llm_reliability_analytics.ingestion.loader import load_test_cases
 from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.models.domain import (
@@ -46,11 +37,9 @@ from llm_reliability_analytics.storage.duckdb_store import (
     fetch_aggregated_summaries,
     fetch_results_for_run,
     initialize_storage_schema,
-    upsert_test_cases,
     insert_batch_results,
     store_run_fingerprint,
 )
-from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run
 
 
 class RunNotFoundError(ValueError):
@@ -75,7 +64,6 @@ def run_batch_workflow(
     input_path: str,
     run_name: str,
     model_name: str | None = None,
-    run_label: str | None = None,
     provider: str = "mock",
     model_version: str = "n/a",
     dataset_version: str | None = None,
@@ -83,11 +71,8 @@ def run_batch_workflow(
     temperature: float = 0.0,
     max_output_tokens: int = 128,
     timeout_seconds: float = 30.0,
-    run_mode: Literal["mock", "real_local", "real_api", "offline_replay", "real"] = "mock",
+    run_mode: Literal["mock", "real_local", "real_api"] = "mock",
     notes: str = "",
-    run_group_id: str | None = None,
-    mock_mode: Literal["deterministic", "semi_random"] = "deterministic",
-    mode: Literal["deterministic", "semi_random"] | None = None,
     seed: int = 42,
     limit: int | None = None,
     repeats_per_case: int = 1,
@@ -109,131 +94,6 @@ def run_batch_workflow(
         test_cases = test_cases[:limit]
     if not test_cases:
         raise ValueError("No valid test cases available to run")
-    return _run_prepared_test_cases(
-        test_cases=test_cases,
-        input_path=input_path,
-        run_name=run_name,
-        model_name=model_name,
-        run_label=run_label,
-        provider=provider,
-        model_version=model_version,
-        dataset_version=dataset_version,
-        evaluation_mode=evaluation_mode,
-        temperature=temperature,
-        max_output_tokens=max_output_tokens,
-        timeout_seconds=timeout_seconds,
-        run_mode=run_mode,
-        notes=notes,
-        run_group_id=run_group_id,
-        mock_mode=mock_mode,
-        mode=mode,
-        seed=seed,
-        repeats_per_case=repeats_per_case,
-        execution_run=execution_run,
-        on_attempt=on_attempt,
-        top_p=top_p,
-        target=target,
-    )
-
-
-def run_trace_replay_workflow(
-    source_run_id: str,
-    run_name: str,
-    model_name: str | None = None,
-    dataset_version: str = "trace_replay_v1",
-    provider: str = "mock",
-    run_label: str | None = None,
-    notes: str = "",
-    only_failed: bool = True,
-    max_cases: int = 200,
-    repeats_per_case: int = 1,
-    temperature: float = 0.0,
-    max_output_tokens: int = 128,
-    timeout_seconds: float = 30.0,
-    run_mode: Literal["mock", "real_local", "real_api", "offline_replay", "real"] = "mock",
-    mock_mode: Literal["deterministic", "semi_random"] = "deterministic",
-    seed: int = 42,
-) -> RunBatchWorkflowResult:
-    initialize_storage_schema()
-    test_cases = load_trace_replay_test_cases(
-        source_run_id=source_run_id,
-        dataset_version=dataset_version,
-        only_failed=only_failed,
-        max_cases=max_cases,
-    )
-    if not test_cases:
-        raise ValueError("No trace replay test cases were generated from selected source run.")
-
-    replay_notes = f"trace_replay_from={source_run_id}"
-    if notes.strip():
-        replay_notes = f"{notes.strip()} | {replay_notes}"
-
-    return _run_prepared_test_cases(
-        test_cases=test_cases,
-        input_path=f"trace://{source_run_id}",
-        run_name=run_name,
-        model_name=model_name,
-        run_label=run_label,
-        provider=provider,
-        model_version="trace-replay",
-        dataset_version=dataset_version,
-        evaluation_mode="trace_replay",
-        temperature=temperature,
-        max_output_tokens=max_output_tokens,
-        timeout_seconds=timeout_seconds,
-        run_mode=run_mode,
-        notes=replay_notes,
-        run_group_id=f"trace-replay:{source_run_id}",
-        mock_mode=mock_mode,
-        mode=mock_mode,
-        seed=seed,
-        repeats_per_case=repeats_per_case,
-    )
-
-
-def run_report_workflow(run_id: str) -> RunReportResult:
-    summaries = fetch_aggregated_summaries(run_id)
-    if not summaries:
-        raise RunNotFoundError(f"Run '{run_id}' not found")
-
-    results = fetch_results_for_run(run_id)
-    return RunReportResult(
-        run_id=run_id,
-        storage_summary=summaries[0],
-        report=compute_reliability_report(
-            results,
-            run_id=run_id,
-            dataset_version=summaries[0].dataset_version,
-        ),
-    )
-
-
-def _run_prepared_test_cases(
-    test_cases: list[TestCase],
-    input_path: str,
-    run_name: str,
-    model_name: str | None,
-    run_label: str | None,
-    provider: str,
-    model_version: str,
-    dataset_version: str | None,
-    evaluation_mode: Literal["regression", "exploratory", "adversarial", "trace_replay"],
-    temperature: float,
-    max_output_tokens: int,
-    timeout_seconds: float,
-    run_mode: Literal["mock", "real_local", "real_api", "offline_replay", "real"],
-    notes: str,
-    run_group_id: str | None,
-    mock_mode: Literal["deterministic", "semi_random"],
-    mode: Literal["deterministic", "semi_random"] | None,
-    seed: int,
-    repeats_per_case: int,
-    execution_run=None,
-    on_attempt: Callable[[int, int], bool] | None = None,
-    top_p: float | None = None,
-    target: TargetConfig | None = None,
-) -> RunBatchWorkflowResult:
-    effective_mock_mode = mode if mode is not None else mock_mode
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
     normalized_provider = provider if provider in {"http", "python"} else {"real_local": "ollama", "real_api": "openai_compatible"}.get(execution_mode, "mock")
     # A remote model has no safe default: an empty name is rejected by the client factory.
@@ -246,11 +106,9 @@ def _run_prepared_test_cases(
     for test_case in test_cases:
         test_case.dataset_version = resolved_dataset_version
 
-    upsert_test_cases(test_cases)
     run = execution_run or create_test_run(
         name=run_name,
         model_name=resolved_model_name,
-        run_label=run_label,
         provider=normalized_provider,
         model_version=model_version,
         dataset_version=resolved_dataset_version,
@@ -260,12 +118,10 @@ def _run_prepared_test_cases(
         repeat_count=repeats_per_case,
         mode=normalized_run_mode,
         notes=notes,
-        run_group_id=run_group_id,
         metadata={
             "input_path": input_path,
             "provider": normalized_provider,
             "requested_mode": run_mode,
-            "mock_mode": effective_mock_mode,
             "timeout_seconds": timeout_seconds,
             "max_output_tokens": max_output_tokens,
             "evaluation_mode": evaluation_mode,
@@ -280,7 +136,6 @@ def _run_prepared_test_cases(
             temperature=temperature,
             max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds,
-            mock_mode=effective_mock_mode,
             seed=seed,
             top_p=top_p,
             target=target,
@@ -307,7 +162,6 @@ def _run_prepared_test_cases(
                 results=[result],
             )
             insert_batch_results([result], finalize=False)
-            capture_traces_for_run([result])
 
         try:
             results = runner.run(
@@ -341,6 +195,23 @@ def _run_prepared_test_cases(
             ),
             storage_summary=summaries[0],
         )
+
+
+def run_report_workflow(run_id: str) -> RunReportResult:
+    summaries = fetch_aggregated_summaries(run_id)
+    if not summaries:
+        raise RunNotFoundError(f"Run '{run_id}' not found")
+
+    results = fetch_results_for_run(run_id)
+    return RunReportResult(
+        run_id=run_id,
+        storage_summary=summaries[0],
+        report=compute_reliability_report(
+            results,
+            run_id=run_id,
+            dataset_version=summaries[0].dataset_version,
+        ),
+    )
 
 
 _GENERATION_FAILED = "Model generation failed before oracle evaluation: "

@@ -61,7 +61,7 @@ def test_failed_execution_keeps_run_and_queue_continues(monkeypatch):
     jobs.queue_job(first.job_id)
     original = jobs.run_batch_workflow
     def fail_first(**kwargs):
-        if kwargs["run_group_id"] == f"evaluation-job:{second.job_id}":
+        if kwargs["execution_run"].id == jobs.get_job(second.job_id).linked_run_id:
             raise RuntimeError("injected failure")
         return original(**kwargs)
     monkeypatch.setattr(jobs, "run_batch_workflow", fail_first)
@@ -106,31 +106,17 @@ def test_queue_contention_is_not_counted_as_failed_execution(monkeypatch):
     assert outcome.results[0].job.job_id == second.job_id
 
 
-def test_case_replacement_rolls_back_on_duplicate_input():
-    from llm_reliability_analytics.models.domain import TestCase
-    from llm_reliability_analytics.storage.duckdb_store import upsert_test_cases
-    original = TestCase(id="same", category="math", difficulty="easy", prompt="old",
-                        expected_answer="4", oracle_type="exact_match")
-    upsert_test_cases([original])
-    with pytest.raises(Exception):
-        upsert_test_cases([original.model_copy(update={"prompt": "new"})] * 2)
-    conn = get_connection()
-    assert conn.execute("SELECT prompt FROM test_cases WHERE test_case_id='same'").fetchone()[0] == "old"
-    conn.close()
-
-
-def test_trace_failure_marks_run_failed_not_completed(monkeypatch):
+def test_failed_attempt_write_marks_run_failed_not_completed(monkeypatch):
     from llm_reliability_analytics.workflow import service
     job = jobs.create_job(EvaluationJobCreate(limit=1))
-    def fail(*args):
-        raise RuntimeError("trace write failed")
-    monkeypatch.setattr(service, "capture_traces_for_run", fail)
+    def fail(*args, **kwargs):
+        raise RuntimeError("attempt write failed")
+    monkeypatch.setattr(service, "insert_batch_results", fail)
     with pytest.raises(RuntimeError):
         jobs.run_job(job.job_id)
     failed = jobs.get_job(job.job_id)
     conn = get_connection()
     assert conn.execute("SELECT status FROM test_runs WHERE id=?", [failed.linked_run_id]).fetchone()[0] == "failed"
-    assert conn.execute("SELECT COUNT(*) FROM test_results WHERE run_id=?", [failed.linked_run_id]).fetchone()[0] == 1
     conn.close()
 
 

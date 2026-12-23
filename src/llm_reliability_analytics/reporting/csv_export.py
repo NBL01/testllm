@@ -53,10 +53,10 @@ def render_failed_cases_csv(rows: Iterable[BaseModel | Mapping[str, Any]]) -> st
 
 
 def export_failed_cases_csv(run_id: str) -> str:
-    """Export every failed result snapshot for a run, even if trace capture failed.
+    """Export every failed result snapshot for a run.
 
     Callers must validate/authorize the job/run and return text/csv; an absent or
-    empty run produces a header-only CSV. No mutable test_cases fallback is used.
+    empty run produces a header-only CSV.
     """
     initialize_schema()
     conn = get_connection()

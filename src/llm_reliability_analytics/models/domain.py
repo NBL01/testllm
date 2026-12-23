@@ -81,7 +81,6 @@ class TestCase(BaseModel):
 class TestRun(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
     name: str
-    run_label: str | None = None
     model_name: str
     provider: str = "local"
     model_version: str = "n/a"
@@ -93,8 +92,6 @@ class TestRun(BaseModel):
     repeat_count: int = Field(default=1, ge=1)
     mode: str = "mock"
     notes: str = ""
-    run_group_id: str = ""
-    repetition_index: int = Field(default=1, ge=1)
     status: RunStatus = RunStatus.PENDING
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: datetime | None = None

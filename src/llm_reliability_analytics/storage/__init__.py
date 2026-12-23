@@ -7,9 +7,8 @@ from llm_reliability_analytics.storage.duckdb_store import (
     fetch_aggregated_summaries,
     initialize_storage_schema,
     insert_batch_results,
-    upsert_test_cases,
 )
-from llm_reliability_analytics.storage.trace_repository import capture_traces_for_run, fetch_traces
+from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJob,
     EvaluationJobCreate,
@@ -23,13 +22,11 @@ from llm_reliability_analytics.storage.evaluation_job_repository import (
 __all__ = [
     "RunAggregatedSummary",
     "initialize_storage_schema",
-    "upsert_test_cases",
     "create_test_run",
     "insert_batch_results",
     "fetch_aggregated_summaries",
     "fetch_results_for_run",
-    "capture_traces_for_run",
-    "fetch_traces",
+    "fetch_traces_page",
     "EvaluationJob",
     "EvaluationJobCreate",
     "EvaluationJobStatus",
