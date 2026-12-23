@@ -20,12 +20,8 @@
   --code-line: #d6e3e1;
   --warning: #b45309;
   --neutral: #8a9a96;
-  --running-tint: #e0eefc;
-  --running-ink: #145ba7;
-  --completed-tint: #e5f7ee;
-  --failed-tint: #fde8e8;
-  --canceled-tint: #f5efe3;
-  --canceled-ink: #8a5a08;
+  --better: #1f4e9e;
+  --worse: #b8400f;
   --error-tint: #fff7f7;
   --error-line: #f0c3c3;
   --success-tint: #f4fff8;
@@ -342,24 +338,71 @@ label {
   overflow-wrap: anywhere;
 }
 
-.status-running {
-  background: var(--running-tint);
-  color: var(--running-ink);
+/* Where a job is: a shape and a word. Finished is not good news by itself, so only a failure has a warning colour. */
+.job-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  white-space: nowrap;
 }
 
-.status-completed {
-  background: var(--completed-tint);
-  color: var(--success);
+.job-status::before {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.status-running::before {
+  border-color: var(--brand);
+  background: linear-gradient(90deg, var(--brand) 50%, transparent 50%);
+}
+
+.status-completed::before {
+  background: var(--muted);
 }
 
 .status-failed {
-  background: var(--failed-tint);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.status-failed::before {
+  border-color: var(--danger);
+  border-radius: 1px;
+  background: var(--danger);
+}
+
+.status-canceled::before {
+  height: 0;
+  border-width: 1px;
+  border-radius: 0;
+}
+
+/* What an answer scored. */
+.outcome {
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.outcome-pass {
+  color: var(--success);
+}
+
+.outcome-pass::before {
+  content: "✓ ";
+}
+
+.outcome-fail {
   color: var(--danger);
 }
 
-.status-canceled {
-  background: var(--canceled-tint);
-  color: var(--canceled-ink);
+.outcome-fail::before {
+  content: "✕ ";
 }
 
 .table-wrap {
@@ -538,6 +581,10 @@ h2 {
   font-size: 1rem;
 }
 
+.section-title .meta {
+  font-weight: 400;
+}
+
 .bars {
   display: grid;
   gap: 0.7rem;
@@ -691,7 +738,6 @@ h2 {
   content: "▾";
 }
 
-.job-table td .pill,
 .job-table td code {
   white-space: nowrap;
   overflow-wrap: normal;
@@ -706,19 +752,17 @@ h2 {
   margin-top: 0.75rem;
 }
 
-.delta-good {
-  color: var(--success);
-  font-weight: 600;
+.delta {
+  white-space: nowrap;
 }
 
-.delta-bad {
-  color: var(--danger);
+.tone-good .delta,
+.tone-bad .delta {
+  padding: 0.2rem 0.5rem;
+  border-radius: 3px;
+  background: var(--mark);
+  color: var(--surface);
   font-weight: 600;
-}
-
-.delta-neutral {
-  color: var(--muted);
-  font-weight: 500;
 }
 
 .ci-range {
@@ -732,10 +776,6 @@ h2 {
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   align-items: start;
   gap: 1rem 2rem;
-}
-
-.split-tables {
-  grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
 }
 
 .case-list {
@@ -795,14 +835,17 @@ h2 {
   margin-top: 0.6rem;
 }
 
-/* Verdicts: tone colours always come with a mark and a title. */
+/* Verdicts: a proven result is a solid block; an unproven one has no fill, only a marked edge. */
 .verdict {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.9rem;
-  padding: 1rem 1.1rem;
-  border-radius: var(--radius-md);
-  background: var(--code-bg);
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.verdict-body {
+  padding: 1rem 1.25rem 1.1rem;
 }
 
 .verdict h2 {
@@ -818,36 +861,73 @@ h2 {
 .verdict-mark {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  background: var(--muted);
-  color: var(--surface);
+  border-right: 1px solid var(--ink);
+  font-size: 1.5rem;
   font-weight: 700;
 }
 
-.verdict-good {
-  background: var(--completed-tint);
+.verdict-warn .verdict-mark {
+  background: radial-gradient(circle, var(--surface) 0.95rem, transparent 1rem),
+    repeating-linear-gradient(135deg, var(--ink) 0 1.5px, transparent 1.5px 7px);
 }
 
-.verdict-good .verdict-mark {
-  background: var(--success);
+.verdict-good,
+.verdict-bad {
+  border-color: transparent;
+  background: var(--better);
+  color: var(--surface);
 }
 
 .verdict-bad {
-  background: var(--failed-tint);
+  background: var(--worse);
 }
 
+.verdict-good .verdict-mark,
 .verdict-bad .verdict-mark {
-  background: var(--danger);
+  border-right-color: rgb(255 255 255 / 35%);
 }
 
-.verdict-warn {
-  background: var(--canceled-tint);
+.verdict-good .meta,
+.verdict-bad .meta {
+  color: inherit;
 }
 
-.verdict-warn .verdict-mark {
-  background: var(--canceled-ink);
+/* Compare: ring = baseline, dot = candidate, ink = measured; the two verdict colours appear only where the API proved a change. */
+.compare {
+  --mark: var(--ink);
+}
+
+.compare .tone-good {
+  --mark: var(--better);
+}
+
+.compare .tone-bad {
+  --mark: var(--worse);
+}
+
+.key {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.key::before {
+  content: "";
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.key-ring::before {
+  background: transparent;
+}
+
+.shift {
+  width: 34%;
+  min-width: 10rem;
 }
 
 /* Estimate with its 95% interval on a shared axis. */
@@ -891,7 +971,7 @@ h2 {
 .interval > .interval-range {
   height: 0.5rem;
   border-radius: 999px;
-  background: var(--brand);
+  background: var(--mark, var(--brand));
   opacity: 0.32;
   transform: translateY(-50%);
 }
@@ -901,12 +981,30 @@ h2 {
   height: 14px;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--brand);
+  background: var(--mark, var(--brand));
 }
 
 .interval-muted .interval-range,
 .interval-muted .interval-dot {
   background: var(--muted);
+}
+
+.interval-shift > .interval-range {
+  height: 2px;
+  opacity: 1;
+}
+
+/* Small enough to stay inside the ring when nothing changed. */
+.interval-shift > .interval-dot:last-child {
+  width: 8px;
+  height: 8px;
+  border: 0;
+}
+
+.interval > .interval-from,
+.compare .interval-muted .interval-dot {
+  border-color: var(--ink);
+  background: var(--surface);
 }
 
 .interval-axis {
@@ -1157,6 +1255,36 @@ h2 {
 }
 
 @media (max-width: 640px) {
+  .shift {
+    display: none;
+  }
+
+  .delta {
+    display: inline-block;
+  }
+
+  .delta,
+  .compare .ci-range {
+    white-space: normal;
+  }
+
+  .compare th,
+  .compare td {
+    padding-inline: 0.2rem;
+  }
+
+  .compare .intervals {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .compare .intervals > span {
+    grid-column: 1 / -1;
+  }
+
+  .compare .interval-axis {
+    grid-column: 1;
+  }
+
   /* Rows become cards: job + status, then model + result; secondary columns drop. */
   .job-table thead,
   .job-table .col-optional {

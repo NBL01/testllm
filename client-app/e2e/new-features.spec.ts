@@ -52,7 +52,7 @@ test('failure triage chips filter failed attempts by error type and restore tota
   const count = await failureRows.count();
   expect(count).toBeGreaterThan(0);
   for (const row of await failureRows.all()) {
-    await expect(row.locator('.pill.status-failed')).toHaveText(errorType);
+    await expect(row.locator('.outcome-fail')).toHaveText(errorType);
   }
 
   await allChip.click();

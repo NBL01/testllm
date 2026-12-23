@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { regradeJob } from "@/lib/api";
 import { formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
-import { StatusPill } from "@/app/ui";
+import { Outcome } from "@/app/ui";
 import type { EvaluationJob, RegradeResult } from "@/lib/types";
 
 /** Edits one case's grading rule, tries it on the saved answers, and stores the outcome as a new job. */
@@ -65,8 +65,8 @@ export function RuleEditor({ job, caseId, oracleTypes }: { job: EvaluationJob; c
       })}{others > 0 && ` ${t("rule.others", { count: others })}`}</p>
       {result.items.filter(item => item.test_case_id === caseId).map(item => <div key={item.attempt_index}>
         <p>{t("detail.evidence.attempt", { index: item.attempt_index })}{" "}
-          <StatusPill status={item.was_correct ? "completed" : "failed"} label={t(item.was_correct ? "detail.evidence.passed" : "detail.evidence.failed")} />{" → "}
-          <StatusPill status={item.is_correct ? "completed" : "failed"} label={t(item.is_correct ? "detail.evidence.passed" : "detail.evidence.failed")} />{" "}
+          <Outcome passed={item.was_correct} />{" → "}
+          <Outcome passed={item.is_correct} />{" "}
           <span className="meta">{item.explanation}</span></p>
         <pre>{item.actual_answer ?? t("detail.noOutputRecorded")}</pre>
       </div>)}

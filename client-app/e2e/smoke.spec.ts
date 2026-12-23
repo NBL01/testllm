@@ -173,6 +173,8 @@ test('compare shows per-case movement for comparable runs and explains refusals'
   await expect(page.getByText('comparable', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Improvements \(\d+\)$/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Pass rate/ })).toContainText('pts');
+  // Only the tested metric may carry a verdict colour.
+  await expect(page.locator('tr[class*="tone-"]')).toHaveCount(1);
 
   const adversarial = await run('mock-baseline', 'data/adversarial/mvp_adversarial_v1.jsonl');
   await page.goto(`/compare/?baseline=${baseline}&candidate=${adversarial}`);

@@ -24,3 +24,5 @@ test-results/
 .agents/
 AGENTS.md
 skills-lock.json
+MVP_REVIEW.md
+review/

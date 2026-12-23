@@ -12,7 +12,7 @@ import { useRemoteResource } from "@/lib/useRemoteResource";
 import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
-import { Interval, IntervalAxis, Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
+import { Interval, IntervalAxis, JobStatus, Meter, Outcome, PageHeader, Pager } from "@/app/ui";
 import { RuleEditor } from "@/app/jobs/detail/RuleEditor";
 import type { TraceRecord } from "@/lib/types";
 
@@ -62,7 +62,7 @@ function Evidence({ trace, children }: { trace: TraceRecord; children?: ReactNod
     <details className="evidence">
       <summary>
         <strong>{trace.test_case_id}</strong><span className="meta">{t("detail.evidence.attempt", { index: trace.attempt_index })}</span>
-        <StatusPill status={trace.is_correct ? "completed" : "failed"} label={trace.is_correct ? t("detail.evidence.passed") : t("detail.evidence.failed")} />
+        <Outcome passed={trace.is_correct} />
         <span className="meta">{trace.oracle_type || t("detail.evidence.oracleUnavailable")} · {t("detail.score", { score: asNumber(trace.score, locale) })}</span>
       </summary>
       <p className="meta">{t("detail.evidence.trace")} <code>{trace.trace_id}</code> | {t("detail.evidence.run")} <code>{trace.run_id}</code><br />
@@ -214,7 +214,7 @@ function JobDetail({ jobId }: { jobId: string }) {
   return (
     <main className="page">
       <PageHeader title={job ? formatModel(job) : t("detail.fallbackTitle")} subtitle={job && (job.dataset_version || job.input_path)}
-        back={<Link className="back-link" href="/jobs">{t("detail.backToJobs")}</Link>} badge={job && <StatusPill status={job.status} />}>
+        back={<Link className="back-link" href="/jobs">{t("detail.backToJobs")}</Link>} badge={job && <JobStatus status={job.status} />}>
           <button className="btn btn-secondary" onClick={refreshAll} type="button">{t("common.refresh")}</button>
           <button className="btn btn-secondary" disabled={busy || job?.status === "running"} onClick={() => void performAction("duplicating", () => duplicateJob(jobId), true)} type="button">{t("detail.duplicateJob")}</button>
           {canRetry && <button className="btn btn-secondary" disabled={busy} onClick={() => void performAction("retrying", () => retryJob(jobId, true), true)} type="button">{t("detail.retryQueue")}</button>}
@@ -407,7 +407,7 @@ function JobDetail({ jobId }: { jobId: string }) {
           {!failedCases.length ? !failedResource.error && <p className="meta">{failedResource.loading ? t("detail.loadingFailedAttempts") : job.status === "completed" && failedResource.data ? t("detail.noFailedOnPage") : emptyEvidence}</p> :
             <div className="evidence-list">{failedCases.map(item => <details className="evidence" key={`${item.test_case_id}:${item.attempt_index}`}>
               <summary><strong>{item.test_case_id}</strong><span className="meta">{t("detail.attemptMeta", { index: item.attempt_index, category: item.category ?? t("detail.uncategorized") })}</span>
-                <StatusPill status="failed" label={item.error_type ?? t("detail.incorrectAnswer")} /><span className="meta">{t("detail.score", { score: asNumber(item.score, locale) })}</span></summary>
+                <Outcome passed={false} label={item.error_type ?? t("detail.incorrectAnswer")} /><span className="meta">{t("detail.score", { score: asNumber(item.score, locale) })}</span></summary>
               <p className="meta">{t("detail.failedItemMeta", {
                 category: item.category ?? t("common.na"),
                 source: item.test_source ?? t("common.na"),

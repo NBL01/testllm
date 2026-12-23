@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, Suspense, useState } from "react";
+import { Fragment, Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { compareRuns, getJob, listJobs, regradeJob } from "@/lib/api";
@@ -9,7 +9,7 @@ import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPerc
 import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
-import { Interval, IntervalAxis, PageHeader, StatusPill, VerdictBanner } from "@/app/ui";
+import { Interval, IntervalAxis, PageHeader, VerdictBanner } from "@/app/ui";
 import type { CaseChange, EvaluationJob, MetricsReport, RunComparison, StatisticalSignificance } from "@/lib/types";
 
 type Outcome = { comparable: true; data: RunComparison } | { comparable: false; issues: string[] };
@@ -20,7 +20,6 @@ type MetricRow = {
   ci?: (report: MetricsReport, locale: Locale) => string | null;
   useSignificance?: boolean;
   kind: "rate" | "ms";
-  higherIsBetter: boolean;
 };
 
 const METRICS: MetricRow[] = [
@@ -29,14 +28,13 @@ const METRICS: MetricRow[] = [
     value: report => report.accuracy,
     ci: (report, locale) => formatConfidenceInterval(report.pass_rate_ci_low, report.pass_rate_ci_high, 1, locale),
     useSignificance: true,
-    kind: "rate",
-    higherIsBetter: true
+    kind: "rate"
   },
-  { key: "compare.metric.passHatK", value: report => report.pass_hat_k, kind: "rate", higherIsBetter: true },
-  { key: "compare.metric.passAtK", value: report => report.pass_at_k, kind: "rate", higherIsBetter: true },
-  { key: "compare.metric.schemaPassRate", value: report => report.schema_pass_rate, kind: "rate", higherIsBetter: true },
-  { key: "compare.metric.latencyP50", value: report => report.p50_latency_ms, kind: "ms", higherIsBetter: false },
-  { key: "compare.metric.latencyP95", value: report => report.p95_latency_ms, kind: "ms", higherIsBetter: false }
+  { key: "compare.metric.passHatK", value: report => report.pass_hat_k, kind: "rate" },
+  { key: "compare.metric.passAtK", value: report => report.pass_at_k, kind: "rate" },
+  { key: "compare.metric.schemaPassRate", value: report => report.schema_pass_rate, kind: "rate" },
+  { key: "compare.metric.latencyP50", value: report => report.p50_latency_ms, kind: "ms" },
+  { key: "compare.metric.latencyP95", value: report => report.p95_latency_ms, kind: "ms" }
 ];
 
 function signedPercent(rate: number, locale: Locale): string {
@@ -87,7 +85,7 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
         pairWord: test.discordant_pairs === 1 ? t("compare.pairSingular") : t("compare.pairPlural")
       })}</p>}
     </VerdictBanner>
-    <div className="split">
+    <div className={`split tone-${verdict?.tone ?? "neutral"}`}>
       <div>
         <h3 className="section-title">{t("compare.passRates")}</h3>
         <div className="intervals">
@@ -118,18 +116,9 @@ function show(value: number | null | undefined, kind: MetricRow["kind"], locale:
   return kind === "rate" ? formatPercent(value, 1, locale) : formatMs(value, locale);
 }
 
-function Delta({
-  before,
-  after,
-  kind,
-  higherIsBetter,
-  unproven
-}: {
-  before?: number | null;
-  after?: number | null;
-  kind: MetricRow["kind"];
-  higherIsBetter: boolean;
-  unproven?: TranslationKey;
+/** A plain number unless the API gave this change a verdict. */
+function Delta({ before, after, kind, verdict }: {
+  before?: number | null; after?: number | null; kind: MetricRow["kind"]; verdict?: StatisticalSignificance["verdict"];
 }) {
   const { t } = useLocale();
   if (before == null || after == null) return <span className="meta">—</span>;
@@ -141,8 +130,11 @@ function Delta({
   const text = kind === "rate"
     ? `${sign}${(diff * 100).toFixed(1)} ${t("compare.pts")}`
     : `${sign}${diff.toFixed(0)} ${t("common.ms")}`;
-  if (unproven) return <span className="delta-neutral">{text} · {t(unproven)}</span>;
-  return <span className={(diff > 0) === higherIsBetter ? "delta-good" : "delta-bad"}>{text}</span>;
+  return <span className="delta">{text}{verdict && ` · ${t(VERDICTS[verdict].short)}`}</span>;
+}
+
+function Shift({ before, after }: { before?: number | null; after?: number | null }) {
+  return before == null || after == null ? null : <Interval value={after} from={before} />;
 }
 
 async function loadComparison(baseline: EvaluationJob, candidate: EvaluationJob): Promise<Outcome> {
@@ -268,7 +260,10 @@ function Compare() {
   const jobLabel = (job: EvaluationJob) =>
     `${t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · ${formatModel(job)} · ${formatDate(job.created_at, locale)}`;
 
-  const picker = (label: string, value: string, onChange: (id: string) => void, errorMsg?: string | null) => (
+  const baselineLabel = <span className="key key-ring">{t("compare.baseline")}</span>;
+  const candidateLabel = <span className="key">{t("compare.candidate")}</span>;
+
+  const picker = (label: ReactNode, value: string, onChange: (id: string) => void, errorMsg?: string | null) => (
     <label>
       {label}
       <select
@@ -288,8 +283,8 @@ function Compare() {
 
       <section className="panel grid">
         <div className="form-grid">
-          {picker(t("compare.baseline"), baselineId, id => updateSelection(id, candidateId), baselineError)}
-          {picker(t("compare.candidate"), candidateId, id => updateSelection(baselineId, id), candidateError)}
+          {picker(baselineLabel, baselineId, id => updateSelection(id, candidateId), baselineError)}
+          {picker(candidateLabel, candidateId, id => updateSelection(baselineId, id), candidateError)}
         </div>
         <div className="btn-row">
           <button className="btn btn-secondary" type="button" disabled={!baselineId && !candidateId}
@@ -302,7 +297,7 @@ function Compare() {
         {baselineId && baselineId === candidateId && <p className="meta">{t("compare.chooseTwoDifferent")}</p>}
       </section>
 
-      {ready && <section className="panel grid" aria-live="polite">
+      {ready && <section className="panel grid compare" aria-live="polite">
         {comparison.loading && !outcome && <p className="meta">{t("compare.comparing")}</p>}
         {comparison.error && <p className="error" role="alert">{t("compare.comparisonError")} {comparison.error}</p>}
         {outcome && !outcome.comparable && <div role="alert">
@@ -313,16 +308,16 @@ function Compare() {
         </div>}
         {result && <>
           <Answer result={result} baseline={baseline!} candidate={candidate!} />
-          <div className="split split-tables">
           <div>
-          <h3 className="section-title">{t("compare.allMetrics")} <StatusPill status="completed" label={t("compare.comparablePill")} /></h3>
+          <h3 className="section-title">{t("compare.allMetrics")} <span className="meta">{t("compare.comparable")}</span></h3>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>{t("compare.col.metric")}</th>
-                  <th>{t("compare.baseline")}<div className="meta">{formatModel(baseline!)}</div></th>
-                  <th>{t("compare.candidate")}<div className="meta">{formatModel(candidate!)}</div></th>
+                  <th>{baselineLabel}<div className="meta">{formatModel(baseline!)}</div></th>
+                  <th>{candidateLabel}<div className="meta">{formatModel(candidate!)}</div></th>
+                  <th className="shift"><IntervalAxis /></th>
                   <th>{t("compare.col.change")}</th>
                 </tr>
               </thead>
@@ -332,16 +327,17 @@ function Compare() {
                 const beforeCi = metric.ci?.(result.baseline_report, locale);
                 const afterCi = metric.ci?.(result.candidate_report, locale);
                 const verdict = metric.useSignificance ? result.statistical_significance?.verdict : undefined;
-                const unproven = verdict === "within_noise" ? "compare.withinNoise" : verdict === "inconclusive" ? "compare.inconclusive" : undefined;
-                return <tr key={metric.key}>
+                return <tr key={metric.key} className={verdict && `tone-${VERDICTS[verdict].tone}`}>
                   <td>{t(metric.key)}</td>
                   <td>{show(before, metric.kind, locale, t("common.naUpper"))}{beforeCi && <span className="meta ci-range"> {beforeCi}</span>}</td>
                   <td>{show(after, metric.kind, locale, t("common.naUpper"))}{afterCi && <span className="meta ci-range"> {afterCi}</span>}</td>
-                  <td><Delta before={before} after={after} kind={metric.kind} higherIsBetter={metric.higherIsBetter} unproven={unproven} /></td>
+                  <td className="shift">{metric.kind === "rate" && <Shift before={before} after={after} />}</td>
+                  <td><Delta before={before} after={after} kind={metric.kind} verdict={verdict} /></td>
                 </tr>;
               })}</tbody>
             </table>
           </div>
+          <p className="meta">{t("compare.plainDifferences")}</p>
           {(baseline!.provider === "mock" || candidate!.provider === "mock") && <p className="meta">{t("compare.mockLatencyNote")}</p>}
           </div>
 
@@ -349,17 +345,18 @@ function Compare() {
             <h3 className="section-title">{t("compare.passRateByCategory")}</h3>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>{t("compare.col.category")}</th><th>{t("compare.baseline")}</th><th>{t("compare.candidate")}</th><th>{t("compare.col.change")}</th></tr></thead>
+                <thead><tr><th>{t("compare.col.category")}</th><th>{baselineLabel}</th><th>{candidateLabel}</th>
+                  <th className="shift"><IntervalAxis /></th><th>{t("compare.col.change")}</th></tr></thead>
                 <tbody>{categories.map(category => {
                   const before = categoryRate(result.baseline_report, category);
                   const after = categoryRate(result.candidate_report, category);
                   return <tr key={category}><td>{category}</td><td>{show(before, "rate", locale, t("common.naUpper"))}</td><td>{show(after, "rate", locale, t("common.naUpper"))}</td>
-                    <td><Delta before={before} after={after} kind="rate" higherIsBetter /></td></tr>;
+                    <td className="shift"><Shift before={before} after={after} /></td>
+                    <td><Delta before={before} after={after} kind="rate" /></td></tr>;
                 })}</tbody>
               </table>
             </div>
           </div>}
-          </div>
 
           <div className="split">
             <CaseList title={t("compare.regressions")} items={result.case_changes.regressions} empty={t("compare.regressionsEmpty")} />

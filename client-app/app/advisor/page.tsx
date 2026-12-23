@@ -9,7 +9,7 @@ import type { TranslationKey } from "@/lib/i18n";
 import type { Study, StudyRanking } from "@/lib/types";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
-import { Interval, IntervalAxis, Meter, PageHeader, StatusPill, VerdictBanner } from "@/app/ui";
+import { Interval, IntervalAxis, JobStatus, Meter, PageHeader, VerdictBanner } from "@/app/ui";
 
 const VERDICTS: Record<string, [tone: "good" | "neutral" | "warn", title: TranslationKey, text: TranslationKey]> = {
   clear_winner: ["good", "advisor.verdict.clearWinner", "advisor.verdict.clearWinnerText"],
@@ -182,7 +182,7 @@ function StudyView({ studyId }: { studyId: string }) {
         <h2>{t("advisor.jobs")}</h2>
         <div className="rows">{study.jobs.map(job => (
           <div key={job.job_id}>
-            <div className="row-line"><StatusPill status={job.status} /> <Link href={jobHref(job.job_id)}><u>{job.label}</u></Link>{" "}
+            <div className="row-line"><JobStatus status={job.status} /> <Link href={jobHref(job.job_id)}><u>{job.label}</u></Link>{" "}
               <span className="meta">{job.provider} / {job.model_name}</span></div>
             {job.status === "running" && !!job.progress_total && <Meter tone="brand" rate={(job.progress_done ?? 0) / job.progress_total}
               progress={{ label: job.label, now: job.progress_done ?? 0, max: job.progress_total }} />}

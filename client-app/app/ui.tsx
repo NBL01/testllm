@@ -22,14 +22,15 @@ export function PageHeader({ title, subtitle, back, badge, children }: {
   );
 }
 
-const STATUS_TONES: Record<string, string> = {
-  running: "status-running", completed: "status-completed", failed: "status-failed", canceled: "status-canceled"
-};
-
-/** Job status, or an attempt outcome when `status` is "completed"/"failed" with a custom label. */
-export function StatusPill({ status, label }: { status: string; label?: string }) {
+export function JobStatus({ status }: { status: string }) {
   const { locale } = useLocale();
-  return <span className={["pill", STATUS_TONES[status]].filter(Boolean).join(" ")}>{label ?? translateStatus(status, locale)}</span>;
+  return <span className={`job-status status-${status}`}>{translateStatus(status, locale)}</span>;
+}
+
+/** Whether an attempt passed; `label` replaces "failed" when the failure has a name. */
+export function Outcome({ passed, label }: { passed: boolean; label?: string }) {
+  const { t } = useLocale();
+  return <span className={passed ? "outcome outcome-pass" : "outcome outcome-fail"}>{label ?? t(passed ? "detail.evidence.passed" : "detail.evidence.failed")}</span>;
 }
 
 type MeterProps = {
@@ -61,7 +62,7 @@ export function VerdictBanner({ tone, title, children }: { tone: VerdictTone; ti
   return (
     <div className={`verdict verdict-${tone}`} role="status">
       <span className="verdict-mark" aria-hidden="true">{VERDICT_MARKS[tone]}</span>
-      <div><h2>{title}</h2>{children}</div>
+      <div className="verdict-body"><h2>{title}</h2>{children}</div>
     </div>
   );
 }
@@ -70,16 +71,20 @@ type Domain = { min?: number; max?: number };
 const RATE_TICKS = [0, 0.25, 0.5, 0.75, 1];
 const position = (value: number, min: number, max: number) => `${Math.max(0, Math.min(1, (value - min) / (max - min))) * 100}%`;
 
-/** Estimate dot with its interval; decorative, because the numbers are always printed next to it. */
-export function Interval({ value, low, high, band, muted = false, ticks = RATE_TICKS, min = 0, max = 1 }: Domain & {
-  value: number; low?: number | null; high?: number | null; band?: number; muted?: boolean; ticks?: number[];
+/** Estimate dot with its interval, or its way `from` an earlier value; decorative, because the numbers are always printed next to it. */
+export function Interval({ value, low, high, from, band, muted = false, ticks = RATE_TICKS, min = 0, max = 1 }: Domain & {
+  value: number; low?: number | null; high?: number | null; from?: number; band?: number; muted?: boolean; ticks?: number[];
 }) {
   const span = (from: number, to: number) => ({ left: position(from, min, max), right: `calc(100% - ${position(to, min, max)})` });
   return (
-    <div className={muted ? "interval interval-muted" : "interval"} aria-hidden="true">
+    <div className={["interval", muted && "interval-muted", from !== undefined && "interval-shift"].filter(Boolean).join(" ")} aria-hidden="true">
       {band !== undefined && <span className="interval-band" style={span(-band, band)} />}
       {ticks.map(tick => <span key={tick} className={min < 0 && tick === 0 ? "interval-tick zero" : "interval-tick"} style={{ left: position(tick, min, max) }} />)}
       {low != null && high != null && <span className="interval-range" style={span(low, high)} />}
+      {from !== undefined && <>
+        <span className="interval-range" style={span(Math.min(from, value), Math.max(from, value))} />
+        <span className="interval-dot interval-from" style={{ left: position(from, min, max) }} />
+      </>}
       <span className="interval-dot" style={{ left: position(value, min, max) }} />
     </div>
   );

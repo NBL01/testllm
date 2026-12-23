@@ -7,7 +7,7 @@ import { useRemoteResource } from "@/lib/useRemoteResource";
 import { formatDate, formatModel, formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { Guide } from "@/app/jobs/Guide";
-import { Meter, PageHeader, Pager, StatusPill } from "@/app/ui";
+import { JobStatus, Meter, PageHeader, Pager } from "@/app/ui";
 import type { TranslationKey } from "@/lib/i18n";
 
 const STATUSES = ["draft", "queued", "running", "completed", "failed", "canceled"] as const;
@@ -151,7 +151,7 @@ export default function JobsPage() {
                         <div className="meta">{t("jobs.jobFallback", { id: job.job_id.slice(0, 8) })} · {job.provider} · {formatDate(job.created_at, locale)}</div>
                       </td>
                       <td>
-                        <StatusPill status={job.status} />
+                        <JobStatus status={job.status} />
                       </td>
                       <td className="col-optional">
                         {job.dataset_version || t("common.auto")}
