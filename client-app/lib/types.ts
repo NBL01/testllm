@@ -68,6 +68,9 @@ export type StudySummary = {
   open_jobs: number;
 };
 
+export type SettingValue = string | number | boolean;
+export type SettingValues = Record<string, SettingValue>;
+
 export type EvaluationJob = {
   job_id: string;
   status: JobStatus;
@@ -78,6 +81,8 @@ export type EvaluationJob = {
   target_id?: string | null;
   seed?: number;
   top_p?: number | null;
+  /** Everything the job set on its target, defaults included. */
+  settings?: SettingValues;
   dataset_version: string | null;
   evaluation_mode: string;
   oracle_profile: string;
@@ -251,11 +256,14 @@ export type JobTarget = {
   provider: string;
   model: string;
   model_version: string;
+  /** What a job on this target may change, with the defaults. */
+  settings: SettingValues;
 };
 
 export type JobOptionsResponse = {
   providers: string[];
   models_by_provider: Record<string, string[]>;
+  settings_by_provider: Record<string, SettingValues>;
   datasets: DatasetOption[];
   oracle_profiles: string[];
   oracle_types?: string[];
@@ -313,6 +321,8 @@ export type RunComparison = {
   eligibility: { eligible: boolean; research_only: boolean; issues: string[] };
   baseline_report: MetricsReport;
   candidate_report: MetricsReport;
+  /** What is recorded as different between the two tested systems. */
+  differences: { name: string; baseline: unknown; candidate: unknown }[];
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
   statistical_significance?: StatisticalSignificance;
   paired_difference?: PairedDifference | null;

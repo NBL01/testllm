@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib
 import json
 import sys
@@ -65,7 +66,7 @@ class PythonTargetClient(BaseLLMClient):
 
         def work() -> None:
             try:
-                outcome["value"] = self.function(prompt, {**self.options, "seed": seed})
+                outcome["value"] = self.function(prompt, {**copy.deepcopy(self.options), "seed": seed})
             except (Exception, SystemExit) as exc:  # noqa: BLE001 - reported to the caller below
                 outcome["error"] = exc
 

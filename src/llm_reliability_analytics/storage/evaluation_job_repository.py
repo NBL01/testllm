@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +16,7 @@ from llm_reliability_analytics.models.config import (
     Provider,
     RepeatCount,
     Seed,
+    Settings,
     Temperature,
     TimeoutSeconds,
     TopP,
@@ -51,6 +52,7 @@ class EvaluationJob(BaseModel):
     seed: int = 42
     top_p: float | None = None
     study_id: str | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -75,13 +77,14 @@ class EvaluationJobCreate(BaseModel):
     target_id: str | None = None
     seed: Seed = 42
     top_p: TopP | None = None
+    settings: Settings = Field(default_factory=dict)
 
 
 _JOB_COLUMNS = """
     job_id, status, input_path, provider, model_name, dataset_version, evaluation_mode, oracle_profile,
     temperature, max_output_tokens, timeout_seconds, repeat_count, test_case_limit, notes, linked_run_id,
     failure_reason, created_at, started_at, completed_at, updated_at, dataset_sha256, dataset_snapshot,
-    source_job_id, queued_at, model_version, target_id, seed, top_p, study_id
+    source_job_id, queued_at, model_version, target_id, seed, top_p, study_id, settings
 """
 
 
@@ -113,6 +116,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
         target_id=payload.target_id,
         seed=payload.seed,
         top_p=payload.top_p,
+        settings=payload.settings,
         created_at=now,
         updated_at=now,
     )
@@ -151,6 +155,7 @@ def create_evaluation_job(payload: EvaluationJobCreate, *, dataset_sha256="", da
             job.seed,
             job.top_p,
             job.study_id,
+            json.dumps(job.settings),
         ],
     )
     conn.close()
@@ -385,4 +390,5 @@ def _row_to_job(row: tuple) -> EvaluationJob:
         seed=int(row[26]) if row[26] is not None else 42,  # 42 was hard-coded before seed became a column
         top_p=float(row[27]) if row[27] is not None else None,
         study_id=row[28],
+        settings=json.loads(row[29] or "{}"),
     )

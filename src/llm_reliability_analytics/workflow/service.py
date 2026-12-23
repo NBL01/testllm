@@ -14,7 +14,7 @@ from llm_reliability_analytics.analytics.reliability import (
     compute_reliability_report,
 )
 from llm_reliability_analytics.ingestion.loader import load_test_cases
-from llm_reliability_analytics.models.config import TargetConfig
+from llm_reliability_analytics.models.config import Settings, TargetConfig
 from llm_reliability_analytics.models.domain import (
     TestCase,
     TestResult,
@@ -79,6 +79,7 @@ def run_batch_workflow(
     on_attempt: Callable[[int, int], bool] | None = None,
     top_p: float | None = None,
     target: TargetConfig | None = None,
+    settings: Settings | None = None,
 ) -> RunBatchWorkflowResult:
     if repeats_per_case < 1:
         raise ValueError("repeats_per_case must be >= 1")
@@ -137,6 +138,7 @@ def run_batch_workflow(
             seed=seed,
             top_p=top_p,
             target=target,
+            settings=settings,
         )
         _validate_local_model_availability(
             llm_client=llm_client,

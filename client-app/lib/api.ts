@@ -12,6 +12,7 @@ import type {
   RunComparison,
   QueueStatsResult,
   RegradeResult,
+  SettingValues,
   Guide,
   Study,
   StudySummary,
@@ -62,8 +63,8 @@ export function getJobOptions(): Promise<JobOptionsResponse> {
 }
 
 /** One prompt through a configured target; nothing is stored. POSTs carry no client timeout. */
-export function checkTarget(targetId: string, prompt?: string): Promise<TargetCheckResult> {
-  return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body: prompt ? { prompt } : {} });
+export function checkTarget(targetId: string, body: { prompt?: string; settings?: SettingValues } = {}): Promise<TargetCheckResult> {
+  return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body });
 }
 
 export function getGuide(): Promise<Guide> {
@@ -91,9 +92,9 @@ export function createJob(payload: Record<string, unknown>): Promise<EvaluationJ
   return requestJson<EvaluationJob>("/evaluation-jobs", { method: "POST", body: payload });
 }
 
-/** Copies the frozen dataset and settings; an optional provider/model (or, with a server config, target) swap keeps the pair comparable. */
-export function duplicateJob(jobId: string, swap?: { provider: string; model_name: string; model_version?: string }
-  | { target_id: string; model_version?: string }): Promise<EvaluationJob> {
+/** Copies the frozen dataset and settings; swapping the model (or, with a server config, the target) or some settings keeps the pair comparable. */
+export function duplicateJob(jobId: string, swap?: ({ provider: string; model_name: string } | { target_id: string })
+  & { model_version?: string; settings?: SettingValues }): Promise<EvaluationJob> {
   return requestJson<EvaluationJob>(`/evaluation-jobs/${jobId}/duplicate`, { method: "POST", ...(swap ? { body: swap } : {}) });
 }
 

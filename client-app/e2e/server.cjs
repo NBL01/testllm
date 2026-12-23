@@ -35,10 +35,13 @@ function createLaunch(env = process.env) {
     cleanup: () => rmSync(directory, { recursive: true, force: true })
   };
   const config = path.join(directory, 'llmrel.yaml');
+  writeFileSync(path.join(directory, 'support_bot.py'),
+    'def answer(prompt, options):\n    s = options["settings"]\n    return f"prompt={s[\'system_prompt\']} depth={s[\'depth\']} strict={s[\'strict\']}"\n');
   writeFileSync(config, `version: 1
 targets:
   - {id: baseline, provider: mock, model: mock-baseline}
   - {id: noisy, provider: mock, model: mock-noisy}
+  - {id: support, provider: python, model: support-bot, settings: {system_prompt: '', depth: 1, strict: false}, python: {callable: 'support_bot:answer'}}
 defaults: {repeat_count: 2}
 datasets:
   - {id: sample, path: ${JSON.stringify(path.join(root, 'data/raw/sample_test_cases.jsonl'))}}

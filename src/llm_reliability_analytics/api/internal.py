@@ -8,7 +8,7 @@ import duckdb
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility
+from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, run_differences
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport, compute_reliability_report
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.storage.db import get_db_path
@@ -58,4 +58,5 @@ def metrics_compare(request: MetricsRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=verdict)
     reports = [_report_for(run_id, runs, results) for run_id in request.run_ids]
     comparison = compare_runs(results[request.run_ids[0]], results[request.run_ids[1]], request.min_effect)
-    return {"eligibility": verdict, "baseline_report": reports[0], "candidate_report": reports[1], **comparison}
+    return {"eligibility": verdict, "baseline_report": reports[0], "candidate_report": reports[1],
+            "differences": run_differences(runs[request.run_ids[0]], runs[request.run_ids[1]]), **comparison}

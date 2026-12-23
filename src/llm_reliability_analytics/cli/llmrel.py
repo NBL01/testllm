@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object
+from llm_reliability_analytics.analytics.comparison import compare_runs, eligibility, json_object, run_differences
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report
 from llm_reliability_analytics.api.local_only import ALLOWED_HOSTS_ENV, LOCAL_HOSTS
 from llm_reliability_analytics.ingestion.config_loader import CONFIG_ENV, ConfigError, load_config
@@ -273,7 +273,7 @@ def _execute_config(args: argparse.Namespace, config: RunConfig) -> int:
     if baseline:
         verdict = eligibility({"baseline": baseline[0], "candidate": run_row},
                               {"baseline": baseline[1], "candidate": results})
-        comparison = {"eligibility": verdict, "case_changes": None, "statistical_significance": None,
+        comparison = {"eligibility": verdict, "differences": run_differences(baseline[0], run_row), "case_changes": None, "statistical_significance": None,
                       "paired_difference": None, "failed_calls": None}
         if verdict["eligible"]:
             comparison.update(compare_runs([row for row in baseline[1] if row.test_case_id not in quarantined], gated, args.min_effect))
@@ -305,6 +305,9 @@ def _execute_config(args: argparse.Namespace, config: RunConfig) -> int:
     if args.summary_md:
         lines = [f"# Gate decision: exit {code}", "", reason, ""]
         lines += [f"- {g['name']} ({g['status']}): {g['message']}" for g in gates] + [""]
+        if comparison:
+            changed = ", ".join(item["name"] for item in comparison["differences"])
+            lines += [f"Changed since the baseline: {changed or 'nothing that is recorded'}", ""]
         args.summary_md.parent.mkdir(parents=True, exist_ok=True)
         args.summary_md.write_text("\n".join(lines) + append_job_context(render_markdown_report(run_report), job),
                                    encoding="utf-8")

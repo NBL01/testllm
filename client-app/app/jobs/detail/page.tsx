@@ -13,8 +13,9 @@ import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPerc
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Interval, IntervalAxis, JobStatus, Meter, Outcome, PageHeader, Pager } from "@/app/ui";
+import { SettingsFields, SettingText, useSettingLabel } from "@/app/Settings";
 import { RuleEditor } from "@/app/jobs/detail/RuleEditor";
-import type { TraceRecord } from "@/lib/types";
+import type { SettingValues, TraceRecord } from "@/lib/types";
 
 type ActionKey = "duplicating" | "retrying" | "running" | "stopping" | "canceling" | "";
 
@@ -100,6 +101,8 @@ function JobDetail({ jobId }: { jobId: string }) {
   const router = useRouter();
   const [refresh, setRefresh] = useState(0);
   const [failedOffset, setFailedOffset] = useState(0);
+  const settingLabel = useSettingLabel();
+  const [altSettings, setAltSettings] = useState<SettingValues>({});
   const [altProvider, setAltProvider] = useState("ollama");
   const [altModel, setAltModel] = useState("");
   const [altVersion, setAltVersion] = useState("");
@@ -124,8 +127,15 @@ function JobDetail({ jobId }: { jobId: string }) {
   const job = jobResource.data;
   const optionsResource = useRemoteResource("job-options", getJobOptions, refresh);
   const targets = optionsResource.data?.targets ?? [];
+  const ownTarget = targets.find(target => target.id === job?.target_id);
   const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
-    : (targets.find(target => target.id !== job?.target_id) ?? targets[0])?.id ?? "";
+    : ownTarget && Object.keys(ownTarget.settings).length ? ownTarget.id  // it can be tried again with other settings
+    : (targets.find(target => target !== ownTarget) ?? targets[0])?.id ?? "";
+  const accepted = targets.length ? targets.find(target => target.id === altTargetId)?.settings : optionsResource.data?.settings_by_provider?.[altProvider];
+  const keepsSettings = targets.length ? altTargetId === job?.target_id : true;
+  const againSettings = Object.fromEntries(Object.entries(accepted ?? {}).map(([name, value]) =>
+    [name, altSettings[name] ?? (keepsSettings ? job?.settings?.[name] : undefined) ?? value]));
+  const againFields = <SettingsFields values={againSettings} onChange={(name, value) => setAltSettings(edits => ({ ...edits, [name]: value }))} />;
   // Evidence is reviewed once the run ends; a run that failed before its first attempt has none (attempts is null).
   const reviewKey = job?.linked_run_id && job.attempts !== null && !["queued", "running"].includes(job.status) ? `${jobId}:${job.linked_run_id}` : null;
   const reviewPoll = action || poll ? 3000 : 0;
@@ -318,6 +328,8 @@ function JobDetail({ jobId }: { jobId: string }) {
               tokens: job.max_output_tokens,
               limit: job.limit ? t("detail.runSettingsLimit", { limit: job.limit }) : ""
             })}</div></div>
+            {Object.entries(job.settings ?? {}).filter(([, value]) => value !== "").map(([name, value]) =>
+              <div key={name}><strong>{settingLabel(name)}</strong><div><SettingText value={value} /></div></div>)}
             <div><strong>{t("detail.timing")}</strong><div className="meta">
               {t("detail.submittedAt", { date: formatDate(job.created_at, locale) })}
               {job.completed_at && t("detail.finishedAt", {
@@ -345,40 +357,42 @@ function JobDetail({ jobId }: { jobId: string }) {
           </details>
           <PanelError label={t("detail.panelLabel.targets")} error={optionsResource.error} />
           <details className="notes">
-            <summary>{targets.length ? t("detail.altTargetSummary") : t("detail.altModelSummary")}</summary>
-            {targets.length ? <div className="toolbar">
+            <summary>{t("detail.againSummary")}</summary>
+            {targets.length ? <div className="form-grid">
               <label>{t("detail.altTarget")}
-                <select value={altTargetId} onChange={event => setAltTarget(event.target.value)}>
+                <select value={altTargetId} onChange={event => { setAltTarget(event.target.value); setAltSettings({}); }}>
                   {targets.map(target => <option key={target.id} value={target.id}>{formatTarget(target)}</option>)}
                 </select>
               </label>
-              <label className="search">{t("newJob.modelVersion")}
+              <label>{t("newJob.modelVersion")}
                 <input className="input" value={altVersion} placeholder="0.01"
                   onChange={event => setAltVersion(event.target.value)} />
               </label>
+              {againFields}
               <button className="btn btn-secondary" type="button" disabled={busy || !altTargetId}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { target_id: altTargetId, model_version: altVersion.trim() }), true)}>
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { target_id: altTargetId, model_version: altVersion.trim(), settings: againSettings }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
-            </div> : <div className="toolbar">
+            </div> : <div className="form-grid">
               <label>{t("detail.altProvider")}
-                <select value={altProvider} onChange={event => setAltProvider(event.target.value)}>
+                <select value={altProvider} onChange={event => { setAltProvider(event.target.value); setAltSettings({}); }}>
                   {["mock", "ollama", "openai_compatible"].map(provider => <option key={provider} value={provider}>{provider}</option>)}
                 </select>
               </label>
-              <label className="search">{t("detail.altModel")}
+              <label>{t("detail.altModel")}
                 <input className="input" value={altModel} placeholder={altProvider === "mock" ? t("detail.altModelPlaceholderMock") : t("detail.altModelPlaceholderOther")}
                   onChange={event => setAltModel(event.target.value)} />
               </label>
-              <label className="search">{t("newJob.modelVersion")}
+              <label>{t("newJob.modelVersion")}
                 <input className="input" value={altVersion} placeholder="0.01" onChange={event => setAltVersion(event.target.value)} />
               </label>
+              {againFields}
               <button className="btn btn-secondary" type="button" disabled={busy || !altModel.trim()}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim(), model_version: altVersion.trim() }), true)}>
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim(), model_version: altVersion.trim(), settings: againSettings }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
             </div>}
-            <p className="meta">{targets.length ? t("detail.altTargetHint") : t("detail.altModelHint")}</p>
+            <p className="meta">{t("detail.againHint")}</p>
           </details>
         </aside>
 

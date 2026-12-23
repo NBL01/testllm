@@ -158,8 +158,8 @@ def test_config_mode_requires_a_known_target_and_options_list_only_safe_fields(m
 
     options = client.get("/evaluation-jobs/options")
     assert options.json()["targets"] == [
-        {"id": "vllm", "provider": "openai_compatible", "model": "m", "model_version": "0.01"},
-        {"id": "mock", "provider": "mock", "model": "mock-baseline", "model_version": ""}]
+        {"id": "vllm", "provider": "openai_compatible", "model": "m", "model_version": "0.01", "settings": {"system_prompt": ""}},
+        {"id": "mock", "provider": "mock", "model": "mock-baseline", "model_version": "", "settings": {}}]
     assert fake.url not in options.text and "VLLM_KEY" not in options.text and KEY not in options.text
 
 
@@ -241,7 +241,7 @@ def test_old_evaluation_jobs_table_opens_and_reads_seed_42(tmp_path):
                  "'default',0,128,30,1,?,?,'v1')", [now, now])
     conn.close()
     job = get_evaluation_job("old")
-    assert (job.seed, job.top_p, job.target_id) == (42, None, None)
+    assert (job.seed, job.top_p, job.target_id, job.settings) == (42, None, None, {})
 
 
 def _run(top_p=None, seed=42) -> dict:

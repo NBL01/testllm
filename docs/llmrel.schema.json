@@ -405,6 +405,30 @@
           "default": null,
           "title": "Api Key Env"
         },
+        "settings": {
+          "description": "Values a job may change, with their defaults. They are saved with every job, so never put a key here. Model servers take system_prompt; http fills {{name}} slots in the body; a python function gets options['settings'].",
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_]{0,63}$": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "maxLength": 100000,
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "title": "Settings",
+          "type": "object"
+        },
         "http": {
           "anyOf": [
             {

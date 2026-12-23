@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from llm_reliability_analytics.analytics.comparison import eligibility
 from llm_reliability_analytics.analytics.recommendation import recommend
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
-from llm_reliability_analytics.models.config import Provider
+from llm_reliability_analytics.models.config import Provider, Settings
 from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJob,
     EvaluationJobCreate,
@@ -45,6 +45,7 @@ class StudyCandidate(BaseModel):
     provider: Provider | None = None
     model_name: str | None = None
     model_version: str = ""
+    settings: Settings | None = None
 
 
 class StudyCreate(EvaluationJobCreate):
@@ -123,16 +124,16 @@ def create_study(payload: StudyCreate) -> Study:
     for item in resolved:
         _validate_job_create_payload(item)
     if len({(item.target_id, item.provider, item.model_name, item.model_version) for item in resolved}) != len(resolved):
-        raise ValueError("Candidates must differ in target, model or version label.")
+        raise ValueError("Candidates must differ in target, model or version label; name each group of settings with its own label.")
     if len({item.provider == "mock" for item in resolved}) > 1:
         raise ValueError("Mock and real candidates cannot be compared in one study.")
 
     study_id = str(uuid4())
     first = create_job(_candidate_payload(payload, payload.candidates[0]), study_id=study_id)
-    for candidate in payload.candidates[1:]:
+    for candidate, item in zip(payload.candidates[1:], resolved[1:]):
         # "n/a" keeps an unlabelled built-in model from inheriting the first candidate's label.
         version = candidate.model_version or ("" if candidate.target_id else "n/a")
-        duplicate_job(first.job_id, candidate.provider, candidate.model_name, version, candidate.target_id, study_id)
+        duplicate_job(first.job_id, candidate.provider, candidate.model_name, version, candidate.target_id, study_id, item.settings)
     return get_study(study_id)
 
 

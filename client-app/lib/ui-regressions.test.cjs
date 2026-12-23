@@ -83,7 +83,7 @@ test('detail renders backend unique_test_cases and latency source count dictiona
   assert.match(html, /observed: 2/);
   assert.match(html, /Scope is limited to dataset oracle checks/);
   assert.match(html, /2x repeat · temp 0 · 128 tokens/);
-  assert.match(html, /Run the same evaluation with another model/);
+  assert.match(html, /Run it again with a change/);
   assert.match(html, />Create Comparable Draft<\/button>/);
   assert.match(html, /pass\^2<\/div><div class="kpi-value">50.0%/);
   assert.match(html, /pass@2<\/div><div class="kpi-value">100.0%/);
@@ -467,22 +467,23 @@ test('compare fetches jobs beyond 200 with getJob and warns on missing/unknown i
 
 const configOptions = {
   providers: ['mock'], evaluation_modes: ['regression'], oracle_profiles: ['default'],
-  models_by_provider: { mock: ['mock-baseline'] },
+  models_by_provider: { mock: ['mock-baseline'] }, settings_by_provider: { mock: {} },
   datasets: [{ id: 'curated', label: 'Curated', input_path: 'data/raw/curated_realistic_v1.jsonl', dataset_version: 'v1', evaluation_mode: 'regression' }],
-  targets: [{ id: 'baseline', provider: 'mock', model: 'mock-baseline', model_version: '' },
-    { id: 'vllm', provider: 'openai_compatible', model: 'qwen', model_version: '0.02' }],
+  targets: [{ id: 'baseline', provider: 'mock', model: 'mock-baseline', model_version: '', settings: {} },
+    { id: 'vllm', provider: 'openai_compatible', model: 'qwen', model_version: '0.02', settings: { system_prompt: '' } }],
   defaults: { temperature: 0.3, max_output_tokens: 64, repeat_count: 2, timeout_seconds: 45, seed: 42, top_p: null }
 };
 
 test('detail with configured targets shows the job target and offers another target, not provider/model', () => {
   const html = renderDetail(report, {}, { target_id: 'baseline' }, configOptions);
   assert.match(html, /mock \/ <code>mock-baseline<\/code> · target <code>baseline<\/code>/);
-  assert.match(html, /Run the same evaluation with another target/);
+  assert.match(html, /Run it again with a change/);
   assert.match(html, /<option value="vllm" selected="">vllm — openai_compatible \/ qwen · 0\.02<\/option>/);
   assert.match(html, /Model version \(optional\)<input class="input" placeholder="0\.01"/);
-  assert.doesNotMatch(html, /another model|e\.g\. llama3/);
+  assert.match(html, /System prompt<textarea/);
+  assert.doesNotMatch(html, /e\.g\. llama3/);
   const builtIn = renderDetail(report);
-  assert.match(builtIn, /Run the same evaluation with another model/);
+  assert.match(builtIn, /Run it again with a change/);
   assert.doesNotMatch(builtIn, /· target </);
 });
 

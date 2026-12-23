@@ -25,6 +25,7 @@ class OllamaLLMClient(BaseLLMClient):
     timeout_seconds: float = 30.0
     base_url: str = "http://127.0.0.1:11434"
     top_p: float | None = None
+    system_prompt: str = ""
 
     def generate(self, prompt: str) -> str:
         return self.generate_with_metadata(prompt).text
@@ -43,6 +44,9 @@ class OllamaLLMClient(BaseLLMClient):
             payload["options"]["seed"] = seed
         if self.top_p is not None:
             payload["options"]["top_p"] = float(self.top_p)
+
+        if self.system_prompt:  # an empty one would not switch off a prompt built into the model
+            payload["system"] = self.system_prompt
 
         self.last_response = None
         try:

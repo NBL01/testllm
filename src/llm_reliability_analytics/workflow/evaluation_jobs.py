@@ -21,7 +21,7 @@ from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
-from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
+from llm_reliability_analytics.models.config import Provider, RunConfig, Settings, TargetConfig, accepted_settings, resolve_settings
 from llm_reliability_analytics.models.domain import TestCase, TestResult, TestRun
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
@@ -233,7 +233,7 @@ def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
     if config is None or target is None:
         if payload.provider in {"http", "python"}:
             raise ValueError(f"provider {payload.provider} is only available through a configured target; pass target_id.")
-        return payload
+        return payload.model_copy(update={"settings": resolve_settings(accepted_settings(payload.provider), payload.settings)})
     if target.provider == "openai_compatible":
         resolve_endpoint(target)  # fails early on a missing key; the resolved key is discarded
     elif target.provider == "http":
@@ -242,7 +242,8 @@ def _apply_target(payload: EvaluationJobCreate) -> EvaluationJobCreate:
         build_python_client(target)  # fails early on a wrong module or function name
     defaults = {name: value for name, value in config.defaults.job_fields().items() if name not in payload.model_fields_set}
     return payload.model_copy(update={**defaults, "provider": target.provider, "model_name": target.model,
-                                      "model_version": payload.model_version or target.model_version})
+                                      "model_version": payload.model_version or target.model_version,
+                                      "settings": resolve_settings(target.accepted_settings(), payload.settings)})
 
 
 class TargetCheckResult(BaseModel):
@@ -270,15 +271,16 @@ def _redact(value: Any, secret: str) -> Any:
     return value
 
 
-def check_target(target_id: str, prompt: str) -> TargetCheckResult:
-    """One prompt through a configured target with the config defaults; nothing is stored."""
+def check_target(target_id: str, prompt: str, settings: Settings | None = None) -> TargetCheckResult:
+    """One prompt through a configured target with the config defaults and these settings; nothing is stored."""
     config, target = _resolve_target(target_id)
     assert config is not None and target is not None  # an id either resolves or raises
     defaults = config.defaults
     client = build_llm_client(
         provider=target.provider, run_mode=_execution_target(target.provider)[1], model_name=target.model,
         temperature=defaults.temperature, max_output_tokens=defaults.max_tokens, timeout_seconds=defaults.timeout,
-        seed=defaults.seed, top_p=defaults.top_p, target=target)
+        seed=defaults.seed, top_p=defaults.top_p, target=target,
+        settings=resolve_settings(target.accepted_settings(), settings or {}))
     error: Exception | None = None
     start = time.perf_counter()
     try:
@@ -352,9 +354,10 @@ def create_job_run(job: EvaluationJob, *, metadata: dict[str, Any] | None = None
 
 
 def duplicate_job(job_id: str, provider: str | None = None, model_name: str | None = None,
-                  model_version: str | None = None, target_id: str | None = None, study_id: str | None = None) -> EvaluationJob:
+                  model_version: str | None = None, target_id: str | None = None, study_id: str | None = None,
+                  settings: Settings | None = None) -> EvaluationJob:
     """Copy a job's frozen snapshot and settings into a new draft; optionally swap only the model
-    (or, with a config loaded, the target), which keeps the pair comparable by construction."""
+    (or, with a config loaded, the target) or some settings, which keeps the pair comparable by construction."""
     source = get_job(job_id)
     model_name = (model_name or "").strip()
     if target_id is not None and (provider or model_name):
@@ -363,6 +366,8 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
     if new_provider != source.provider and not model_name:
         raise ValueError("model_name is required when changing the provider.")
     keep_target = not (provider or model_name)
+    kept = {} if target_id is not None else source.settings if keep_target else {
+        name: value for name, value in source.settings.items() if name in accepted_settings(new_provider)}
     payload = EvaluationJobCreate(
         input_path=source.input_path,
         provider=cast(Provider, new_provider),
@@ -371,6 +376,7 @@ def duplicate_job(job_id: str, provider: str | None = None, model_name: str | No
         target_id=target_id if target_id is not None else (source.target_id if keep_target else None),
         seed=source.seed,
         top_p=source.top_p,
+        settings={**kept, **(settings or {})},
         dataset_version=source.dataset_version,
         evaluation_mode=cast(
             Literal["regression", "exploratory", "adversarial", "trace_replay"],
@@ -519,6 +525,7 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
             seed=refreshed.seed,
             top_p=refreshed.top_p,
             target=target,
+            settings=refreshed.settings,
             on_attempt=_track_progress(job_id),
         )
     except Exception as exc:  # noqa: BLE001 - persist failure before bubbling error

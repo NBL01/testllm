@@ -29,6 +29,25 @@ def json_object(value: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def run_differences(baseline: dict, candidate: dict) -> list[dict[str, Any]]:
+    """What is recorded as different between the two tested systems; the measured change is about these."""
+    known, servers = [], []
+    for run in (baseline, candidate):
+        metadata = json_object(run["metadata"])
+        configuration = json_object(metadata.get("configuration"))
+        known.append({"target_id": configuration.get("target_id"), **{name: run.get(name) for name in ("provider", "model_name", "model_version")},
+                      **{f"settings.{name}": value for name, value in json_object(configuration.get("settings")).items()}})
+        servers.append(json_object(metadata.get("fingerprint")))
+    before, after = known
+    # An older run has no settings, and an unset one is empty text: neither sent anything.
+    pairs = {name: (before.get(name, ""), after.get(name, "")) for name in {**before, **after}}
+    if before["target_id"] == after["target_id"]:
+        # What a server says about itself counts only when both runs could read it.
+        pairs |= {name: (servers[0][name], servers[1][name])
+                  for name in ("server_version", "quantization", "digest", "response_model", "target_sha256") if name in servers[0] and name in servers[1]}
+    return [{"name": name, "baseline": old, "candidate": new} for name, (old, new) in pairs.items() if old != new]
+
+
 def eligibility(runs: dict[str, dict], results: dict[str, list[TestResult]]) -> dict[str, Any]:
     issues: list[str] = []
     if any(run["status"] != "completed" for run in runs.values()):

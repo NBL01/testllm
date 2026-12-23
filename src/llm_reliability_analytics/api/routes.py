@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.i18n import resolve_locale
-from llm_reliability_analytics.models.config import Provider
+from llm_reliability_analytics.models.config import Provider, Settings
 from llm_reliability_analytics.runner.llm_client import (
     LLMModelNotFoundError,
     LLMRequestError,
@@ -198,12 +198,14 @@ def start_study_endpoint(study_id: str) -> Study:
 
 class TargetCheckRequest(BaseModel):
     prompt: str = Field(default="Reply with the single word OK.", min_length=1, max_length=4000)
+    settings: Settings = Field(default_factory=dict)
 
 
 @router.post("/targets/{target_id}/check", response_model=TargetCheckResult)
 def check_target_endpoint(target_id: str, request: TargetCheckRequest | None = None) -> TargetCheckResult:
     try:
-        return check_target(target_id, (request or TargetCheckRequest()).prompt)
+        request = request or TargetCheckRequest()
+        return check_target(target_id, request.prompt, request.settings)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -217,11 +219,12 @@ def create_evaluation_job_endpoint(request: EvaluationJobCreate) -> EvaluationJo
 
 
 class EvaluationJobDuplicateRequest(BaseModel):
-    """Optional model swap; everything else, including the frozen dataset, is copied."""
+    """Optional model or settings swap; everything else, including the frozen dataset, is copied."""
     provider: Provider | None = None
     model_name: str | None = None
     model_version: str | None = None
     target_id: str | None = None
+    settings: Settings | None = None
 
 
 @router.post("/evaluation-jobs/{job_id}/duplicate", response_model=EvaluationJob, status_code=201)
@@ -230,7 +233,8 @@ def duplicate_evaluation_job_endpoint(job_id: str, request: EvaluationJobDuplica
         return duplicate_job(job_id, provider=request.provider if request else None,
                              model_name=request.model_name if request else None,
                              model_version=request.model_version if request else None,
-                             target_id=request.target_id if request else None)
+                             target_id=request.target_id if request else None,
+                             settings=request.settings if request else None)
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

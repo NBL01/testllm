@@ -126,7 +126,7 @@ def probe_fingerprint(client: BaseLLMClient, target: TargetConfig | None) -> dic
     native = {name: value for name, value in native.items() if value is not None}
     facts = {**listed, **native, "model_as_sent": model, "weak": not native}
     if target is not None:
-        definition = json.dumps(target.model_dump(mode="json", exclude={"id", "model_version", "recorder_upstream", "telemetry_wait"}), sort_keys=True, separators=(",", ":"))
+        definition = json.dumps(target.model_dump(mode="json", exclude={"id", "model_version", "settings", "recorder_upstream", "telemetry_wait"}), sort_keys=True, separators=(",", ":"))
         facts["target_sha256"] = hashlib.sha256(definition.encode()).hexdigest()
     if probe.errors:
         facts["probe_errors"] = probe.errors

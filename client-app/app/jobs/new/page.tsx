@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkTarget, createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
-import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
+import type { JobOptionsResponse, ModelsResponse, SettingValues } from "@/lib/types";
 import { MAX_OUTPUT_TOKENS, MAX_TIMEOUT_SECONDS, validateJobNumbers } from "@/lib/jobForm";
 import { formatTarget, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { CheckOutcome, toUiError, type TargetCheck, type UiError } from "@/app/TargetCheck";
 import { Notice, PageHeader } from "@/app/ui";
+import { SettingsFields } from "@/app/Settings";
 
 type Provider = "mock" | "ollama" | "local" | "openai_compatible";
 type EvaluationMode = "regression" | "exploratory" | "adversarial" | "trace_replay";
@@ -92,10 +93,12 @@ export default function NewJobPage() {
   const [apiError, setApiError] = useState<UiError | null>(null);
   const [successJobId, setSuccessJobId] = useState<string>("");
   const [targetId, setTargetId] = useState("");
+  const [settingEdits, setSettingEdits] = useState<SettingValues>({});
   const [targetCheck, setTargetCheck] = useState<TargetCheck | null>(null);
   const checkSequence = useRef(0);
   const targets = options?.targets ?? [];
   const configMode = targets.length > 0;
+  const settings = { ...(configMode ? targets.find(target => target.id === targetId)?.settings : options?.settings_by_provider?.[state.provider]), ...settingEdits };
   const selectedDataset = options?.datasets.find(dataset => dataset.id === datasetPreset);
   const effectiveDataset = datasetSource === "preset" ? selectedDataset : {
     input_path: state.input_path.trim(), dataset_version: state.dataset_version.trim() || null,
@@ -226,10 +229,15 @@ export default function NewJobPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.provider, modelChoices.join("|")]);
 
-  function selectTarget(nextTarget: string) {
+  function dropCheck() {
     checkSequence.current += 1;
-    setTargetId(nextTarget);
     setTargetCheck(null);
+  }
+
+  function selectTarget(nextTarget: string) {
+    dropCheck();
+    setTargetId(nextTarget);
+    setSettingEdits({});
   }
 
   async function testConnection() {
@@ -238,7 +246,7 @@ export default function NewJobPage() {
     setTargetCheck({ targetId: checked });
     let outcome: TargetCheck;
     try {
-      outcome = { targetId: checked, result: await checkTarget(checked) };
+      outcome = { targetId: checked, result: await checkTarget(checked, { settings }) };
     } catch (error) {
       outcome = { targetId: checked, error: toUiError(error, t) };
     }
@@ -274,6 +282,7 @@ export default function NewJobPage() {
         model_name: state.model_name.trim(),
         model_version: state.model_version.trim(),
         oracle_profile: "default",
+        settings,
         limit: state.limit > 0 ? state.limit : null
       };
       if (configMode) {
@@ -371,6 +380,7 @@ export default function NewJobPage() {
                 onChange={(event) => {
                   const provider = event.target.value as Provider;
                   setState((prev) => ({ ...prev, provider }));
+                  setSettingEdits({});
                 }}
               >
                 {(options?.providers || ["mock", "ollama", "local"]).map((provider) => (
@@ -424,6 +434,7 @@ export default function NewJobPage() {
                 )}
               </select>
             </label>
+            <SettingsFields values={settings} onChange={(name, value) => { dropCheck(); setSettingEdits(edits => ({ ...edits, [name]: value })); }} />
           </div>
           {configMode && shownCheck && <CheckOutcome check={shownCheck} locale={locale} t={t} />}
           {!configMode && freeTextModel && <p className="meta">

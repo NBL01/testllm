@@ -10,6 +10,7 @@ import { translateCompareIssue, type Locale, type TranslationKey } from "@/lib/i
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
 import { Interval, IntervalAxis, PageHeader, VerdictBanner } from "@/app/ui";
+import { SettingText, useSettingLabel } from "@/app/Settings";
 import type { CaseChange, EvaluationJob, MetricsReport, RunComparison, StatisticalSignificance } from "@/lib/types";
 
 type Outcome = { comparable: true; data: RunComparison } | { comparable: false; issues: string[] };
@@ -109,6 +110,24 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
       </div>}
     </div>
   </>;
+}
+
+function Changed({ differences }: { differences: RunComparison["differences"] }) {
+  const { t } = useLocale();
+  const settingLabel = useSettingLabel();
+  return <div>
+    <h3 className="section-title">{t("compare.changed")}</h3>
+    {differences.length ? <div className="table-wrap"><table>
+      <thead><tr><th /><th>{t("compare.baseline")}</th><th>{t("compare.candidate")}</th></tr></thead>
+      <tbody>{differences.map(({ name, baseline, candidate }) => {
+        const cut = (value: unknown) => name === "digest" || name === "target_sha256" ? String(value).slice(0, 12) : value;
+        return <tr key={name}>
+          <td>{name.startsWith("settings.") ? settingLabel(name.slice("settings.".length)) : t(`compare.changed.${name}` as TranslationKey)}</td>
+          <td><SettingText value={cut(baseline)} /></td><td><SettingText value={cut(candidate)} /></td>
+        </tr>;
+      })}</tbody>
+    </table></div> : <p className="meta">{t("compare.changedNothing")}</p>}
+  </div>;
 }
 
 function show(value: number | null | undefined, kind: MetricRow["kind"], locale: Locale, naUpper: string): string {
@@ -308,6 +327,7 @@ function Compare() {
         </div>}
         {result && <>
           <Answer result={result} baseline={baseline!} candidate={candidate!} />
+          <Changed differences={result.differences} />
           <div>
           <h3 className="section-title">{t("compare.allMetrics")} <span className="meta">{t("compare.comparable")}</span></h3>
           <div className="table-wrap">

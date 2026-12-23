@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from llm_reliability_analytics.models.config import TargetConfig
+from llm_reliability_analytics.models.config import SYSTEM_PROMPT, Settings, TargetConfig
 from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.llm_client import (
     DEFAULT_LOCAL_MODEL,
@@ -30,16 +30,18 @@ def build_llm_client(
     failure_rate: float = 0.0,
     top_p: float | None = None,
     target: TargetConfig | None = None,
+    settings: Settings | None = None,
 ) -> BaseLLMClient:
+    settings = settings or {}
     if provider == "http":
         if target is None or target.http is None:
             raise ValueError("provider http needs its configured target.")
-        return _recorded(build_http_client(target, timeout_seconds), target, timeout_seconds)
+        return _recorded(build_http_client(target, timeout_seconds, settings), target, timeout_seconds)
 
     if provider == "python":
         if target is None:
             raise ValueError("provider python needs its configured target.")
-        options = {"temperature": temperature, "max_tokens": max_output_tokens, "top_p": top_p, "timeout": timeout_seconds}
+        options = {"temperature": temperature, "max_tokens": max_output_tokens, "top_p": top_p, "timeout": timeout_seconds, "settings": settings}
         return _recorded(build_python_client(target, options, timeout_seconds), target, timeout_seconds)
 
     execution_mode = resolve_execution_mode(provider=provider, mode=run_mode)
@@ -54,6 +56,7 @@ def build_llm_client(
             max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds,
             top_p=top_p,
+            system_prompt=str(settings.get(SYSTEM_PROMPT, "")),
             **(resolve_endpoint(target) if target is not None else {}),
         )
 
@@ -65,6 +68,7 @@ def build_llm_client(
             max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds,
             top_p=top_p,
+            system_prompt=str(settings.get(SYSTEM_PROMPT, "")),
         )
 
     if model_name == "mock-noisy":

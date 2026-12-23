@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, localize, normalize_locale
+from llm_reliability_analytics.models.config import Settings, accepted_settings
 from llm_reliability_analytics.models.domain import EvaluationMode, OracleType
 from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, RECOMMENDED_OLLAMA_MODELS
 from llm_reliability_analytics.runner.openai_compatible_client import configured_base_url
@@ -51,11 +52,13 @@ class TargetOption(BaseModel):
     provider: str
     model: str
     model_version: str
+    settings: Settings = Field(description="What a job on this target may change, with the defaults.")
 
 
 class EvaluationJobOptionsResponse(BaseModel):
     providers: list[str]
     models_by_provider: dict[str, list[str]]
+    settings_by_provider: dict[str, Settings]
     datasets: list[DatasetOption]
     oracle_profiles: list[str]
     oracle_types: list[str]
@@ -82,6 +85,7 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
     return EvaluationJobOptionsResponse(
         providers=providers,
         models_by_provider=models_by_provider,
+        settings_by_provider={provider: accepted_settings(provider) for provider in providers},
         datasets=[
             DatasetOption(
                 id="curated_realistic_v2",
@@ -132,7 +136,7 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,
         openai_compatible_base_url=configured_base_url(),
-        targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version)
+        targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version, settings=t.accepted_settings())
                  for t in config.targets] if config else [],
         defaults=config.defaults.job_fields() if config else None,
         locale=active_locale,

@@ -86,6 +86,7 @@ def append_job_context(
         for key, label in fields:
             value = values.get(key)
             lines.append(f"- {label}: {_markdown_text(value) if value is not None and value != '' else 'не указано'}")
+        lines += _setting_lines(values, "Настройка")
         lines.append("- Семантика профиля оракула: оценка определяется датасетом по типу оракула и input_config каждого кейса; "
                      "профиль задачи — это метка, а не переопределение оценки.")
         return "\n".join(lines) + "\n"
@@ -104,9 +105,14 @@ def append_job_context(
     for key, label in fields:
         value = values.get(key)
         lines.append(f"- {label}: {_markdown_text(value) if value is not None and value != '' else 'not recorded'}")
+    lines += _setting_lines(values, "Setting")
     lines.append("- Oracle Profile Semantics: scoring is dataset-defined by each case's oracle type and input_config; "
                  "the job profile is a label, not a scoring override.")
     return "\n".join(lines) + "\n"
+
+
+def _setting_lines(values: Mapping[str, Any], label: str) -> list[str]:
+    return [f"- {label} `{name}`: {_markdown_text(value)}" for name, value in (values.get("settings") or {}).items() if value != ""]
 
 
 def _markdown_text(value: Any) -> str:

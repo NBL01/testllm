@@ -73,7 +73,7 @@ test('comparable draft duplicates job with another model and opens comparison wi
   await page.goto(`/jobs/detail/?id=${sourceJob.job_id}`);
   await expect(page.getByText('completed', { exact: true })).toBeVisible();
 
-  const details = page.locator('details.notes', { hasText: 'Run the same evaluation with another model' });
+  const details = page.locator('details.notes', { hasText: 'Run it again with a change' });
   await details.locator('summary').click();
   await details.getByLabel('Provider').selectOption('mock');
   await details.getByLabel('Model', { exact: true }).fill('mock-baseline');

@@ -11,17 +11,20 @@ targets:
   #   model_version: "0.01"
   #   base_url: http://gpu-box:8000/v1
   #   api_key_env: VLLM_API_KEY
+  #   settings: {system_prompt: "You are a support assistant. Answer briefly."}   # the default; a job can use another one
   # A system behind your own HTTP API. Quote the slots ("{{prompt}}", "{{seed}}"); a lone "{{seed}}" is sent as a number, and no slot means no seed.
+  # Every other slot is a setting with a default: a job can change it, its value is saved with the job, and Compare shows the change.
   # Secrets are env-var NAMES. For an internal host that a proxy cannot reach, set NO_PROXY. A failed 429/502/503/504 or dropped connection is re-sent twice.
   # - id: support-rag
   #   provider: http
   #   model: support-rag          # label of the system under test; never sent
   #   model_version: "0.01"
+  #   settings: {top_k: 5, rerank: true}
   #   http:
   #     url: https://rag.internal.example/api/v1/ask
   #     method: POST              # POST (default), PUT or PATCH
   #     headers: {X-Tenant: support}
-  #     body: {question: "{{prompt}}", top_k: 5, seed: "{{seed}}"}
+  #     body: {question: "{{prompt}}", top_k: "{{top_k}}", rerank: "{{rerank}}", seed: "{{seed}}"}
   #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional
   #     auth: {type: bearer, token_env: RAG_API_TOKEN}    # or {type: api_key, header: X-API-Key, token_env: ...} or {type: basic, username_env: ..., password_env: ...}
   #     ca_bundle: /etc/llmrel/corp-root-ca.pem           # replaces the default trust store for this target
@@ -34,7 +37,7 @@ targets:
   # - id: support-agent
   #   provider: python
   #   model: support-agent        # label of the system under test
-  #   python: {callable: "my_adapter:answer", path: .}   # my_adapter.py next to this file; def answer(prompt, options)
+  #   python: {callable: "my_adapter:answer", path: .}   # my_adapter.py next to this file; def answer(prompt, options); options["settings"] holds the settings
 defaults:
   temperature: 0
   max_tokens: 512              # models that reason before they answer need thousands

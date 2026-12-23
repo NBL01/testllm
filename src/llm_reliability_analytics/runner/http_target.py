@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from llm_reliability_analytics.models.config import HttpTarget, TargetConfig
+from llm_reliability_analytics.models.config import HttpTarget, Settings, TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     BaseLLMClient,
     LLMAuthenticationError,
@@ -27,7 +27,7 @@ from llm_reliability_analytics.runner.resend import BUSY_STATUS, RESENDS, send
 
 SNIPPET = 300
 MAX_BODY_BYTES = 1_048_576
-_SLOT = re.compile(r"\{\{(prompt|seed)\}\}")
+_SLOT = re.compile(r"\{\{(\w+)\}\}")
 _STEP = re.compile(r"\[(\d+)\]|([^.\[\]$\s]+)")
 
 
@@ -65,11 +65,15 @@ def _ssl_context(target_id: str, http: HttpTarget) -> ssl.SSLContext | bool:
     return context
 
 
-def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0) -> HttpTargetClient:
+def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0, settings: Settings | None = None) -> HttpTargetClient:
     """Reads the env-var secrets and TLS files now, so a missing one fails before any request."""
     http = target.http
     if http is None:
         raise ValueError(f"targets.{target.id}.http: required for provider http")
+    settings = target.settings if settings is None else settings
+    if settings.keys() != http.setting_slots():
+        raise ValueError(f"targets.{target.id}.http.body has the slots {sorted(http.setting_slots())}, but the job has the settings "
+                         f"{sorted(settings)}; the target changed, so create a new job.")
     auth, headers, secrets = http.auth, {}, []
     key_source = f"targets.{target.id}.http.auth"
     if auth is not None and auth.type == "basic":
@@ -87,7 +91,7 @@ def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0) -> Ht
         key_source = f"{auth.token_env} ({key_source}.token_env)"
     return HttpTargetClient(
         target_id=target.id, model_name=target.model, http=http, timeout_seconds=timeout_seconds, key_source=key_source,
-        auth_headers=headers, secrets=sorted(secrets, key=len, reverse=True), verify=_ssl_context(target.id, http))
+        settings=settings, auth_headers=headers, secrets=sorted(secrets, key=len, reverse=True), verify=_ssl_context(target.id, http))
 
 
 def _render(node: Any, values: dict[str, Any]) -> Any:
@@ -168,6 +172,7 @@ class HttpTargetClient(BaseLLMClient):
     http: HttpTarget
     timeout_seconds: float
     key_source: str
+    settings: Settings
     auth_headers: dict[str, str] = field(repr=False)
     secrets: list[str] = field(repr=False)
     verify: ssl.SSLContext | bool = field(repr=False)
@@ -192,7 +197,7 @@ class HttpTargetClient(BaseLLMClient):
 
     def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         url, timeout = self.http.url, self.timeout_seconds
-        body = _render(self.http.body, {"prompt": prompt, "seed": seed})
+        body = _render(self.http.body, {**self.settings, "prompt": prompt, "seed": seed})
         headers = {**self.http.headers, **self.auth_headers}
         try:
             with httpx.Client(timeout=timeout, verify=self.verify) as client:

@@ -357,10 +357,10 @@ def test_the_payload_cannot_redirect_the_call_and_provider_http_needs_a_config(m
         decoy.close()
 
 
-def test_options_list_the_target_by_four_safe_fields(monkeypatch, tmp_path, fake):
+def test_options_list_the_target_by_safe_fields_only(monkeypatch, tmp_path, fake):
     setup(monkeypatch, tmp_path, fake.url)
     options = TestClient(app).get("/evaluation-jobs/options")
-    assert options.json()["targets"][0] == {"id": "rag", "provider": "http", "model": "support-rag", "model_version": "0.01"}
+    assert options.json()["targets"][0] == {"id": "rag", "provider": "http", "model": "support-rag", "model_version": "0.01", "settings": {}}
     assert "http" not in options.json()["providers"]
     for hidden in (fake.url, "RAG_TOKEN", TOKEN, "X-Tenant", "/ask"):
         assert hidden not in options.text
@@ -425,7 +425,7 @@ def test_a_success_body_is_scrubbed_before_extraction(fake):
     ({"headers": {"X-Api-Key": "KEYVALUE"}}, "targets.0.http.headers", "looks like a credential", "KEYVALUE"),
     ({"headers": {"X-Note": "café"}}, "targets.0.http.headers", "printable ASCII", None),
     ({"body": {"question": "no slot"}}, "targets.0.http.body", "must contain a {{prompt}} slot", None),
-    ({"body": {"question": "{{prompt}} {{user}}"}}, "targets.0.http.body", "unknown slot {{user}}", None),
+    ({"body": {"question": "{{prompt}} {{user}}"}}, "targets.0.http", "body: unknown slot {{user}}", None),
     ({"ca_bundle": "certs/ca.pem"}, "targets.0.http.ca_bundle", "must be an absolute path", None),
     ({"client_key": "/etc/client.key"}, "targets.0.http", "client_key needs client_cert", None),
     ({"auth": {"type": "bearer", "token_env": "T", "header": "X-A"}}, "targets.0.http.auth", "type bearer takes exactly: token_env", None),

@@ -6,9 +6,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createStudy, getJobOptions, getStudy, listStudies, startStudy } from "@/lib/api";
 import { formatConfidenceInterval, formatDate, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import type { TranslationKey } from "@/lib/i18n";
-import type { Study, StudyRanking } from "@/lib/types";
+import type { SettingValues, Study, StudyRanking } from "@/lib/types";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
+import { SettingsFields } from "@/app/Settings";
 import { Interval, IntervalAxis, JobStatus, Meter, PageHeader, VerdictBanner } from "@/app/ui";
 
 const VERDICTS: Record<string, [tone: "good" | "neutral" | "warn", title: TranslationKey, text: TranslationKey]> = {
@@ -20,6 +21,8 @@ const STANDING_KEYS: Record<StudyRanking["standing"], TranslationKey> = {
   leader: "advisor.standing.leader", similar: "advisor.standing.similar",
   worse: "advisor.standing.worse", unresolved: "advisor.standing.unresolved", failed_calls: "advisor.standing.failedCalls"
 };
+
+type Candidate = { key: string; label: string; settings: SettingValues; body: Record<string, unknown> };
 
 const studyHref = (studyId: string) => `/advisor/?id=${encodeURIComponent(studyId)}`;
 
@@ -38,6 +41,7 @@ function StudyForm() {
   const options = useRemoteResource("advisor-options", getJobOptions);
   const studies = useRemoteResource("studies", listStudies);
   const [picked, setPicked] = useState<string[]>([]);
+  const [variants, setVariants] = useState<Candidate[]>([]);
   const [dataset, setDataset] = useState("");
   const [customPath, setCustomPath] = useState("");
   const [repeats, setRepeats] = useState(3);
@@ -47,10 +51,12 @@ function StudyForm() {
   const [error, setError] = useState("");
 
   const targets = options.data?.targets ?? [];
-  const candidates = targets.length
-    ? targets.map(target => ({ key: target.id, label: formatTarget(target), body: { target_id: target.id } as Record<string, string> }))
-    : ["mock", "ollama"].flatMap(provider => (options.data?.models_by_provider[provider] ?? []).map(model => (
-      { key: `${provider}/${model}`, label: `${provider} / ${model}`, body: { provider, model_name: model } as Record<string, string> })));
+  const systems: Candidate[] = targets.length
+    ? targets.map(target => ({ key: target.id, label: formatTarget(target), settings: target.settings, body: { target_id: target.id } }))
+    : ["mock", "ollama"].flatMap(provider => (options.data?.models_by_provider[provider] ?? []).map(model => ({
+      key: `${provider}/${model}`, label: `${provider} / ${model}`, settings: options.data?.settings_by_provider[provider] ?? {}, body: { provider, model_name: model } })));
+  const candidates = [...systems, ...variants];
+  const adjustable = systems.filter(item => Object.keys(item.settings).length);
   const datasets = options.data?.datasets ?? [];
   const preset = datasets.find(item => item.id === dataset) ?? datasets[0];
   const custom = dataset === "custom";
@@ -90,6 +96,10 @@ function StudyForm() {
               {item.label}
             </label>
           ))}</div>
+          {!!adjustable.length && <VariantForm systems={adjustable} onAdd={variant => {
+            setVariants(current => [...current.filter(item => item.key !== variant.key), variant]);
+            setPicked(current => [...current.filter(key => key !== variant.key), variant.key]);
+          }} />}
           <p className="meta">{t(targets.length ? "advisor.candidatesTargets" : "advisor.candidatesBuiltIn")}</p>
         </fieldset>
         <div className="form-grid">
@@ -136,6 +146,35 @@ function StudyForm() {
       </section>
     </main>
   );
+}
+
+function VariantForm({ systems, onAdd }: { systems: Candidate[]; onAdd: (variant: Candidate) => void }) {
+  const { t } = useLocale();
+  const [base, setBase] = useState("");
+  const [label, setLabel] = useState("");
+  const [edits, setEdits] = useState<SettingValues>({});
+  const system = systems.find(item => item.key === base) ?? systems[0];
+  const settings = { ...system.settings, ...edits };
+  const name = label.trim();
+  return <details className="notes">
+    <summary>{t("advisor.variant")}</summary>
+    <div className="form-grid">
+      <label>{t("advisor.variantOf")}
+        <select value={system.key} onChange={event => { setBase(event.target.value); setEdits({}); }}>
+          {systems.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select>
+      </label>
+      <label>{t("advisor.variantLabel")}
+        <input className="input" value={label} placeholder="prompt-2" onChange={event => setLabel(event.target.value)} />
+        <span className="meta">{t("advisor.variantHint")}</span>
+      </label>
+      <SettingsFields values={settings} onChange={(key, value) => setEdits(current => ({ ...current, [key]: value }))} />
+      <div className="btn-row wide"><button className="btn btn-secondary" type="button" disabled={!name} onClick={() => {
+        onAdd({ key: `${system.key}#${name}`, label: `${system.label} · ${name}`, settings, body: { ...system.body, model_version: name, settings } });
+        setLabel("");
+      }}>{t("advisor.variantAdd")}</button></div>
+    </div>
+  </details>;
 }
 
 function StudyView({ studyId }: { studyId: string }) {

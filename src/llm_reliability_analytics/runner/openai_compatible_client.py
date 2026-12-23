@@ -53,6 +53,7 @@ class OpenAICompatibleClient(BaseLLMClient):
     max_output_tokens: int = 128
     timeout_seconds: float = 30.0
     top_p: float | None = None
+    system_prompt: str = ""
     # Base URL and key come only from the server environment or server config, never from request payloads.
     base_url: str = field(default_factory=configured_base_url)
     api_key: str = field(default_factory=lambda: os.getenv(API_KEY_ENV, "").strip(), repr=False)
@@ -68,7 +69,8 @@ class OpenAICompatibleClient(BaseLLMClient):
     def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         request_payload = {
             "model": self.model_name,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [*([{"role": "system", "content": self.system_prompt}] if self.system_prompt else []),
+                         {"role": "user", "content": prompt}],
             "temperature": float(self.temperature),
             "max_tokens": int(self.max_output_tokens),
             "stream": False,

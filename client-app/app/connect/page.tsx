@@ -73,7 +73,7 @@ export default function ConnectPage() {
   async function runCheck() {
     setCheck({ targetId });
     try {
-      setCheck({ targetId, result: await checkTarget(targetId, question.trim() || undefined) });
+      setCheck({ targetId, result: await checkTarget(targetId, { prompt: question.trim() || undefined }) });
     } catch (error) {
       setCheck({ targetId, error: toUiError(error, t) });
     }

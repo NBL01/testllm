@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 Provider = Literal["mock", "ollama", "local", "openai_compatible", "http", "python"]
 Temperature = Annotated[float, Field(ge=0)]
@@ -21,6 +22,19 @@ TopP = Annotated[float, Field(gt=0, le=1)]
 Slug = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
 HeaderName = Annotated[str, Field(pattern=r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")]
+
+
+def _plain_value(value: Any) -> Any:
+    if not isinstance(value, str | bool | int | float) or (isinstance(value, float) and not math.isfinite(value)):
+        raise ValueError("must be text, a number, or true or false")
+    return value
+
+
+SettingValue = Annotated[bool | int | float | Annotated[str, Field(max_length=100_000)], BeforeValidator(_plain_value)]
+Settings = dict[Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")], SettingValue]
+SYSTEM_PROMPT = "system_prompt"
+MODEL_SERVERS = {"ollama", "local", "openai_compatible"}
+CASE_SLOTS = {"prompt", "seed"}
 
 DEFAULT_MAX_TOKENS = 512
 DEFAULT_TIMEOUT_SECONDS = 120.0
@@ -90,6 +104,10 @@ def _strings(node: Any) -> list[str]:
     return []
 
 
+def _slots(body: dict[str, Any]) -> set[str]:
+    return {slot for text in _strings(body) for slot in _SLOT.findall(text)}
+
+
 class HttpTarget(_Section):
     url: str
     method: Literal["POST", "PUT", "PATCH"] = "POST"
@@ -124,13 +142,12 @@ class HttpTarget(_Section):
             json.dumps(value, allow_nan=False)
         except (TypeError, ValueError):
             raise ValueError("must hold only JSON values (quote dates and special numbers)") from None
-        slots = [slot for text in _strings(value) for slot in _SLOT.findall(text)]
-        for slot in slots:
-            if slot not in {"prompt", "seed"}:
-                raise ValueError(f"unknown slot {{{{{slot}}}}}; only {{{{prompt}}}} and {{{{seed}}}} exist")
-        if "prompt" not in slots:
+        if "prompt" not in _slots(value):
             raise ValueError("must contain a {{prompt}} slot in a string value")
         return value
+
+    def setting_slots(self) -> set[str]:
+        return _slots(self.body) - CASE_SLOTS
 
     @field_validator("ca_bundle", "client_cert", "client_key")
     @classmethod
@@ -160,6 +177,9 @@ class TargetConfig(_Section):
     model_version: str = ""
     base_url: str | None = None
     api_key_env: EnvName | None = None
+    settings: Settings = Field(
+        default_factory=dict, description="Values a job may change, with their defaults. They are saved with every job, so never put a key here. "
+        "Model servers take system_prompt; http fills {{name}} slots in the body; a python function gets options['settings'].")
     http: HttpTarget | None = Field(default=None, validate_default=True)
     python: PythonTarget | None = Field(default=None, validate_default=True)
     recorder_upstream: str | None = Field(
@@ -173,6 +193,18 @@ class TargetConfig(_Section):
     def _endpoint_only_for_openai_compatible(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is not None and info.data.get("provider", "openai_compatible") != "openai_compatible":
             raise ValueError(f"{info.field_name} is only valid for provider openai_compatible")
+        return value
+
+    @field_validator("settings")
+    @classmethod
+    def _settings_reach_the_target(cls, value: Settings, info: ValidationInfo) -> Settings:
+        provider = info.data.get("provider")
+        if provider == "mock" and value:
+            raise ValueError("provider mock takes no settings")
+        if provider in MODEL_SERVERS:
+            resolve_settings({SYSTEM_PROMPT: ""}, value)
+        if reserved := CASE_SLOTS & value.keys():
+            raise ValueError(f"{', '.join(sorted(reserved))} comes from the test case; use another name")
         return value
 
     @field_validator("recorder_upstream", "telemetry_wait")
@@ -195,7 +227,35 @@ class TargetConfig(_Section):
             raise ValueError(f"required for provider {block}")
         if provider not in (None, block) and value is not None:
             raise ValueError(f"{block} is only valid for provider {block}")
+        if isinstance(value, HttpTarget) and "settings" in info.data:
+            slots, declared = value.setting_slots(), info.data["settings"].keys()
+            if unknown := slots - declared:
+                raise ValueError(f"body: unknown slot {{{{{min(unknown)}}}}}; besides {{{{prompt}}}} and {{{{seed}}}} a slot needs a default under settings")
+            if unused := declared - slots:
+                raise ValueError(f"body: setting {min(unused)} has no {{{{{min(unused)}}}}} slot, so it would change nothing")
         return value
+
+    def accepted_settings(self) -> Settings:
+        return accepted_settings(self.provider, self.settings)
+
+
+def accepted_settings(provider: str, declared: Settings | None = None) -> Settings:
+    """Every setting a job may change, with the value it has when the job does not."""
+    return {**({SYSTEM_PROMPT: ""} if provider in MODEL_SERVERS else {}), **(declared or {})}
+
+
+def _kind(value: SettingValue) -> str:
+    return "true or false" if isinstance(value, bool) else "text" if isinstance(value, str) else "a number"
+
+
+def resolve_settings(accepted: Settings, given: Settings) -> Settings:
+    """The full settings of one job: what it was given on top of the accepted defaults."""
+    for name, value in given.items():
+        if name not in accepted:
+            raise ValueError(f"unknown setting {name}; available: {', '.join(accepted) or 'none'}")
+        if _kind(value) != _kind(accepted[name]):
+            raise ValueError(f"setting {name} must be {_kind(accepted[name])}")
+    return {**accepted, **given}
 
 
 class Defaults(_Section):
