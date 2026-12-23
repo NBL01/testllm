@@ -17,6 +17,8 @@ import type {
   Study,
   StudySummary,
   TargetCheckResult,
+  TestSet,
+  TestSetDetail,
   TracesResponse
 } from "./types";
 import { requestDownload, requestJson } from "./apiClient";
@@ -65,6 +67,20 @@ export function getJobOptions(): Promise<JobOptionsResponse> {
 /** One prompt through a configured target; nothing is stored. POSTs carry no client timeout. */
 export function checkTarget(targetId: string, body: { prompt?: string; settings?: SettingValues } = {}): Promise<TargetCheckResult> {
   return requestJson<TargetCheckResult>(`/targets/${encodeURIComponent(targetId)}/check`, { method: "POST", body });
+}
+
+export function listTestSets(): Promise<TestSet[]> {
+  return requestJson<TestSet[]>("/test-sets");
+}
+
+export function getTestSet(name: string, version?: string): Promise<TestSetDetail> {
+  return requestJson<TestSetDetail>(`/test-sets/${encodeURIComponent(name)}${version ? `?version=${encodeURIComponent(version)}` : ""}`);
+}
+
+/** Every save adds a version; `based_on` is the newest version the user has seen (0: a new set), so nobody's change is overwritten. */
+export function saveTestSet(body: { name: string; based_on: number; note?: string }
+  & ({ cases: unknown[] } | { content: string; format: string } | { input_path: string } | { job_id: string })): Promise<TestSet> {
+  return requestJson<TestSet>("/test-sets", { method: "POST", body });
 }
 
 export function getGuide(): Promise<Guide> {

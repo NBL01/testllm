@@ -16,6 +16,7 @@ DB_PATH = DATA_DIR / "reliability.duckdb"
 logger = logging.getLogger(__name__)
 
 EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
+    "test_sets": ["name", "version", "cases", "note", "created_at"],
     "test_runs": [
         "id",
         "name",
@@ -83,6 +84,7 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
 }
 
 MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
+    "test_sets": {},
     "test_runs": {
         "id": "TEXT",
         "name": "TEXT",
@@ -150,6 +152,16 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
 }
 
 CREATE_TABLE_SQL: dict[str, str] = {
+    "test_sets": """
+        CREATE TABLE IF NOT EXISTS test_sets (
+            name TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            cases JSON NOT NULL,
+            note TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL,
+            PRIMARY KEY (name, version)
+        );
+    """,
     "test_runs": """
         CREATE TABLE IF NOT EXISTS test_runs (
             id TEXT PRIMARY KEY,

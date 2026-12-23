@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { regradeJob } from "@/lib/api";
 import { formatPercent, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
+import { ruleBody, RuleFields, ruleOf } from "@/app/RuleFields";
 import { Outcome } from "@/app/ui";
 import type { EvaluationJob, RegradeResult } from "@/lib/types";
 
@@ -13,26 +14,23 @@ export function RuleEditor({ job, caseId, oracleTypes }: { job: EvaluationJob; c
   const { locale, t } = useLocale();
   const router = useRouter();
   const current = job.dataset_snapshot?.find(item => item.id === caseId);
-  const [oracleType, setOracleType] = useState(String(current?.oracle_type ?? ""));
-  const [expected, setExpected] = useState(String(current?.expected_answer ?? ""));
-  const [options, setOptions] = useState(JSON.stringify(current?.metadata ?? {}, null, 2));
+  const [draft, setDraft] = useState(() => ruleOf(current));
   const [tried, setTried] = useState<{ rule: string; result: RegradeResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!current || job.status !== "completed") return null;
 
-  const rule = JSON.stringify([oracleType, expected, options]);
+  const rule = JSON.stringify(draft);
   const result = tried?.rule === rule ? tried.result : null;
   const others = result?.items.filter(item => item.test_case_id !== caseId).length ?? 0;
 
   async function grade(save: boolean) {
     setError("");
-    let metadata: unknown;
-    try { metadata = JSON.parse(options); } catch { metadata = null; }
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return setError(t("rule.optionsInvalid"));
+    const body = ruleBody(draft);
+    if (!body) return setError(t("rule.optionsInvalid"));
     setBusy(true);
     try {
-      const outcome = await regradeJob(job.job_id, { save, edits: [{ test_case_id: caseId, oracle_type: oracleType, expected_answer: expected, metadata }] });
+      const outcome = await regradeJob(job.job_id, { save, edits: [{ test_case_id: caseId, ...body }] });
       if (outcome.job) router.push(jobHref(outcome.job.job_id));
       else setTried({ rule, result: outcome });
     } catch (failure) {
@@ -46,13 +44,7 @@ export function RuleEditor({ job, caseId, oracleTypes }: { job: EvaluationJob; c
     <summary>{t("rule.title")}</summary>
     <p className="meta">{t("rule.hint")}</p>
     <div className="form-grid">
-      <label>{t("rule.type")}
-        <select value={oracleType} onChange={event => setOracleType(event.target.value)}>
-          {[...new Set([oracleType, ...oracleTypes])].map(type => <option key={type} value={type}>{type}</option>)}
-        </select>
-      </label>
-      <label>{t("detail.expectedAnswer")}<textarea rows={4} value={expected} onChange={event => setExpected(event.target.value)} /></label>
-      <label className="wide">{t("rule.options")}<textarea rows={8} spellCheck={false} value={options} onChange={event => setOptions(event.target.value)} /></label>
+      <RuleFields rule={draft} oracleTypes={oracleTypes} onChange={change => setDraft(previous => ({ ...previous, ...change }))} />
       <div className="btn-row wide">
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void grade(false)}>{t("rule.try")}</button>
         <button className="btn btn-primary" type="button" disabled={busy || !result} onClick={() => void grade(true)}>{t("rule.save")}</button>

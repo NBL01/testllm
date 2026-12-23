@@ -28,6 +28,7 @@ function loadSource(relative, mocks = {}) {
   return module.exports;
 }
 const moduleParent = module;
+global.window = { location: { search: '' } }; // pages read the address of the browser
 const job = {
   job_id: 'job-1', status: 'completed', linked_run_id: 'run-1', provider: 'mock', model_name: 'mock-baseline',
   input_path: 'data/raw/sample_test_cases.jsonl', dataset_version: 'v1', evaluation_mode: 'regression',

@@ -26,7 +26,7 @@ from llm_reliability_analytics.workflow.evaluation_jobs import (
     get_job,
     snapshot_sha256,
 )
-from llm_reliability_analytics.workflow.service import reset_grading, score_results_with_oracles
+from llm_reliability_analytics.workflow.service import reset_grading, rule_is_broken, score_results_with_oracles
 
 
 class RuleEdit(BaseModel):
@@ -79,8 +79,7 @@ def regrade_job(job_id: str, request: RegradeRequest) -> RegradeResult:
         items=[RegradedAttempt(was_correct=was, **result.model_dump(include=set(RegradedAttempt.model_fields) - {"was_correct"}))
                for was, result in zip(before, results) if result.test_case_id in edited or was != result.is_correct])
     if request.save:
-        broken = next((result for result in results if result.test_case_id in edited
-                       and (result.error_type or "").startswith(("invalid_", "oracle_"))), None)
+        broken = next((result for result in results if result.test_case_id in edited and rule_is_broken(result)), None)
         if broken is not None:
             raise ValueError(f"The rule of case {broken.test_case_id} cannot be used: {broken.explanation}")
         outcome.job = _store(source, snapshot, results)

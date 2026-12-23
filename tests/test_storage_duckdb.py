@@ -23,7 +23,7 @@ def test_initialize_storage_schema_creates_required_tables(monkeypatch, tmp_path
     rows = conn.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' ORDER BY table_name").fetchall()
     conn.close()
 
-    assert [row[0] for row in rows] == ["evaluation_jobs", "test_results", "test_runs"]
+    assert [row[0] for row in rows] == ["evaluation_jobs", "test_results", "test_runs", "test_sets"]
 
 
 def test_old_database_keeps_retired_columns_and_accepts_new_attempts(monkeypatch, tmp_path) -> None:

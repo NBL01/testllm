@@ -97,6 +97,7 @@ test('a system prompt is tried on one system: checked, run, changed, and named a
 
 test('the advisor compares two variants of one system', async ({ page }) => {
   await page.goto('/advisor');
+  await page.getByRole('combobox', { name: 'Dataset' }).selectOption('curated_realistic_v2');
   await page.getByText('Add a variant with other settings', { exact: true }).click();
   for (const label of ['short', 'long']) {
     await page.getByLabel('Label').fill(label);
@@ -114,6 +115,7 @@ test('the advisor compares two variants of one system', async ({ page }) => {
 
 test('the advisor compares two targets and reaches a verdict', async ({ page }) => {
   await page.goto('/advisor');
+  await page.getByRole('combobox', { name: 'Dataset' }).selectOption('curated_realistic_v2');
   await page.getByRole('checkbox', { name: 'baseline — mock / mock-baseline' }).check();
   await expect(page.getByRole('button', { name: 'Prepare Study' })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'noisy — mock / mock-noisy' }).check();

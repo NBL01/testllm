@@ -146,3 +146,7 @@ export function saveDownload(blob: Blob, filename: string): void {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
+
+export function saveJsonLines(rows: unknown[], filename: string): void {
+  saveDownload(new Blob(rows.map(row => `${JSON.stringify(row)}\n`), { type: "application/x-ndjson;charset=utf-8" }), filename);
+}

@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from llm_reliability_analytics.api.routes import router
 from llm_reliability_analytics.api.internal import router as internal_router
+from llm_reliability_analytics.api.test_sets import router as test_sets_router
 from llm_reliability_analytics.api.local_only import ALLOWED_HOSTS_ENV, LOCAL_HOSTS, LocalOnly
 from llm_reliability_analytics.storage.duckdb_store import initialize_storage_schema
 from llm_reliability_analytics.storage.db import get_db_path
@@ -55,6 +56,7 @@ app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_methods=
 app.add_middleware(LocalOnly, hosts=LOCAL_HOSTS | set(_listed(ALLOWED_HOSTS_ENV)), origins=allowed_origins)
 
 app.include_router(router)
+app.include_router(test_sets_router)
 app.include_router(internal_router)
 app.mount("/recorder", recorder_app)
 app.mount("/telemetry", telemetry_app)

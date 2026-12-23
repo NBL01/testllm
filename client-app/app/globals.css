@@ -508,6 +508,17 @@ pre {
   padding: 0.35rem 0;
 }
 
+.case-prompt {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evidence[open] .case-prompt {
+  display: none;
+}
+
 .evidence summary::marker {
   content: none;
 }
@@ -1293,7 +1304,7 @@ td .notes summary {
 
   /* Rows become cards: job + status, then model + result; secondary columns drop. */
   .job-table thead,
-  .job-table .col-optional {
+  .col-optional {
     display: none;
   }
 

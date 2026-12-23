@@ -10,6 +10,7 @@ from llm_reliability_analytics.models.config import Settings, accepted_settings
 from llm_reliability_analytics.models.domain import EvaluationMode, OracleType
 from llm_reliability_analytics.runner.llm_client import OPTIONAL_OLLAMA_MODELS, RECOMMENDED_OLLAMA_MODELS
 from llm_reliability_analytics.runner.openai_compatible_client import configured_base_url
+from llm_reliability_analytics.storage.test_set_repository import list_test_sets
 
 _DATASET_LABELS: dict[str, dict[str, str]] = {
     "curated_realistic_v2": {
@@ -87,6 +88,8 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         models_by_provider=models_by_provider,
         settings_by_provider={provider: accepted_settings(provider) for provider in providers},
         datasets=[
+            *(DatasetOption(id=f"set:{item.name}", label=f"{item.name} · v{item.version}", input_path=item.input_path,
+                            dataset_version=f"{item.name} v{item.version}", evaluation_mode="regression") for item in list_test_sets()),
             DatasetOption(
                 id="curated_realistic_v2",
                 label=localize(_DATASET_LABELS["curated_realistic_v2"], active_locale),

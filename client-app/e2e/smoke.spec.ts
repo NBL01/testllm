@@ -98,8 +98,9 @@ test('create and run starts the job immediately and redirects to detail', async 
 
 test('every enabled preset executes its displayed dataset and mode', async ({ page, request }) => {
   const options = await (await request.get(`${api}/evaluation-jobs/options`)).json();
-  expect(options.datasets.length).toBeGreaterThan(0);
-  for (const dataset of options.datasets) {
+  const builtIn = options.datasets.filter((dataset: { id: string }) => !dataset.id.startsWith('set:'));
+  expect(builtIn.length).toBeGreaterThan(0);
+  for (const dataset of builtIn) {
     await openDraft(page);
     await page.getByRole('combobox', { name: 'Dataset preset', exact: true }).selectOption(dataset.id);
     await expect(page.getByRole('combobox', { name: 'Evaluation mode', exact: true })).toHaveValue(dataset.evaluation_mode);

@@ -76,12 +76,12 @@ export function useLocale(): LocaleContextValue {
 }
 
 const NAV: [href: string, key: TranslationKey][] = [
-  ["/jobs", "nav.jobs"], ["/compare", "nav.compare"], ["/advisor", "nav.advisor"], ["/connect", "nav.connect"], ["/jobs/new", "nav.newJob"]
+  ["/jobs", "nav.jobs"], ["/tests", "nav.tests"], ["/compare", "nav.compare"], ["/advisor", "nav.advisor"], ["/connect", "nav.connect"], ["/jobs/new", "nav.newJob"]
 ];
 
 export function Topbar() {
   const path = (usePathname() ?? "").replace(/\/$/, "");
-  const current = path.startsWith("/jobs/detail") ? "/jobs" : path;
+  const current = path.replace(/\/detail$/, "");
   const { locale, setLocale, t } = useLocale();
   return (
     <header className="topbar">

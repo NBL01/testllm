@@ -217,6 +217,11 @@ def reset_grading(results: list[TestResult]) -> None:
             result.error_type = result.explanation = None
 
 
+def rule_is_broken(result: TestResult) -> bool:
+    """The grading rule itself cannot be used, whatever the answer was."""
+    return (result.error_type or "").startswith(("invalid_", "oracle_"))
+
+
 def score_results_with_oracles(test_cases: list[TestCase], results: list[TestResult]) -> None:
     """Apply oracle scoring in one place for consistent evaluation behavior."""
     oracle_mapping = {

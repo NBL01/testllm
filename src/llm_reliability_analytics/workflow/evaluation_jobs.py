@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
-from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
+from llm_reliability_analytics.ingestion.loader import IngestionSummary, load_test_cases, resolve_input_path
 from llm_reliability_analytics.models.config import Provider, RunConfig, Settings, TargetConfig, accepted_settings, resolve_settings
 from llm_reliability_analytics.models.domain import TestCase, TestResult, TestRun
 from llm_reliability_analytics.runner.client_factory import build_llm_client
@@ -45,6 +45,7 @@ from llm_reliability_analytics.storage.evaluation_job_repository import (
     list_evaluation_jobs,
     update_evaluation_job,
 )
+from llm_reliability_analytics.storage.test_set_repository import SET_PREFIX, get_test_set, parse_set_path
 from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 from llm_reliability_analytics.workflow.service import (
     RunBatchWorkflowResult,
@@ -309,10 +310,8 @@ def check_target(target_id: str, prompt: str, settings: Settings | None = None) 
 SHOWN_PROBLEMS = 10
 
 
-def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> EvaluationJob:
-    payload = _apply_target(payload)
-    _validate_job_create_payload(payload)
-    cases, summary = load_test_cases(payload.input_path)
+def usable_cases(cases: list[TestCase], summary: IngestionSummary) -> list[TestCase]:
+    """The cases when every row is valid and has its own id; otherwise an error that names the rows."""
     if not cases and not summary.invalid_rows:
         raise EmptyDatasetError("Dataset contains no test cases.")
     if not cases or summary.invalid_rows:
@@ -321,6 +320,24 @@ def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> Eva
         raise ValueError(f"Dataset must contain valid cases only ({summary.invalid_rows} invalid rows).\n{shown}{more}")
     if len({case.id for case in cases}) != len(cases):
         raise ValueError("Dataset contains duplicate test case IDs.")
+    return cases
+
+
+def load_cases(input_path: str) -> list[TestCase]:
+    """The cases behind an input_path: a version of a test set kept in the app, or a file the server can read."""
+    if not input_path.startswith(SET_PREFIX):
+        return usable_cases(*load_test_cases(input_path))
+    reference = parse_set_path(input_path)
+    saved = get_test_set(*reference) if reference else None
+    if saved is None:
+        raise ValueError(f"Test set not found: {input_path}")
+    return [TestCase.model_validate(case) for case in saved.cases]
+
+
+def create_job(payload: EvaluationJobCreate, study_id: str | None = None) -> EvaluationJob:
+    payload = _apply_target(payload)
+    _validate_job_create_payload(payload)
+    cases = load_cases(payload.input_path)
     cases = [case for case in cases if case.status in (None, "approved")]
     if not cases:
         raise EmptyDatasetError("Dataset contains no approved test cases.")
@@ -831,13 +848,19 @@ def _require_run_id(job: EvaluationJob) -> str:
 _MODEL_LABEL_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._:/-]*"
 
 
-def _validate_job_create_payload(payload: EvaluationJobCreate) -> None:
+def validate_input_path(input_path: str) -> None:
+    if input_path.startswith(SET_PREFIX):
+        return
     try:
-        path = resolve_input_path(payload.input_path)
+        path = resolve_input_path(input_path)
         if not path.is_file() or path.suffix.lower() not in {".jsonl", ".csv"}:
             raise ValueError("Dataset must be a JSONL or CSV file.")
     except FileNotFoundError as exc:
         raise ValueError(str(exc)) from exc
+
+
+def _validate_job_create_payload(payload: EvaluationJobCreate) -> None:
+    validate_input_path(payload.input_path)
     _validate_model_choice(payload.provider, payload.model_name)
     _validate_model_version(payload.model_version)
 

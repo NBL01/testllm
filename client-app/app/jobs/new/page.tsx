@@ -132,7 +132,7 @@ export default function NewJobPage() {
     if (!configMode && !state.provider.trim()) errors.push(t("validation.providerRequired"));
     if (!configMode && !state.model_name.trim()) errors.push(t("validation.modelRequired"));
     if (!effectiveDataset?.input_path.trim()) errors.push(t("validation.datasetRequired"));
-    if (effectiveDataset?.input_path && !/\.(jsonl|csv)$/i.test(effectiveDataset.input_path)) errors.push(t("validation.datasetExt"));
+    if (datasetSource === "custom" && effectiveDataset?.input_path && !/\.(jsonl|csv)$/i.test(effectiveDataset.input_path)) errors.push(t("validation.datasetExt"));
     if (!configMode && options && !options.providers.includes(state.provider)) errors.push(t("validation.providerUnsupported"));
     if (!configMode && !freeTextModel && !modelChoices.includes(state.model_name)) errors.push(t("validation.modelCatalog"));
     return errors;
@@ -157,7 +157,8 @@ export default function NewJobPage() {
           // Only fields the user has not edited yet take the config default.
           setState(previous => ({ ...previous, ...Object.fromEntries(keys.filter(key => previous[key] === defaultState[key]).map(key => [key, defaults[key]])) }));
         }
-        setDatasetPreset(previous => previous || loaded.datasets[0]?.id || "");
+        const wanted = new URLSearchParams(window.location.search).get("dataset");
+        setDatasetPreset(previous => previous || (loaded.datasets.find(dataset => dataset.id === wanted) ?? loaded.datasets[0])?.id || "");
       } catch (error) {
         if (active) setApiError(toUiError(error, t));
       } finally {

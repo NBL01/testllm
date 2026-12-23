@@ -7,7 +7,7 @@ import {
   cancelJob, duplicateJob, getJob, getJobClientReport, getJobFailedCases, getJobFailedCasesCsv,
   getJobOptions, getJobReport, getJobSummary, getJobTraces, retryJob, runJob
 } from "@/lib/api";
-import { saveDownload } from "@/lib/apiClient";
+import { saveDownload, saveJsonLines } from "@/lib/apiClient";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPercent, formatTarget, jobHref } from "@/lib/format";
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
@@ -15,6 +15,7 @@ import { useLocale } from "@/app/LocaleProvider";
 import { Interval, IntervalAxis, JobStatus, Meter, Outcome, PageHeader, Pager } from "@/app/ui";
 import { SettingsFields, SettingText, useSettingLabel } from "@/app/Settings";
 import { RuleEditor } from "@/app/jobs/detail/RuleEditor";
+import { SaveAsTestSet } from "@/app/jobs/detail/SaveAsTestSet";
 import type { SettingValues, TraceRecord } from "@/lib/types";
 
 type ActionKey = "duplicating" | "retrying" | "running" | "stopping" | "canceling" | "";
@@ -478,12 +479,10 @@ function JobDetail({ jobId }: { jobId: string }) {
               const blob = await getJobFailedCasesCsv(jobId);
               if (mounted.current) saveDownload(blob, `evaluation-failed-cases-${jobId}.csv`);
             })} type="button">{t("detail.downloadFailedCsv")}</button>
-            <button className="btn btn-secondary" disabled={exporting || !job.dataset_snapshot?.length} onClick={() => void exportFile(async () => {
-              const lines = (job.dataset_snapshot ?? []).map(item => `${JSON.stringify(item)}\n`);
-              saveDownload(new Blob(lines, { type: "application/x-ndjson;charset=utf-8" }), `test-cases-${jobId}.jsonl`);
-            })} type="button">{t("rule.downloadCases")}</button>
+            <button className="btn btn-secondary" disabled={exporting || !job.dataset_snapshot?.length} onClick={() => saveJsonLines(job.dataset_snapshot ?? [], `test-cases-${jobId}.jsonl`)} type="button">{t("rule.downloadCases")}</button>
           </div>
           <p className="meta">{t("detail.exportNote")}</p>
+          {!!job.dataset_snapshot?.length && <SaveAsTestSet job={job} />}
           {exporting && <p className="meta" role="status">{t("detail.preparingExport")}</p>}
           {report?.markdown_report ? <details className="notes"><summary>{t("detail.previewMarkdown")}</summary><pre>{report.markdown_report}</pre></details> : !reportResource.error && <p className="meta">{reportResource.loading ? t("detail.loadingReport") : emptyEvidence}</p>}
         </section>

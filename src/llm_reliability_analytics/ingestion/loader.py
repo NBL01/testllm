@@ -2,7 +2,7 @@ import csv
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -35,20 +35,28 @@ def load_test_cases(file_path: str | Path) -> tuple[list[TestCase], IngestionSum
     Relative paths are first checked as-is, then under ``data/raw/``.
     """
     path = _resolve_input_path(file_path)
-    read_rows = {".jsonl": _jsonl_rows, ".csv": _csv_rows}.get(path.suffix.lower())
-    if read_rows is None:
-        raise ValueError(f"Unsupported file format: {path.suffix}. Use .jsonl or .csv")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return parse_test_cases(handle, path.suffix.lower(), path.name)
 
+
+def parse_test_cases(handle: TextIO, suffix: str, source: str) -> tuple[list[TestCase], IngestionSummary]:
+    read_rows = {".jsonl": _jsonl_rows, ".csv": _csv_rows}.get(suffix)
+    if read_rows is None:
+        raise ValueError(f"Unsupported file format: {suffix}. Use .jsonl or .csv")
+    return validate_rows(read_rows(handle), source)
+
+
+def validate_rows(rows: Iterable[tuple[int, Any]], source: str) -> tuple[list[TestCase], IngestionSummary]:
+    """Test cases from numbered rows, each a dict or its JSON text."""
     test_cases: list[TestCase] = []
     problems: list[str] = []
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        for line, row in read_rows(handle):
-            try:
-                row = json.loads(row) if isinstance(row, str) else row
-                test_cases.append(_validate_row(row))
-            except (ValueError, TypeError) as exc:
-                problems.append(_problem(line, row, exc))
-                logger.warning("Skipping invalid row in %s: %s", path.name, problems[-1])
+    for line, row in rows:
+        try:
+            row = json.loads(row) if isinstance(row, str) else row
+            test_cases.append(_validate_row(row))
+        except (ValueError, TypeError) as exc:
+            problems.append(_problem(line, row, exc))
+            logger.warning("Skipping invalid row in %s: %s", source, problems[-1])
     return test_cases, _build_ingestion_summary(test_cases, problems)
 
 
@@ -64,7 +72,9 @@ def _jsonl_rows(handle: TextIO) -> Iterator[tuple[int, Any]]:
 
 
 def _csv_rows(handle: TextIO) -> Iterator[tuple[int, Any]]:
-    reader = csv.DictReader(handle)
+    header = handle.readline()
+    handle.seek(0)
+    reader = csv.DictReader(handle, delimiter=";" if ";" in header and "," not in header else ",")  # Excel writes ";" in many countries
     for row in reader:
         if any(str(value).strip() for value in row.values() if value is not None):  # spreadsheets export blank trailing rows
             yield reader.line_num, row

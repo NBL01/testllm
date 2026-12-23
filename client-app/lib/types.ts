@@ -115,6 +115,15 @@ export type EvaluationJob = {
   regraded_from?: string | null;
 };
 
+/** One test case as the API keeps it; fields this app does not edit travel along unchanged. */
+export type TestCaseRow = Record<string, unknown> & { id: string; category: string; prompt: string; expected_answer: string;
+  oracle_type: string; metadata?: Record<string, unknown>; status?: string };
+
+type TestSetVersion = { version: number; case_count: number; note: string; created_at: string };
+export type TestSet = TestSetVersion & { name: string; input_path: string };
+/** One version of a set with its cases; `versions` lists all of them, the newest first. */
+export type TestSetDetail = TestSet & { cases: TestCaseRow[]; versions: TestSetVersion[] };
+
 export type RegradeResult = {
   attempts: number;
   passed_before: number;

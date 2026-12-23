@@ -50,6 +50,10 @@ export function formatPValue(p: number, locale: Locale = getActiveLocale()): str
   return p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(3)}`;
 }
 
+export function testSetHref(name: string, version?: number): string {
+  return `/tests/detail/?name=${encodeURIComponent(name)}${version ? `&version=${version}` : ""}`;
+}
+
 /** Job detail is one static page; the job id travels in the query string. */
 export function jobHref(jobId: string): string {
   return `/jobs/detail/?id=${encodeURIComponent(jobId)}`;
