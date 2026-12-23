@@ -254,11 +254,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         result.oracle_type = test_case.oracle_type.value
         result.prompt = test_case.prompt
         result.expected_answer = test_case.expected_answer
-        result.raw_output = result.actual_answer
         result.expected_answer_normalized = normalize_answer(test_case.expected_answer)
-        result.actual_answer_normalized = normalize_answer(result.actual_answer)
-        result.normalized_output = result.actual_answer_normalized
-        result.normalized_answer = result.actual_answer_normalized
+        result.normalized_output = normalize_answer(result.actual_answer)
         result.error_taxonomy = _taxonomy_from_error_type(result.error_type)
         result.critical_error_flag = result.error_taxonomy in {
             ErrorTaxonomy.RUNTIME,

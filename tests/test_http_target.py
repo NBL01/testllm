@@ -539,7 +539,7 @@ def test_an_old_database_gains_the_column_and_old_rows_read_null(tmp_path):
                  "'measured',NULL,NULL,'{}','none',FALSE,'4')")
     conn.close()
     initialize_schema()
-    new = domain.TestResult(run_id="r", test_case_id="new", is_correct=True, score=1.0, latency_ms=5.0, prompt="p", raw_output="4",
+    new = domain.TestResult(run_id="r", test_case_id="new", is_correct=True, score=1.0, latency_ms=5.0, prompt="p", actual_answer="4",
                      target_result_json=json.dumps({"raw": "{}"}))
     insert_batch_results([new], finalize=False)
     _, items = fetch_traces_page(run_id="r", include_target_result=True)

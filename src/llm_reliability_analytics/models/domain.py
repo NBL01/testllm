@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class DifficultyLevel(str, Enum):
@@ -108,11 +108,9 @@ class TestResult(BaseModel):
     dataset_version: str | None = None
     prompt: str | None = None
     expected_answer: str | None = None
-    raw_output: str | None = None
     normalized_output: str | None = None
     actual_answer: str | None = None
     expected_answer_normalized: str | None = None
-    actual_answer_normalized: str | None = None
     is_correct: bool
     score: float = Field(ge=0.0, le=1.0)
     latency_ms: float = Field(ge=0.0)
@@ -122,8 +120,23 @@ class TestResult(BaseModel):
     oracle_details_json: str | None = None
     error_taxonomy: ErrorTaxonomy = ErrorTaxonomy.NONE
     critical_error_flag: bool = False
-    normalized_answer: str | None = None
     target_result_json: str | None = Field(default=None, exclude=True)
+
+    # Published names of the two stored answers, kept for run.json and API readers.
+    @computed_field
+    @property
+    def raw_output(self) -> str | None:
+        return self.actual_answer
+
+    @computed_field
+    @property
+    def actual_answer_normalized(self) -> str | None:
+        return self.normalized_output
+
+    @computed_field
+    @property
+    def normalized_answer(self) -> str | None:
+        return self.normalized_output
 
 
 class CategoryLevelReport(BaseModel):

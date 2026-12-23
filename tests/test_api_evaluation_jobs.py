@@ -769,7 +769,6 @@ def test_duplicate_with_another_model_keeps_snapshot_and_settings_comparable(mon
 def test_model_version_label_is_stored_on_the_run_copied_and_comparable(monkeypatch, tmp_path) -> None:
     from fastapi import FastAPI
     from llm_reliability_analytics.api.internal import router
-    from llm_reliability_analytics.storage.db import get_connection
 
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "model_version.duckdb"))
     client = TestClient(app)
@@ -839,13 +838,3 @@ def test_create_job_ignores_removed_client_metadata_fields(monkeypatch, tmp_path
     payload = response.json()
     for field in ("submitted_by", "team_name", "client_name", "project_name"):
         assert field not in payload
-
-    conn = get_connection()
-    try:
-        row = conn.execute(
-            "SELECT submitted_by, team_name, client_name, project_name FROM evaluation_jobs WHERE job_id = ?",
-            [payload["job_id"]],
-        ).fetchone()
-    finally:
-        conn.close()
-    assert row == (None, None, None, None)

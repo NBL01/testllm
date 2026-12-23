@@ -193,11 +193,9 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 result.prompt,
                 result.expected_answer,
                 result.oracle_type,
-                result.raw_output,
                 result.normalized_output,
                 result.actual_answer,
                 result.expected_answer_normalized,
-                result.actual_answer_normalized,
                 result.is_correct,
                 result.score,
                 result.latency_ms,
@@ -207,7 +205,6 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 result.oracle_details_json,
                 result.error_taxonomy.value,
                 result.critical_error_flag,
-                result.normalized_answer,
                 result.target_result_json,
                 created_at,
             )
@@ -225,11 +222,9 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 prompt,
                 expected_answer,
                 oracle_type,
-                raw_output,
                 normalized_output,
                 actual_answer,
                 expected_answer_normalized,
-                actual_answer_normalized,
                 is_correct,
                 score,
                 latency_ms,
@@ -239,11 +234,10 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 oracle_details_json,
                 error_taxonomy,
                 critical_error_flag,
-                normalized_answer,
                 target_result_json,
                 created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             rows,
         )
@@ -385,11 +379,9 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             r.prompt,
             r.expected_answer,
             r.oracle_type,
-            r.raw_output,
             r.normalized_output,
             r.actual_answer,
             r.expected_answer_normalized,
-            r.actual_answer_normalized,
             r.is_correct,
             r.score,
             r.latency_ms,
@@ -398,8 +390,7 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             r.explanation,
             r.oracle_details_json,
             r.error_taxonomy,
-            r.critical_error_flag,
-            r.normalized_answer
+            r.critical_error_flag
         FROM test_results r
         WHERE r.run_id = ?
         ORDER BY r.test_case_id, r.attempt_index;
@@ -419,21 +410,18 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             prompt=row[6],
             expected_answer=row[7],
             oracle_type=row[8],
-            raw_output=row[9],
-            normalized_output=row[10],
-            actual_answer=row[11],
-            expected_answer_normalized=row[12],
-            actual_answer_normalized=row[13],
-            is_correct=bool(row[14]),
-            score=float(row[15]),
-            latency_ms=float(row[16]),
-            latency_source=row[17] or "measured",
-            error_type=row[18],
-            explanation=row[19],
-            oracle_details_json=row[20],
-            error_taxonomy=ErrorTaxonomy(row[21]) if row[21] else ErrorTaxonomy.NONE,
-            critical_error_flag=bool(row[22]),
-            normalized_answer=row[23],
+            normalized_output=row[9],
+            actual_answer=row[10],
+            expected_answer_normalized=row[11],
+            is_correct=bool(row[12]),
+            score=float(row[13]),
+            latency_ms=float(row[14]),
+            latency_source=row[15] or "measured",
+            error_type=row[16],
+            explanation=row[17],
+            oracle_details_json=row[18],
+            error_taxonomy=ErrorTaxonomy(row[19]) if row[19] else ErrorTaxonomy.NONE,
+            critical_error_flag=bool(row[20]),
         )
         for row in rows
     ]

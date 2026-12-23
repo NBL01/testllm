@@ -82,7 +82,7 @@ def fetch_traces_page(
             test_case_id,
             attempt_index,
             prompt,
-            raw_output,
+            actual_answer,
             normalized_output,
             category,
             test_source,

@@ -97,7 +97,6 @@ class TestRunner:
                     category=test_case.category,
                     test_source=test_case.test_source.value,
                     dataset_version=test_case.dataset_version,
-                    raw_output=actual_answer,
                     actual_answer=actual_answer,
                     is_correct=False,
                     score=0.0,

@@ -38,6 +38,9 @@ compatibility setting, not an access-control mechanism.
 Older databases also hold `evaluation_traces`, `test_cases`, `candidate_test_cases` and `candidate_review_events`.
 The first start copies attempt times, and any missing expected answer or oracle type, into
 `test_results`. After that nothing reads or writes those tables, and they are never dropped.
+The same goes for columns the code no longer uses: they stay in an old file, unread. Each attempt
+stores one raw answer (`actual_answer`) and one normalized answer (`normalized_output`); `raw_output`,
+`actual_answer_normalized` and `normalized_answer` in outputs are other names for those two.
 
 A new job validates its JSONL/CSV cases, rejects invalid rows and duplicate case IDs,
 resolves the case limit and dataset version, then persists the normalized snapshot.

@@ -29,7 +29,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D8 | Statistics unit is the **case, not the attempt**. Verdicts have three outcomes: `improved`/`regressed`, `within_noise`, and `inconclusive` (underpowered). | Wilson over attempts under-covers (87.9% in own simulation). A 30-case suite can only detect differences of about 20 points. | Clustered SE and alpha spending only if clients ask. |
 | D9 | **"Which LLM to use"** is a recommendation over the client's candidate targets on their own dataset, from per-case statistics, computed on read and never stored. It may say "no clear winner". | Our data: all four small-model comparisons were not significant. A recommender that names a winner there is wrong. | Cost becomes a criterion once token and cost reporting exists. |
 | D10 | A **first-run guide** derives progress from existing data. | No progress table to keep in sync. | Stored state only if steps stop being derivable. |
-| D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Ponytail: columns stay in `storage/db.py` as nullable and unwritten, so old databases open and old data stays readable. Drop them in a later migration. |
+| D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Decided on 2026-12-23: new databases do not have the columns; existing files keep them, unread, and nothing is dropped. |
 | D12 | `model_version` is a **free-form label the user sets per job** (start at 0.01, small bumps for small changes, bigger jumps for bigger ones). Comparing different versions of the same model is allowed; that is the regression use case. Done in 5d1f655. | Version identity from servers is weak (no server returns a weight digest). | A server-reported fingerprint (WS1) is stored beside the label, never instead of it. |
 | D13 | DuckDB with one worker stays. | Enough for a single client machine. Repositories are the only code that touches it. | Concurrent users means a different product (see D1). |
 
@@ -409,7 +409,7 @@ Jenkins, GitHub and Azure snippets in `docs/MVP_RUNBOOK.md` (P1).
   `EvaluationJobCreate` and responses. Pydantic ignores unknown fields, so old clients
   keep working. Search matches model, dataset version, job id prefix and notes.
 - **Reports:** drop the four lines from the Markdown and client-report job context.
-- **Storage:** keep the columns, nullable and unwritten (D11); old databases still open.
+- **Storage:** new databases no longer have the columns; old ones keep them and still open (D11).
 - **Files touched today (grep):** `storage/db.py`, `storage/evaluation_job_repository.py`,
   `workflow/evaluation_jobs.py`, `reporting/markdown.py`, `client-app/lib/types.ts`,
   `client-app/app/jobs/new/page.tsx`, `jobs/page.tsx`, `jobs/[jobId]/page.tsx`,
@@ -628,9 +628,8 @@ config reference, offline install).
 2. **Where does the baseline for the gate live by default?** *Recommended:* a committed
    `baseline/run.json`, reviewable like code; a main-branch CI artifact is the zero-file
    alternative and is documented too.
-3. **Old metadata columns:** keep them indefinitely, or drop them in a later migration?
-   *Recommended:* keep (nullable, unwritten) until a schema change touches those tables
-   anyway.
+3. **Old columns and tables.** Decided on 2026-12-23: the code and new databases drop what nothing
+   uses; existing files keep it, unread, because deleting it saves almost no space.
 4. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
    settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
 5. **Grading rules.** Decided on 2026-12-22 and built: JSON that is only one Markdown code block

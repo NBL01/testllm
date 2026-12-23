@@ -62,7 +62,7 @@ def export_failed_cases_csv(run_id: str) -> str:
     conn = get_connection()
     try:
         cursor = conn.execute(
-            f"""SELECT {', '.join(FAILED_CASE_FIELDS)} FROM test_results
+            f"""SELECT {', '.join(FAILED_CASE_FIELDS).replace('raw_output', 'actual_answer')} FROM test_results
                 WHERE run_id = ? AND is_correct = FALSE
                 ORDER BY score, latency_ms, test_case_id, attempt_index;""",
             [run_id],

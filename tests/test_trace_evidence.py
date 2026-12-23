@@ -1,10 +1,13 @@
+import csv
 import json
+from io import StringIO
 
 import pytest
 
 from llm_reliability_analytics.models.domain import TestCase as Case, TestResult as Result
 from llm_reliability_analytics.oracles.engine import evaluate_with_oracle
-from llm_reliability_analytics.storage.duckdb_store import insert_batch_results
+from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
+from llm_reliability_analytics.storage.duckdb_store import fetch_results_for_run, insert_batch_results
 from llm_reliability_analytics.storage.trace_repository import fetch_traces_page
 
 
@@ -16,12 +19,23 @@ def isolated_db(monkeypatch, tmp_path):
 def result(**updates):
     values = dict(
         run_id="run", test_case_id="case", prompt="What is 2 + 2?",
-        expected_answer="4", raw_output="This requires more context.",
-        actual_answer="This requires more context.", oracle_type="exact_match",
+        expected_answer="4", actual_answer="This requires more context.", oracle_type="exact_match",
         is_correct=False, score=0, latency_ms=0, category="math",
         oracle_details_json=json.dumps({"input_config": {}, "comparison_result": "no_match"}),
     )
     return Result(**(values | updates))
+
+
+def test_published_answer_names_survive_storing_each_answer_once():
+    insert_batch_results([result(actual_answer="  Paris!\n", normalized_output="paris")])
+    dumped = fetch_results_for_run("run")[0].model_dump(mode="json")
+    assert (dumped["actual_answer"], dumped["raw_output"]) == ("  Paris!\n", "  Paris!\n")
+    assert [dumped[name] for name in ("normalized_output", "actual_answer_normalized", "normalized_answer")] == ["paris"] * 3
+    assert Result.model_validate(dumped).model_dump(mode="json") == dumped
+    trace = fetch_traces_page(run_id="run")[1][0]
+    assert (trace["raw_output"], trace["normalized_output"]) == ("  Paris!\n", "paris")
+    row = next(csv.DictReader(StringIO(export_failed_cases_csv("run"), newline="")))
+    assert (row["actual_answer"], row["raw_output"], row["normalized_output"]) == ("  Paris!\n", "  Paris!\n", "paris")
 
 
 def test_each_attempt_shows_its_own_expected_answer_and_config():

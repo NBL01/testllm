@@ -26,6 +26,28 @@ def test_initialize_storage_schema_creates_required_tables(monkeypatch, tmp_path
     assert [row[0] for row in rows] == ["evaluation_jobs", "test_results", "test_runs"]
 
 
+def test_old_database_keeps_retired_columns_and_accepts_new_attempts(monkeypatch, tmp_path) -> None:
+    db_path = tmp_path / "old_columns.duckdb"
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
+    initialize_storage_schema()
+    run = create_test_run(name="run", model_name="mock")
+    old = DomainTestResult(run_id=run.id, test_case_id="old", actual_answer="A", normalized_output="a", is_correct=True, score=1.0, latency_ms=1.0)
+    insert_batch_results([old])
+    conn = duckdb.connect(str(db_path))
+    conn.execute("ALTER TABLE test_results ADD COLUMN raw_output TEXT DEFAULT 'A'")
+    conn.execute("ALTER TABLE test_results ALTER COLUMN raw_output DROP DEFAULT")
+    conn.execute("ALTER TABLE evaluation_jobs ADD COLUMN team_name TEXT")
+    conn.close()
+
+    insert_batch_results([old.model_copy(update={"test_case_id": "new", "actual_answer": "B", "normalized_output": "b"})])
+
+    assert [(r.test_case_id, r.raw_output, r.normalized_answer) for r in fetch_results_for_run(run.id)] == [("new", "B", "b"), ("old", "A", "a")]
+    conn = get_connection()
+    assert conn.execute("SELECT test_case_id, raw_output FROM test_results ORDER BY 1").fetchall() == [("new", None), ("old", "A")]
+    assert conn.execute("SELECT COUNT(team_name) FROM evaluation_jobs").fetchone()[0] == 0
+    conn.close()
+
+
 def test_create_run_insert_results_and_fetch_summary(monkeypatch, tmp_path) -> None:
     db_path = tmp_path / "workflow_test.duckdb"
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
