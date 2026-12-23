@@ -16,8 +16,8 @@ alone does not mean an owner is running. Do not delete it while processes are
 active. The lock does not protect against standalone scripts opening DuckDB.
 
 Do not use multiple API workers or reload while evaluations are active. Stop the
-API and queue polling before direct database maintenance, notebooks, or manipulation
-of backend-managed dataset files.
+API and queue polling before direct database maintenance or manipulation of
+backend-managed dataset files.
 
 ## Setup and startup
 
@@ -133,9 +133,6 @@ queue in enqueue order. Per-job failures are recorded without abandoning later e
 Each pass processes its initial queue snapshot; claim conflicts from another processor are
 skipped without failure or counting and remain eligible for a later poll. Inspect the queue
 and individual job state for failure details. The CLI summary is not a per-job success report.
-
-Notebooks are offline maintenance tools only: stop the backend and queue polling before using
-them against its DB or managed files.
 
 Draft and queued jobs can be canceled outright. A running job shows live progress
 (attempts done of total) and a **Stop Run** action: the run stops after its current
@@ -611,7 +608,7 @@ Verification is a separate step. Create a unique temporary directory and set
 verification at the operational database.
 
 ```bash
-env LLM_RELIABILITY_DB_PATH=/tmp/reliability-check/test.duckdb MPLBACKEND=Agg .venv/bin/python -m pytest -q
+env LLM_RELIABILITY_DB_PATH=/tmp/reliability-check/test.duckdb .venv/bin/python -m pytest -q
 npm --prefix client-app audit --audit-level=moderate
 npm --prefix client-app test
 npm --prefix client-app run test:e2e

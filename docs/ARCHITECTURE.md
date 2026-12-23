@@ -20,7 +20,7 @@ The API lifespan holds `api_database_owner` from
 `src/llm_reliability_analytics/main.py` before migration and recovery. The POSIX
 advisory lock is `<database>.api.lock`, held across individual DuckDB connections.
 A second cooperating API process fails startup. It does **not** coordinate arbitrary
-scripts/notebooks: offline-only maintenance remains an operator responsibility.
+scripts: offline-only maintenance remains an operator responsibility.
 There is no distributed task broker, remote worker fleet, or multi-host storage mode.
 
 No authentication, authorization, tenant isolation, or remote deployment hardening
