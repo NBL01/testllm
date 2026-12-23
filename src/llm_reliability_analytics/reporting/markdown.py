@@ -18,17 +18,17 @@ def render_markdown_report(run_report: RunReportResult, locale: str = DEFAULT_LO
     """Render the run report shared by the client export and the batch CLI."""
     active_locale = normalize_locale(locale)
     report = run_report.report
-    summary = run_report.storage_summary
+    run = run_report.run
     if active_locale == "ru":
         lines = [
             "# Отчёт о надёжности LLM", "",
             f"- ID запуска: `{run_report.run_id}`",
-            f"- Версия датасета: `{summary.dataset_version}`",
-            f"- Провайдер: {_markdown_text(summary.provider or 'неизвестно')}",
-            f"- Модель: {_markdown_text(summary.model_name or 'неизвестно')}",
-            f"- Режим выполнения: {_markdown_text(summary.mode)}",
-            f"- Режим оценки: {_markdown_text(summary.evaluation_mode)}",
-            f"- Число повторов: {summary.repeat_count}",
+            f"- Версия датасета: `{run['dataset_version']}`",
+            f"- Провайдер: {_markdown_text(run['provider'] or 'неизвестно')}",
+            f"- Модель: {_markdown_text(run['model_name'] or 'неизвестно')}",
+            f"- Режим выполнения: {_markdown_text(run['mode'] or 'mock')}",
+            f"- Режим оценки: {_markdown_text(run['evaluation_mode'] or 'regression')}",
+            f"- Число повторов: {run['repeat_count'] or 1}",
             f"- Сформировано (UTC): `{_utc_now_iso()}`",
             "", "## Краткое резюме", "", _build_executive_summary(report, active_locale),
             "", "## Основные метрики", "", *_build_core_metrics_table(report, active_locale),
@@ -44,12 +44,12 @@ def render_markdown_report(run_report: RunReportResult, locale: str = DEFAULT_LO
     lines = [
         "# LLM Reliability Report", "",
         f"- Run ID: `{run_report.run_id}`",
-        f"- Dataset Version: `{summary.dataset_version}`",
-        f"- Provider: {_markdown_text(summary.provider or 'unknown')}",
-        f"- Model: {_markdown_text(summary.model_name or 'unknown')}",
-        f"- Execution Mode: {_markdown_text(summary.mode)}",
-        f"- Evaluation Mode: {_markdown_text(summary.evaluation_mode)}",
-        f"- Repeat Count: {summary.repeat_count}",
+        f"- Dataset Version: `{run['dataset_version']}`",
+        f"- Provider: {_markdown_text(run['provider'] or 'unknown')}",
+        f"- Model: {_markdown_text(run['model_name'] or 'unknown')}",
+        f"- Execution Mode: {_markdown_text(run['mode'] or 'mock')}",
+        f"- Evaluation Mode: {_markdown_text(run['evaluation_mode'] or 'regression')}",
+        f"- Repeat Count: {run['repeat_count'] or 1}",
         f"- Generated At (UTC): `{_utc_now_iso()}`",
         "", "## Summary", "", _build_executive_summary(report),
         "", "## Metrics", "", *_build_core_metrics_table(report),

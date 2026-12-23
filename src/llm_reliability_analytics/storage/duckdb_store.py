@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
-
 from llm_reliability_analytics.models.domain import (
     EvaluationMode,
     ErrorTaxonomy,
@@ -21,28 +19,6 @@ from llm_reliability_analytics.models.domain import (
     TestRun,
 )
 from llm_reliability_analytics.storage.db import get_connection, initialize_schema, transaction_connection
-
-
-class RunAggregatedSummary(BaseModel):
-    run_id: str
-    model_name: str = ""
-    provider: str = ""
-    model_version: str = ""
-    dataset_version: str = "v1"
-    evaluation_mode: str = "regression"
-    created_at: datetime | None = None
-    temperature: float = 0.0
-    max_output_tokens: int = Field(default=128, ge=1)
-    repeat_count: int = Field(default=1, ge=1)
-    mode: str = "mock"
-    notes: str = ""
-    total_test_cases: int = Field(ge=0)
-    passed: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    accuracy: float = Field(ge=0.0, le=1.0)
-    average_latency_ms: float = Field(ge=0.0)
-    error_distribution: dict[str, int] = Field(default_factory=dict)
-    error_taxonomy_distribution: dict[str, int] = Field(default_factory=dict)
 
 
 def initialize_storage_schema() -> None:
@@ -150,6 +126,16 @@ def store_run_fingerprint(run_id: str, fingerprint: dict[str, Any]) -> None:
         conn.close()
 
 
+def fetch_run_row(run_id: str) -> dict[str, Any] | None:
+    conn = get_connection()
+    try:
+        cursor = conn.execute("SELECT * FROM test_runs WHERE id = ?", [run_id])
+        row = cursor.fetchone()
+        return None if row is None else dict(zip([column[0] for column in cursor.description], row))
+    finally:
+        conn.close()
+
+
 def fetch_run_metadata(run_id: str) -> dict[str, Any]:
     initialize_schema()
     conn = get_connection()
@@ -252,116 +238,6 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 [RunStatus.COMPLETED.value, datetime.now(timezone.utc), run_id],
             )
     return len(rows)
-
-
-def fetch_aggregated_summaries(run_id: str | None = None) -> list[RunAggregatedSummary]:
-    initialize_schema()
-    conn = get_connection()
-
-    filters: list[Any] = []
-    where_clause = ""
-    if run_id:
-        where_clause = "WHERE run_id = ?"
-        filters.append(run_id)
-
-    # SQL kept explicit/readable for demo presentations.
-    summary_rows = conn.execute(
-        f"""
-        SELECT
-            r.run_id,
-            tr.model_name,
-            tr.provider,
-            tr.model_version,
-            tr.dataset_version,
-            tr.evaluation_mode,
-            tr.created_at,
-            tr.temperature,
-            tr.max_output_tokens,
-            tr.repeat_count,
-            tr.mode,
-            tr.notes,
-            COUNT(*) AS total_test_cases,
-            SUM(CASE WHEN r.is_correct THEN 1 ELSE 0 END) AS passed,
-            SUM(CASE WHEN r.is_correct THEN 0 ELSE 1 END) AS failed,
-            AVG(CASE WHEN r.is_correct THEN 1.0 ELSE 0.0 END) AS accuracy,
-            AVG(r.latency_ms) AS average_latency_ms
-        FROM test_results r
-        JOIN test_runs tr
-            ON tr.id = r.run_id
-        {where_clause}
-        GROUP BY
-            r.run_id,
-            tr.model_name,
-            tr.provider,
-            tr.model_version,
-            tr.dataset_version,
-            tr.evaluation_mode,
-            tr.created_at,
-            tr.temperature,
-            tr.max_output_tokens,
-            tr.repeat_count,
-            tr.mode,
-            tr.notes
-        ORDER BY r.run_id;
-        """,
-        filters,
-    ).fetchall()
-
-    summaries: list[RunAggregatedSummary] = []
-    for row in summary_rows:
-        current_run_id = row[0]
-        error_rows = conn.execute(
-            """
-            SELECT error_type, COUNT(*) AS error_count
-            FROM test_results
-            WHERE run_id = ?
-              AND error_type IS NOT NULL
-            GROUP BY error_type
-            ORDER BY error_type;
-            """,
-            [current_run_id],
-        ).fetchall()
-        error_distribution = {error_type: count for error_type, count in error_rows}
-        taxonomy_rows = conn.execute(
-            """
-            SELECT error_taxonomy, COUNT(*) AS error_count
-            FROM test_results
-            WHERE run_id = ?
-              AND error_taxonomy IS NOT NULL
-              AND error_taxonomy <> ?
-            GROUP BY error_taxonomy
-            ORDER BY error_taxonomy;
-            """,
-            [current_run_id, ErrorTaxonomy.NONE.value],
-        ).fetchall()
-        error_taxonomy_distribution = {error_type: count for error_type, count in taxonomy_rows}
-
-        summaries.append(
-            RunAggregatedSummary(
-                run_id=current_run_id,
-                model_name=row[1] or "",
-                provider=row[2] or "",
-                model_version=row[3] or "",
-                dataset_version=row[4],
-                evaluation_mode=row[5] or EvaluationMode.REGRESSION.value,
-                created_at=row[6],
-                temperature=float(row[7] or 0.0),
-                max_output_tokens=int(row[8] or 128),
-                repeat_count=int(row[9] or 1),
-                mode=row[10] or "mock",
-                notes=row[11] or "",
-                total_test_cases=int(row[12]),
-                passed=int(row[13]),
-                failed=int(row[14]),
-                accuracy=float(row[15]) if row[15] is not None else 0.0,
-                average_latency_ms=float(row[16]) if row[16] is not None else 0.0,
-                error_distribution=error_distribution,
-                error_taxonomy_distribution=error_taxonomy_distribution,
-            )
-        )
-
-    conn.close()
-    return summaries
 
 
 def fetch_results_for_run(run_id: str) -> list[TestResult]:

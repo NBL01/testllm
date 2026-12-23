@@ -145,7 +145,6 @@ export type QueueStatsResult = {
 
 export type JobSummaryResult = {
   job: EvaluationJob;
-  storage_summary: Record<string, unknown>;
   report: {
     total_test_cases: number;
     passed: number;
@@ -225,7 +224,6 @@ export type JobReportPayload = {
   job: EvaluationJob;
   run_id: string;
   markdown_report: string;
-  storage_summary: Record<string, unknown>;
   report: Record<string, unknown>;
 };
 
@@ -233,7 +231,6 @@ export type JobClientReportPayload = {
   job: EvaluationJob;
   run_id: string;
   generated_at: string;
-  storage_summary: Record<string, unknown>;
   report: Record<string, unknown>;
   failed_case_total: number;
   failed_cases_sample: FailedCase[];

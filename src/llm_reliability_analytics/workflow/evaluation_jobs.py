@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
+from llm_reliability_analytics.i18n import DEFAULT_LOCALE
 from llm_reliability_analytics.ingestion.loader import resolve_input_path, load_test_cases
 from llm_reliability_analytics.models.config import Provider, RunConfig, TargetConfig
 from llm_reliability_analytics.models.domain import TestCase, TestResult, TestRun
@@ -32,7 +33,7 @@ from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
-from llm_reliability_analytics.storage.duckdb_store import RunAggregatedSummary, fetch_results_for_run, create_test_run
+from llm_reliability_analytics.storage.duckdb_store import create_test_run, fetch_results_for_run, fetch_run_row
 from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJob,
     EvaluationJobCreate,
@@ -150,7 +151,6 @@ class EvaluationJobListResult(BaseModel):
 
 class EvaluationJobSummaryResult(BaseModel):
     job: EvaluationJob
-    storage_summary: RunAggregatedSummary
     report: ReliabilityReport
 
 
@@ -173,7 +173,6 @@ class EvaluationJobReportPayload(BaseModel):
     job: EvaluationJob
     run_id: str
     markdown_report: str
-    storage_summary: RunAggregatedSummary
     report: ReliabilityReport
 
 
@@ -181,7 +180,6 @@ class EvaluationJobClientReportPayload(BaseModel):
     job: EvaluationJob
     run_id: str
     generated_at: datetime
-    storage_summary: RunAggregatedSummary
     report: ReliabilityReport
     failed_case_total: int
     failed_cases_sample: list[EvaluationJobFailedCase]
@@ -560,15 +558,9 @@ def run_job(job_id: str) -> EvaluationJobRunResult:
 
 def get_run_evidence(run_id: str) -> tuple[dict[str, Any], list[TestResult]]:
     """The stored test_runs row and attempt results of a run, as the comparison rules read them."""
-    conn = get_connection()
-    try:
-        cursor = conn.execute("SELECT * FROM test_runs WHERE id = ?", [run_id])
-        row = cursor.fetchone()
-        if row is None:
-            raise EvaluationJobNotFoundError(f"Run not found: {run_id}")
-        run = dict(zip([column[0] for column in cursor.description], row))
-    finally:
-        conn.close()
+    run = fetch_run_row(run_id)
+    if run is None:
+        raise EvaluationJobNotFoundError(f"Run not found: {run_id}")
     return run, fetch_results_for_run(run_id)
 
 
@@ -707,7 +699,6 @@ def get_job_summary(job_id: str) -> EvaluationJobSummaryResult:
     run_report = run_report_workflow(run_id)
     return EvaluationJobSummaryResult(
         job=job,
-        storage_summary=run_report.storage_summary,
         report=run_report.report,
     )
 
@@ -779,31 +770,30 @@ def get_job_traces(
     )
 
 
-def get_job_report_payload(job_id: str) -> EvaluationJobReportPayload:
+def get_job_report_payload(job_id: str, locale: str = DEFAULT_LOCALE) -> EvaluationJobReportPayload:
     job = get_job(job_id)
     run_id = _require_run_id(job)
     run_report: RunReportResult = run_report_workflow(run_id)
-    markdown_report = append_job_context(render_markdown_report(run_report), job)
+    markdown_report = append_job_context(render_markdown_report(run_report, locale), job, locale)
     return EvaluationJobReportPayload(
         job=job,
         run_id=run_id,
         markdown_report=markdown_report,
-        storage_summary=run_report.storage_summary,
         report=run_report.report,
     )
 
 
-def get_job_client_report_payload(job_id: str, failed_case_limit: int = 20) -> EvaluationJobClientReportPayload:
+def get_job_client_report_payload(job_id: str, failed_case_limit: int = 20,
+                                  locale: str = DEFAULT_LOCALE) -> EvaluationJobClientReportPayload:
     job = get_job(job_id)
     run_id = _require_run_id(job)
     run_report: RunReportResult = run_report_workflow(run_id)
-    markdown_report = append_job_context(render_markdown_report(run_report), job)
+    markdown_report = append_job_context(render_markdown_report(run_report, locale), job, locale)
     failed_cases = get_job_failed_cases(job_id, limit=failed_case_limit, offset=0)
     return EvaluationJobClientReportPayload(
         job=job,
         run_id=run_id,
         generated_at=datetime.now(timezone.utc),
-        storage_summary=run_report.storage_summary,
         report=run_report.report,
         failed_case_total=failed_cases.total,
         failed_cases_sample=failed_cases.items,

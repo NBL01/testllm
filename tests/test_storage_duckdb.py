@@ -6,8 +6,8 @@ from llm_reliability_analytics.models.domain import TestResult as DomainTestResu
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.storage.duckdb_store import (
     create_test_run,
-    fetch_aggregated_summaries,
     fetch_results_for_run,
+    fetch_run_row,
     initialize_storage_schema,
     insert_batch_results,
 )
@@ -48,7 +48,7 @@ def test_old_database_keeps_retired_columns_and_accepts_new_attempts(monkeypatch
     conn.close()
 
 
-def test_create_run_insert_results_and_fetch_summary(monkeypatch, tmp_path) -> None:
+def test_create_run_insert_results_and_fetch_run(monkeypatch, tmp_path) -> None:
     db_path = tmp_path / "workflow_test.duckdb"
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(db_path))
 
@@ -83,19 +83,11 @@ def test_create_run_insert_results_and_fetch_summary(monkeypatch, tmp_path) -> N
     inserted_results = insert_batch_results(results)
     assert inserted_results == 2
 
-    summaries = fetch_aggregated_summaries(run.id)
-    assert len(summaries) == 1
-    summary = summaries[0]
-
-    assert summary.run_id == run.id
-    assert summary.dataset_version == "v1"
-    assert summary.total_test_cases == 2
-    assert summary.passed == 1
-    assert summary.failed == 1
-    assert summary.accuracy == 0.5
-    assert summary.average_latency_ms == 200.0
-    assert summary.error_distribution == {"wrong_answer": 1}
-    assert summary.error_taxonomy_distribution == {}
+    assert [(r.test_case_id, r.is_correct, r.error_type) for r in fetch_results_for_run(run.id)] == [
+        ("case-1", True, None), ("case-2", False, "wrong_answer")]
+    stored = fetch_run_row(run.id)
+    assert (stored["name"], stored["dataset_version"], stored["status"]) == ("demo-run", "v1", "completed")
+    assert fetch_run_row("unknown") is None
 
 
 def test_old_database_moves_evidence_into_results_and_keeps_its_retired_tables(monkeypatch, tmp_path) -> None:

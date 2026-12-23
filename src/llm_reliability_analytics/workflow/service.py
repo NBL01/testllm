@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from llm_reliability_analytics.storage.db import get_connection
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -32,10 +32,9 @@ from llm_reliability_analytics.runner.llm_client import (
 from llm_reliability_analytics.runner.ollama_client import OllamaLLMClient
 from llm_reliability_analytics.runner.test_runner import RunAborted, TestRunner
 from llm_reliability_analytics.storage.duckdb_store import (
-    RunAggregatedSummary,
     create_test_run,
-    fetch_aggregated_summaries,
     fetch_results_for_run,
+    fetch_run_row,
     initialize_storage_schema,
     insert_batch_results,
     store_run_fingerprint,
@@ -51,12 +50,11 @@ class RunBatchWorkflowResult(BaseModel):
     loaded_test_cases: int
     executed_test_cases: int
     report: ReliabilityReport
-    storage_summary: RunAggregatedSummary
 
 
 class RunReportResult(BaseModel):
     run_id: str
-    storage_summary: RunAggregatedSummary
+    run: dict[str, Any]
     report: ReliabilityReport
 
 
@@ -180,10 +178,6 @@ def run_batch_workflow(
                 add_response_model(fingerprint, llm_client)
                 store_run_fingerprint(run.id, fingerprint)
 
-        summaries = fetch_aggregated_summaries(run.id)
-        if not summaries:
-            raise RuntimeError("Run completed but storage summary was not found")
-
         return RunBatchWorkflowResult(
             run_id=run.id,
             loaded_test_cases=len(test_cases),
@@ -193,24 +187,18 @@ def run_batch_workflow(
                 run_id=run.id,
                 dataset_version=run.dataset_version,
             ),
-            storage_summary=summaries[0],
         )
 
 
 def run_report_workflow(run_id: str) -> RunReportResult:
-    summaries = fetch_aggregated_summaries(run_id)
-    if not summaries:
-        raise RunNotFoundError(f"Run '{run_id}' not found")
-
     results = fetch_results_for_run(run_id)
+    run = fetch_run_row(run_id) if results else None
+    if run is None:
+        raise RunNotFoundError(f"Run '{run_id}' not found")
     return RunReportResult(
         run_id=run_id,
-        storage_summary=summaries[0],
-        report=compute_reliability_report(
-            results,
-            run_id=run_id,
-            dataset_version=summaries[0].dataset_version,
-        ),
+        run=run,
+        report=compute_reliability_report(results, run_id=run_id, dataset_version=run["dataset_version"]),
     )
 
 

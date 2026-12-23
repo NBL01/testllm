@@ -92,7 +92,7 @@ def test_evaluation_job_run_links_test_run(monkeypatch, tmp_path) -> None:
     summary_payload = summary_response.json()
     assert summary_payload["job"]["job_id"] == job_id
     assert summary_payload["report"]["total_test_cases"] == 3
-    assert summary_payload["storage_summary"]["total_test_cases"] == 3
+    assert set(summary_payload) == {"job", "report"}
 
     failed_cases_response = client.get(f"/evaluation-jobs/{job_id}/failed-cases")
     assert failed_cases_response.status_code == 200

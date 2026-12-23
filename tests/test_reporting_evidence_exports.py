@@ -8,7 +8,7 @@ from llm_reliability_analytics.analytics.reliability import compute_reliability_
 from llm_reliability_analytics.models.domain import TestResult as Result
 from llm_reliability_analytics.reporting import markdown
 from llm_reliability_analytics.storage.db import get_connection, initialize_schema
-from llm_reliability_analytics.storage.duckdb_store import RunAggregatedSummary, fetch_results_for_run
+from llm_reliability_analytics.storage.duckdb_store import fetch_results_for_run
 from llm_reliability_analytics.workflow.service import RunReportResult
 
 
@@ -62,9 +62,9 @@ def run_report():
     report = compute_reliability_report([Result(
         run_id="run", test_case_id="case", actual_answer="bad", is_correct=False,
         score=0, latency_ms=0, latency_source="mock_simulated")])
-    summary = RunAggregatedSummary(run_id="run", model_name="mock-baseline", provider="mock",
-                                   total_test_cases=1, passed=0, failed=1, accuracy=0, average_latency_ms=0)
-    return RunReportResult(run_id="run", report=report, storage_summary=summary)
+    run = {"model_name": "mock-baseline", "provider": "mock", "dataset_version": "v1", "evaluation_mode": "regression",
+           "mode": "mock", "repeat_count": 1}
+    return RunReportResult(run_id="run", report=report, run=run)
 
 
 def test_markdown_discloses_metric_scope_provenance_and_target():

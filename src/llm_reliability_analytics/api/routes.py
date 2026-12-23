@@ -8,8 +8,6 @@ from pydantic import BaseModel, Field
 
 from llm_reliability_analytics.i18n import resolve_locale
 from llm_reliability_analytics.models.config import Provider
-from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
-
 from llm_reliability_analytics.runner.llm_client import (
     LLMModelNotFoundError,
     LLMRequestError,
@@ -78,7 +76,7 @@ from llm_reliability_analytics.workflow.studies import (
     list_studies,
     start_study,
 )
-from llm_reliability_analytics.workflow.service import RunNotFoundError, RunReportResult
+from llm_reliability_analytics.workflow.service import RunNotFoundError
 
 router = APIRouter()
 
@@ -487,19 +485,7 @@ def evaluation_job_report_endpoint(
 ) -> EvaluationJobReportPayload:
     try:
         locale = resolve_locale(accept_language, lang)
-        payload = get_job_report_payload(job_id)
-        if locale != "en":
-            run_report = RunReportResult(
-                run_id=payload.run_id,
-                storage_summary=payload.storage_summary,
-                report=payload.report,
-            )
-            localized_md = append_job_context(
-                render_markdown_report(run_report, locale=locale),
-                payload.job,
-                locale=locale,
-            )
-            payload = payload.model_copy(update={"markdown_report": localized_md})
+        payload = get_job_report_payload(job_id, locale)
         response.headers["Content-Language"] = locale
         return payload
     except EvaluationJobNotFoundError as exc:
@@ -520,19 +506,7 @@ def evaluation_job_client_report_endpoint(
 ) -> EvaluationJobClientReportPayload:
     try:
         locale = resolve_locale(accept_language, lang)
-        payload = get_job_client_report_payload(job_id=job_id, failed_case_limit=failed_case_limit)
-        if locale != "en":
-            run_report = RunReportResult(
-                run_id=payload.run_id,
-                storage_summary=payload.storage_summary,
-                report=payload.report,
-            )
-            localized_md = append_job_context(
-                render_markdown_report(run_report, locale=locale),
-                payload.job,
-                locale=locale,
-            )
-            payload = payload.model_copy(update={"markdown_report": localized_md})
+        payload = get_job_client_report_payload(job_id, failed_case_limit, locale)
         response.headers["Content-Language"] = locale
         return payload
     except EvaluationJobNotFoundError as exc:
