@@ -49,9 +49,9 @@ env LLM_RELIABILITY_DB_PATH="$PWD/data/reliability.duckdb" .venv/bin/python -m u
 env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run dev -- --hostname 127.0.0.1
 ```
 
-Open the [client](http://127.0.0.1:3000/jobs) (or `/` which redirects to `/jobs/`) and
+Open the [client](http://127.0.0.1:3000/jobs) (or `/`, which opens `/connect/` until a target or a demo run exists, then `/jobs/`) and
 [OpenAPI description](http://127.0.0.1:8000/openapi.json).
-The client menu links Jobs, Compare, Advisor and New Job.
+The client menu links Jobs, Test Sets, Compare, Advisor, Connect and New Job.
 `GET /health` confirms HTTP availability.
 
 ## Offline bundle
@@ -99,7 +99,8 @@ Create a draft using a backend-listed dataset and model (`mock-baseline`, local 
 or an OpenAI-compatible endpoint), then explicitly run or queue it. The three demo presets
 use two tracked files: `data/raw/sample_test_cases.jsonl` and
 `data/adversarial/mvp_adversarial_v1.jsonl`. Regression v1 is a labeled alias of the
-sample data. Dataset paths refer to the backend filesystem.
+sample data. A dataset path names a file on the server, or `set:<name>@<version>`, one version of a
+[test set](#test-sets).
 
 Supported providers:
 - `mock-baseline`: Deterministic rule/hash-based answers; not guaranteed correct.
@@ -270,6 +271,25 @@ Error types worth knowing:
   models that reason before they answer need thousands of tokens.
 - `LLMServiceUnavailableError`, `LLMRequestError` and similar: the call failed and nothing was graded.
 
+## Test sets
+
+Test sets live in the database (table `test_sets`) and are edited under **Test Sets**. A save adds a
+version; saved versions never change.
+
+- `GET /test-sets` lists the newest version of every set. `GET /test-sets/{name}?version=N` returns one
+  version with its cases and the list of versions; without `version` it returns the newest.
+- `POST /test-sets` saves. `based_on` is the newest version you have seen, 0 for a new set; a 409 means
+  that someone saved a newer one. Give exactly one source: `cases`, `content` with `format` (`jsonl` or
+  `csv`, at most 20 million characters), `input_path` (a file on the server or another set), or `job_id`.
+- `job_id` with the set the job used takes over only the grading rules; everything else in the set stays.
+  The save is refused if the question of one of these cases has changed since the job ran. With a new
+  name it saves the cases of the job.
+- Refused: an invalid row, a repeated id, a case without a question or a category, a rule that cannot be used, a file
+  that is not UTF-8, and a save without a change. The rules of drafts are not checked.
+- Names have up to 80 characters of any language and start with a letter or a digit; `/`, `\` and `@` are
+  not allowed. A set cannot be renamed or deleted yet.
+- `llmrel run` reads files. For CI, download the set as `.jsonl` and commit it.
+
 ## Test cases from production traces
 
 `llmrel import-traces` turns the LLM spans of an OpenTelemetry export into draft cases, offline:
@@ -289,7 +309,8 @@ llmrel import-traces traces.jsonl --out data/raw/from_traces.jsonl [--dataset-ve
 - The answer in a trace is what the model said, not what is right. Every case is written with
   `status: draft`, and jobs ignore drafts. Review each row: correct `expected_answer` (`||`
   separates alternatives), choose `oracle_type` (`exact_match` is only a placeholder), set
-  `category`, then set `status` to `approved`.
+  `category`, then set `status` to `approved`. Upload the file as a [test set](#test-sets) to do this in
+  the app.
 - Repeated prompt and answer pairs are imported once. A system prompt or a multi-turn
   conversation becomes one text with `System:` / `User:` labels.
 - Exit codes: 0 drafts written, 4 unreadable input or an `--out` file that already exists (it is
@@ -300,7 +321,8 @@ llmrel import-traces traces.jsonl --out data/raw/from_traces.jsonl [--dataset-ve
 A study runs every candidate on one frozen dataset and says whether the best one is really
 better. In the UI open **Advisor**, pick 2 to 10 candidates, press **Prepare Study**, check the
 number of calls, then start it. Over HTTP: `POST /studies` (drafts only),
-`POST /studies/{id}/start`, `GET /studies/{id}`. From the command line, with the API stopped or
+`POST /studies/{id}/start`, `GET /studies/{id}`. Two candidates can be one system with different
+`settings`; they then need different version labels. From the command line, with the API stopped or
 another `--db`:
 
 ```bash
@@ -360,11 +382,11 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
 - Every job names a target: `target_id` on job creation, and optionally on
   `/evaluation-jobs/{id}/duplicate` to move the copy onto another target. The target decides
   provider, model and endpoint. The bundled UI then shows one target select on New Job (with the
-  config defaults prefilled) and "Run the same evaluation with another target" on the job page.
+  config defaults prefilled) and "Run it again with a change" on the job page.
 - The config `defaults` (temperature, max tokens, repeat count, timeout, seed, `top_p`) fill
   every field the request leaves out.
-- `GET /evaluation-jobs/options` lists `targets` (id, provider, model and model version only) and
-  `defaults`. A request can never set a URL or a key, and keys are never returned. A failure
+- `GET /evaluation-jobs/options` lists `targets` (id, provider, model, model version and settings with
+  their defaults) and `defaults`. A request can never set a URL or a key, and keys are never returned. A failure
   reason may name the endpoint URL and the key variable.
 - The file is re-read on every job create, duplicate, run and options call, so edits apply
   without a restart. An invalid file makes the options call return 503 with the `file:line`
@@ -376,11 +398,29 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
   `target_id` to move it onto a target. Without a config, a job that names a target cannot be run
   or retried either; duplicate it with a provider and model.
 
+### Settings of a target
+
+`settings` on a target names what a job may change, with the default values: true or false, a
+number, or text of up to 100,000 characters. A job sends `settings` with only the values it
+changes; an unknown name or another kind of value is refused. The job stores the full set it used.
+Retries and plain copies keep it; a copy with a `target_id` starts from the defaults of that target,
+so send the `settings` you want to keep.
+
+- `ollama`, `local` and `openai_compatible` always accept `system_prompt` (empty by default: no system
+  message is sent, but a prompt built into the model may still apply). They accept nothing else.
+- An `http` target puts settings into its body: every slot other than `{{prompt}}` and `{{seed}}` is a
+  setting, and slots and `settings` must name the same things. A lone slot keeps the type of the value.
+- A `python` target receives them in `options["settings"]`. `mock` accepts none.
+- Different settings never block a comparison. `/compare`, `run.json` (`differences`) and the CI summary
+  list what changed. `target_sha256` does not include them.
+- Settings are stored and shown in full. Never put a key or a password there.
+
 ### Test connection and server fingerprint
 
 "Test connection" beside the target select on New Job (`POST /targets/{id}/check`) sends one
-prompt with the config defaults and shows the raw response beside the extracted fields. It is a
-real call to your system; nothing is stored.
+prompt with the config defaults and the settings entered on the form, and shows the raw response beside
+the extracted fields. In the request they are `settings`; without it the defaults of the target are
+used. It is a real call to your system; nothing is stored.
 
 Every run on a real provider also records what the server says about itself in
 `test_runs.metadata.fingerprint` (job page, `GET /evaluation-jobs/{id}`, `run.json`): server kind
@@ -398,7 +438,8 @@ example in `docs/llmrel.example.yaml`.
 
 - `url` is literal; `method` is POST (default), PUT or PATCH; `headers` are literal and must
   not carry credentials (names like `Authorization`, `Cookie`, `*token*`, `*api-key*` are refused).
-- `body` is a JSON template. Quoted `"{{prompt}}"` and `"{{seed}}"` slots are filled per attempt;
+- `body` is a JSON template. Quoted `"{{prompt}}"` and `"{{seed}}"` slots are filled per attempt, every
+  other slot from the [settings](#settings-of-a-target) of the job;
   a lone `"{{seed}}"` is sent as a number, and no `{{seed}}` slot means no seed is sent.
   Temperature, max tokens and `top_p` are recorded on the job but not sent.
 - `response` paths use dotted keys and `[n]` indices (`data.items[0].text`, `$` for the whole
@@ -501,7 +542,7 @@ A system you can only call from Python is a target with `provider: python` and a
 ```python
 # my_adapter.py
 def answer(prompt: str, options: dict):
-    reply = my_agent.ask(prompt)          # options: model, temperature, max_tokens, top_p, seed, timeout
+    reply = my_agent.ask(prompt)          # options: model, temperature, max_tokens, top_p, seed, timeout, settings
     return {"output": reply.text, "contexts": reply.sources, "tool_calls": reply.calls}   # or just the text
 ```
 

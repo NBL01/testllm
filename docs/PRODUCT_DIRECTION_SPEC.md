@@ -19,7 +19,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 
 | # | Decision | Why | Ceiling and upgrade path |
 | --- | --- | --- | --- |
-| D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: a reverse proxy with SSO in front (report: Defer). |
+| D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: accounts with roles in the app (D14). |
 | D2 | **Trust boundary stays:** endpoint base URLs, API keys, CA paths and request templates come from server-side config (env or config file), never from UI request payloads. The UI selects targets by id. | Stops the UI from redirecting a key or making the server call arbitrary hosts. Every HTTP target must keep this property. | None. Not simplified away. |
 | D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
 | D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. YAML via PyYAML (`safe_load` only), decided 2026-12-19. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
@@ -31,7 +31,8 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D10 | A **first-run guide** derives progress from existing data. | No progress table to keep in sync. | Stored state only if steps stop being derivable. |
 | D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Decided on 2026-12-23: new databases do not have the columns; existing files keep them, unread, and nothing is dropped. |
 | D12 | `model_version` is a **free-form label the user sets per job** (start at 0.01, small bumps for small changes, bigger jumps for bigger ones). Comparing different versions of the same model is allowed; that is the regression use case. Done in 5d1f655. | Version identity from servers is weak (no server returns a weight digest). | A server-reported fingerprint (WS1) is stored beside the label, never instead of it. |
-| D13 | DuckDB with one worker stays. | Enough for a single client machine. Repositories are the only code that touches it. | Concurrent users means a different product (see D1). |
+| D13 | DuckDB with one worker stays. | Enough for a single client machine. | Measured on 2026-12-24 with a job running: 25 people at once, half of the requests under 44 ms, no errors (WS11). |
+| D14 | **The final product is one server that a team shares** (decided on 2026-12-24). The app holds everything: connections (address, format, key), settings of a target, test sets. `llmrel.yaml` stays for import, export and CI; an entry from the file wins and cannot be changed in the app. This replaces D1 and the UI half of D2 **once accounts exist**. Until then D1 and D2 hold. | A team working on one system is the common case, and editing a file on the server does not fit it. | Order: WS11, then accounts with roles, then connections saved in the app. |
 
 **Done**
 
@@ -171,14 +172,14 @@ C: `http` target and the normalized result (done, b64156d). D: fingerprint and E
   provider and model; moving it takes an explicit `target_id`.
 - Targets and defaults are listed by `GET /evaluation-jobs/options` (no new route), never
   with a URL, env name or key. An invalid file returns 503 with the `file:line` reason.
-- Not built: a per-target system prompt (no consumer yet).
+- A per-target system prompt came later, as a setting (WS11).
 
 **Slice C as built** (`http` target; operator reference in `docs/MVP_RUNBOOK.md`):
 
 - `provider: http` with a nested `http:` block (url, method, headers, JSON `body` template,
   `response` paths, `auth`, `ca_bundle`/`client_cert`/`client_key`, `validate_status`). Run mode
-  is `real_api`, so it compares with other real runs. Only `{{prompt}}` and `{{seed}}` exist;
-  temperature, max tokens and `top_p` are recorded but not sent.
+  is `real_api`, so it compares with other real runs. Every slot other than
+  `{{prompt}}` and `{{seed}}` is a setting with a default value (WS11); temperature, max tokens and `top_p` are recorded but not sent.
 - `LLMGeneration` gains `raw`, `contexts`, `tool_calls`; a failing call attaches its generation
   to the error. No `models/target.py`. One nullable column, `test_results.target_result_json`
   (raw cut at 65,536 characters, contexts, tool calls, status code, tries), returned by the traces
@@ -199,7 +200,8 @@ C: `http` target and the normalized result (done, b64156d). D: fingerprint and E
 
 - `runner/fingerprint.py` probes before the run; the result is stored in the existing
   `test_runs.metadata` JSON (no new column), also when the run fails. It adds `target_sha256`,
-  the hash of the target definition without id and version label. Eligibility is unchanged.
+  the hash of the target definition without id, version label, settings, recorder and telemetry keys.
+  Eligibility is unchanged.
 - NIM is not probed: the research did not confirm its `/v1/metadata` fields, so such a server is
   `vllm` if it says so in `/v1/models`, otherwise weak.
 - `POST /targets/{id}/check` with an optional prompt; nothing is stored. Existing providers still
@@ -439,8 +441,8 @@ the API, workflow, i18n and export tests are updated; the client test passes.
   applies in the CLI only).
 
 **Advisor.** A **study** is one comparable job per candidate on one frozen dataset. The
-candidates are targets from the config (or one target with different settings or
-`model_version` labels). The client's own dataset is the input; there is no bundled "task
+candidates are targets from the config (or one target with different settings, each under
+its own `model_version` label). The client's own dataset is the input; there is no bundled "task
 profile" catalog (the client's task is the task). The curated dataset is only the demo.
 
 - Reuse `duplicate_job(source, provider, model)` so jobs are comparable by construction.
@@ -488,8 +490,8 @@ list of buttons with completion stated in text.
 
 **Done**, with these deviations from the plan below:
 
-- CLI only (`llmrel import-traces FILE --out drafts.jsonl`). No API route: nothing in the UI
-  would call it, and approval happens by editing the written file. Add a route with a review page.
+- CLI only (`llmrel import-traces FILE --out drafts.jsonl`). Drafts are corrected and
+  approved in the written file, or in the app after uploading it as a test set (WS11).
 - `provenance` is a new optional `TestCase` field and also holds the traced model. Existing
   dataset hashes do not change.
 - Spans with `gen_ai.prompt*` count as LLM spans even without `gen_ai.operation.name` (older
@@ -628,6 +630,26 @@ together under `grading_rules` 3. Old runs are graded again from their saved ans
 - Results no longer carry `error_taxonomy` and `critical_error_flag`, and a run no longer keeps a second
   copy of its cases: nothing read them. Old databases keep the columns; nothing is dropped.
 
+### WS11: Groundwork for the shared server (D14, done)
+
+Three things had to exist before accounts and saved connections make sense.
+
+- **Storage for several people (c0539e7).** The database schema is checked once per file, not before every
+  query, which cost about 26 ms each time. The full check still runs at startup and at the start of a run.
+- **Settings (d2c1c34).** A target declares settings with default values: a system prompt and named
+  values. A job may change them and keeps the full set it used, so a prompt can be tried without touching
+  the file. An `http` target puts them into its body as `{{name}}`; a `python` target gets
+  `options["settings"]`. `/compare` names the target, model, version label and settings that differ, and for the
+  same target also the server version, model file and target definition. Settings are visible in the browser, so a key never belongs there.
+- **Test sets (589cea3).** Table `test_sets` (name, version, cases, note). A save always adds a version and
+  never changes an old one; it names the newest version it knows, so two people cannot overwrite each other.
+  A job refers to `set:<name>@<version>` in `input_path` and still keeps its own frozen copy. Cases come from
+  an upload (JSONL or CSV), a copy of a dataset, the editor on `/tests`, or a job whose rules were corrected.
+  A set is refused when a row is invalid or a grading rule cannot be used; drafts are kept and do not run.
+- Ceilings: a set cannot be renamed or deleted; nobody is named as the author of a version until accounts
+  exist; CI reads files, so a set is downloaded for it; the custom dataset path still reads any `.jsonl` or
+  `.csv` the server can read, which must be limited before other people get access.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -649,20 +671,17 @@ together under `grading_rules` 3. Old runs are graded again from their saved ans
 | Done | WS10 part 1: review fixes that change no score (7110fd4) | |
 | Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule (ce39099) | WS3, WS4 |
 | Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
+| Done | WS11 groundwork: storage for several people, settings, test sets (c0539e7, d2c1c34, 589cea3) | |
+| Next | Accounts with roles; limit which server files a dataset path may read | WS11 |
+| Then | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml` | accounts |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
-| Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
-
-Docs to update with the work: `README.md` (trust boundary now says "standalone, loopback by
-default"; install from the wheel), `docs/ARCHITECTURE.md` (product boundary sentence, which
-still says model comparison supports the flow "rather than replacing it with a
-recommendation-first product"; the targets and CLI), `docs/MVP_RUNBOOK.md` (CI recipes,
-config reference, offline install).
+| Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
 ## 5. Out of scope
 
-- accounts, auth, sessions, tenant isolation, Cloudflare, per-user storage or secrets
+- isolation between several client companies on one server, Cloudflare
 - hosting or serving models; recommending models the client has not configured
-- in-app editing of targets or secrets (they live in server-side config, D2)
+- in-app editing of targets or secrets before accounts exist (D2, D14)
 - executing user-supplied code strings in the server (the Python target runs a module the
   client's own config names, in the client's own process)
 - LLM-judge scoring, red-team generation, logprob metrics
@@ -689,8 +708,8 @@ config reference, offline install).
 6. **Correcting rules after a run.** Decided on 2026-12-22 and built: a case's rule is edited on
    the job page, tried on the saved answers and saved as a new job (`regraded_from`), and
    `/compare` can grade one run by the rules of the other. Ceiling: one case per save in the
-   client, and the corrected dataset is downloaded, not written back to its file. Upgrade path:
-   the endpoint already takes several edits.
+   client. Since 2026-12-24 the corrected rules can be saved back into the test set of the job (WS11).
+   Upgrade path: the endpoint already takes several edits.
 7. **Grading steps.** Decided on 2026-12-22 and built: `tools_required`, `tools_forbidden`,
    `tools_in_order`, `sources_required` and `sources_forbidden` in a case's metadata, checked
    beside its text rule (`oracles/steps.py`). Steps a target does not report fail as
@@ -699,4 +718,4 @@ config reference, offline install).
 8. **Should the connection screen get a Save button?** Copy and paste for now (decided on
    2026-12-22); open for later. Saving would be easier for the user, but the server would write
    its own config file on a browser's request, so anyone who can open the page could redirect
-   test questions and the keys sent with them. That changes D2.
+   test questions and the keys sent with them. Answered by D14: yes, after accounts exist.

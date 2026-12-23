@@ -12,7 +12,7 @@ on one frozen dataset and adds a recommendation computed on read (`analytics/rec
 
 | Process | Owns | Must not do |
 | --- | --- | --- |
-| Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Compare, Advisor, Connect, New Job), config text for a new target (`/connect`, copied by hand), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
+| Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Test Sets, Compare, Advisor, Connect, New Job), test set editor (`/tests`), config text for a new target (`/connect`, copied by hand), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
 | FastAPI, one worker | Job transitions, async queue scheduling, model calls, storage, comparison endpoints, exports | Share operational DB ownership with another process |
 | Queue CLI | HTTP queue-processing and stats requests (passes `wait=true`) | Open DuckDB or execute evaluation code locally |
 
@@ -33,7 +33,8 @@ the recorder and the telemetry receiver. CORS is a browser compatibility setting
 
 | Entity | Meaning |
 | --- | --- |
-| `evaluation_jobs` | Requested configuration, state, dataset snapshot/hash, source-job linkage, nullable `study_id` and execution timestamps |
+| `test_sets` | Test cases kept in the app, one row per name and version with its cases as JSON; rows are only added |
+| `evaluation_jobs` | Requested configuration with the full `settings` it used, state, dataset snapshot/hash, source-job linkage, nullable `study_id` and execution timestamps |
 | `test_runs` | Execution artifact, status, provider/model/settings and metadata |
 | `test_results` | Attempt-level input/output, scoring, error and latency evidence, with the original expected answer, oracle configuration and `created_at`; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
 
@@ -44,7 +45,8 @@ The same goes for columns the code no longer uses: they stay in an old file, unr
 stores one raw answer (`actual_answer`) and one normalized answer (`normalized_output`); `raw_output`,
 `actual_answer_normalized` and `normalized_answer` in outputs are other names for those two.
 
-A new job validates its JSONL/CSV cases, rejects invalid rows and duplicate case IDs,
+A new job takes its cases from a JSONL/CSV file, or from a version of a test set
+(`input_path` = `set:<name>@<version>`, checked when it was saved in `workflow/test_sets.py`). It rejects invalid rows and duplicate case IDs,
 resolves the case limit and dataset version, then persists the normalized snapshot.
 `dataset_sha256` is SHA-256 over canonical JSON of that effective snapshot.
 It is not a hash of file bytes or a full environment/model-weight fingerprint.
@@ -136,6 +138,7 @@ The live OpenAPI schema at `/openapi.json` is the exact route/parameter referenc
 | --- | --- |
 | Discovery | `/health`, `/models`, `/evaluation-jobs/options` |
 | Product lifecycle | `/evaluation-jobs`, `/{job_id}` and run/queue/cancel/retry/duplicate actions |
+| Test sets | `/test-sets`, `/test-sets/{name}` |
 | Studies and guide | `/studies`, `/studies/{study_id}`, `/studies/{study_id}/start`, `/guide` |
 | Queue operations | `/evaluation-jobs/process-queue`, `/evaluation-jobs/queue/stats` |
 | Job evidence | Summary, failed-cases, traces, report, client-report under `/evaluation-jobs/{job_id}` |

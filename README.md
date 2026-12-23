@@ -6,15 +6,17 @@ You give it test cases with known answers. It runs them several times against a 
 
 ![A study that ranks two local models, with the verdict on top and a confidence interval for each](docs/images/study.png)
 
-*A real study: Llama 3.2 1B and Qwen2.5 0.5B on Ollama, 30 cases, 3 repeats each. The 11-point gap is not enough to call a winner; the compare page estimates that about 159 cases are needed.*
+*A real study: Llama 3.2 1B and Qwen2.5 0.5B on Ollama, 30 cases, 3 repeats each. Both pass about half of the attempts, and 30 cases cannot say which one is better; the compare page estimates that about 220 cases are needed to show a 10-point difference.*
 
-**Contents:** [What it does](#what-it-does) · [Tour](#tour) · [Quick start](#quick-start) · [First evaluation](#first-evaluation) · [Connect your own system](#connect-your-own-system) · [Choose between models](#choose-between-models) · [Gate a CI pipeline](#gate-a-ci-pipeline) · [Dataset format](#dataset-format-and-graders) · [Metrics](#metrics-and-comparisons) · [Operations](#operations) · [Limits](#limits) · [Development](#development)
+**Contents:** [What it does](#what-it-does) · [Tour](#tour) · [Quick start](#quick-start) · [First evaluation](#first-evaluation) · [Your own test sets](#your-own-test-sets) · [Connect your own system](#connect-your-own-system) · [Choose between models](#choose-between-models) · [Gate a CI pipeline](#gate-a-ci-pipeline) · [Dataset format](#dataset-format-and-graders) · [Metrics](#metrics-and-comparisons) · [Operations](#operations) · [Limits](#limits) · [Development](#development)
 
 ## What it does
 
 - **Tests whole systems, not only models.** Targets can be Ollama, any OpenAI-compatible server (vLLM, LM Studio, OpenRouter), a RAG service or agent behind your own JSON API, or a Python function.
+- **Tries a change before you ship it.** Run the same cases with another model, system prompt or setting, and see what changed next to what it did to the results.
+- **Keeps your test cases in the app**, with a version for every save.
 - **Repeats every case** and separates "passes every time" from "passes sometimes".
-- **Compares runs honestly.** You get confidence intervals, an exact paired test and one of four verdicts: improved, regressed, within noise (a difference that matters is ruled out), or inconclusive. Runs that differ in dataset or settings are refused, with the reason.
+- **Compares runs honestly.** You get confidence intervals, an exact paired test and one of four verdicts: improved, regressed, within noise (a difference that matters is ruled out), or inconclusive. Runs with different test cases, grading rules or run parameters (such as temperature or repeats) are refused, with the reason.
 - **Recommends a model** from 2 to 10 candidates, or says the evidence is too thin.
 - **Shows why something failed:** prompt, raw answer, expected answer and grader decision for every attempt.
 - **Gates CI** through exit codes and JUnit XML.
@@ -35,7 +37,7 @@ The pass rate and its 95% confidence interval come first, then the weakest categ
 
 ### Compare two runs
 
-The verdict is on top. The right-hand chart shows the difference between the runs; the shaded zone marks differences too small to matter.
+The verdict is on top, and **What Changed** lists the target, model, version label and settings that differ. For two runs of the same target it also lists what the server reports about itself, such as its version or the model file. The right-hand chart shows the difference between the runs; the shaded zone marks differences too small to matter.
 
 ![Compare page with the verdict, both pass rates and the difference](docs/images/compare.png)
 
@@ -74,7 +76,7 @@ Open [http://127.0.0.1:8000/jobs/](http://127.0.0.1:8000/jobs/). The API descrip
 2. For a real model, open **New Job** and pick a provider and model. With Ollama, run `ollama pull <model>` first.
 3. Keep at least 2 repeats: `pass^k`, `pass@k` and unstable cases need them. At temperature 0 the repeats are nearly identical, so use the temperature you run in production.
 4. Press **Create and Run**. The dataset is frozen into the job, so later edits to the file do not change the result.
-5. On the finished job, use **Run the same evaluation with another model**, run the copy, then press **Compare with Source**.
+5. On the finished job, open **Run it again with a change**. It starts with the values of this job; change the model, the system prompt or another setting, and press **Create Comparable Draft**. Run the copy, then press **Compare with Source**.
 
 Providers available without a config file:
 
@@ -85,6 +87,27 @@ Providers available without a config file:
 | `openai_compatible` | Any `/chat/completions` server, set by `LLM_RELIABILITY_OPENAI_BASE_URL` and `LLM_RELIABILITY_OPENAI_API_KEY` on the server. |
 
 Bundled datasets: a curated set of 30 realistic cases (`data/raw/curated_realistic_v2.jsonl`), a 20-case smoke set, a 300-case set and a small adversarial set.
+
+## Your own test sets
+
+Results are only as useful as the questions. Open **Test Sets** and start from a file, from a copy of a bundled dataset, or from a question you write there.
+
+![A test set with one case open: question, rule, expected answer, options, category and status](docs/images/test-set.png)
+
+A CSV needs four columns. This one works as it is (save it as UTF-8; a semicolon as separator is fine):
+
+```csv
+category,prompt,expected_answer,oracle_type
+refunds,How many days do I have to return an item? Answer with the number only.,14,exact_match
+refunds,Can I return a used item? Start with yes or no.,^\W*no\b,regex_match
+```
+
+- **Every save adds a version** and never changes an old one. A job names the version it used and keeps its own copy, so an old result always shows the questions it was run with. To bring an old version back, open it and save it.
+- **Nobody overwrites a colleague.** If someone saved a newer version while you were editing, your save is refused and your text stays on the page.
+- **Mistakes show up when you save**, not in the middle of a run: a missing field, a repeated id, or a rule that cannot be used, such as a broken pattern or a number rule without a number. Drafts are kept, but do not run until you mark them ready.
+- **Give your cases an `id`** when you plan to upload the file again. Without one, each upload makes new ids.
+
+All fields and grading rules: [Dataset format and graders](#dataset-format-and-graders).
 
 ## Connect your own system
 
@@ -103,9 +126,10 @@ targets:
   - id: support-rag                      # your own JSON API
     provider: http
     model: support-rag
+    settings: {top_k: 5}                 # defaults; a job can use other values
     http:
       url: https://rag.internal.example/api/v1/ask
-      body: {question: "{{prompt}}", top_k: 5}
+      body: {question: "{{prompt}}", top_k: "{{top_k}}"}
       response: {output: answer, contexts: chunks}
       auth: {type: bearer, token_env: RAG_API_TOKEN}
   - id: support-agent                    # no API: a Python function in my_adapter.py next to this file
@@ -123,14 +147,15 @@ env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve --config llmrel
 
 New Job then offers your targets, and **Test connection** sends one prompt and shows the raw reply. Endpoints and keys come only from this file and the environment: a browser request can never set them, and keys are never stored or shown. A failing provider fails the job; it never falls back to a mock.
 
-- `python` targets run your code inside the tester, with its permissions.
+- **Settings** are what you want to vary: a system prompt, `top_k`, a switch. The file gives the names and defaults, New Job shows a field for each, and the job saves the full set it used. Model servers always take a system prompt. Everyone who can open the page can read settings, so never put a key there.
+- `python` targets run your code inside the tester, with its permissions. They get the settings in `options["settings"]`.
 - A request is sent again, up to twice, when the server is overloaded or drops the connection (`http`, `ollama` and `openai_compatible`), so point agents with side effects at a test environment. The waiting counts as latency for `http` and `openai_compatible`.
 
 Every option: [annotated example](docs/llmrel.example.yaml), [JSON Schema](docs/llmrel.schema.json) for editor completion, and the runbook on [`http`](docs/MVP_RUNBOOK.md#http-targets-your-own-api) and [`python`](docs/MVP_RUNBOOK.md#python-targets-no-http-api) targets.
 
 ## Choose between models
 
-Open **Advisor**, tick 2 to 10 candidates and press **Prepare Study**. It shows how many calls it will make before anything is sent. The result is one of:
+Open **Advisor**, tick 2 to 10 candidates and press **Prepare Study**. A candidate can also be the same system with other settings, for example two system prompts. It shows how many calls it will make before anything is sent. The result is one of:
 
 | Verdict | Meaning |
 | --- | --- |
@@ -222,7 +247,7 @@ Details: [runbook](docs/MVP_RUNBOOK.md#live-telemetry-tools-and-sources-from-ope
 
 ## Dataset format and graders
 
-Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
+Test cases come from a [test set](#your-own-test-sets) in the app, or from a `.jsonl` (one JSON object per line) or `.csv` file on the server. Both use the fields below. Relative paths are resolved as-is first, then under `data/raw/`, `data/adversarial/`, and `data/`.
 
 ### Fields
 
@@ -235,7 +260,7 @@ Evaluation datasets are `.jsonl` (one JSON object per line) or `.csv` files. Rel
 | `id` | Optional | `string` | Stable case identifier; auto-generated UUID if omitted or blank. |
 | `difficulty` | Optional | `easy` \| `medium` \| `hard` | A label for you; no metric uses it. |
 | `metadata` | Optional | JSON object (JSON string in CSV) | Grader-specific options (defaults to `{}`). |
-| `dataset_version` | Optional | `string` | Defaults to `"v1"`. |
+| `dataset_version` | Optional | `string` | Defaults to `"v1"`. In a test set it is always the name and version of the set, such as `Refunds v2`. |
 | `test_source` | Optional | `regression` \| `trace_replay` \| `adversarial` \| `synthetic` | Defaults to `"regression"`. |
 | `status` | Optional | `draft` \| `approved` \| `archived` | Only `approved` rows and rows without a status enter a job. |
 | `provenance` | Optional | `{"kind": "trace", "ref": "<traceId>/<spanId>", "model": "..."}` | Written by `llmrel import-traces` (see the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces)). |
@@ -289,7 +314,7 @@ Tool calls come from the [recorder](#see-tool-calls-without-an-adapter), from [t
 
 ### Fix a rule after a run
 
-A case can fail because its rule is wrong, not the answer. On the job page, open a failed attempt or a trace and choose **Change how this case is graded**. **Try on Saved Answers** shows what the new rule decides without calling the model; **Save as New Job** keeps the result as a separate job and leaves the original unchanged. **Download Test Cases .jsonl** gives you the corrected dataset for later runs.
+A case can fail because its rule is wrong, not the answer. On the job page, open a failed attempt or a trace and choose **Change how this case is graded**. **Try on Saved Answers** shows what the new rule decides without calling the model; **Save as New Job** keeps the result as a separate job and leaves the original unchanged. **Keep these test cases as a test set** saves the corrected rules: as the next version of the set the job used, or as a new set. **Download Test Cases .jsonl** gives you the same as a file, for example for CI.
 
 Two runs are compared only when they were graded by the same rules, so `/compare` can grade the saved answers of one run with the rules of the other. A run graded by an older version of the tester is brought up to date the same way. Correct a rule because it is wrong, not because a model failed it: rules fitted to one model's answers no longer measure anything.
 
@@ -299,7 +324,7 @@ Two runs are compared only when they were graded by the same rules, so `/compare
 llmrel import-traces traces.jsonl --out data/raw/from_traces.jsonl
 ```
 
-This reads an OTLP-JSON export and writes one **draft** case per LLM call. Drafts are ignored until you correct the expected answer, choose a grader and set `status` to `approved`: a trace holds what the model said, not what is right. See the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces).
+This reads an OTLP-JSON export and writes one **draft** case per LLM call. Upload the file under **Test Sets** to correct the drafts in the app. Drafts are ignored until you correct the expected answer, choose a grader and set `status` to `approved`: a trace holds what the model said, not what is right. See the [runbook](docs/MVP_RUNBOOK.md#test-cases-from-production-traces).
 
 ## Metrics and comparisons
 
@@ -338,7 +363,8 @@ Environment variables, backup and restore, and failure recovery are in the [runb
 
 ## Limits
 
-- One machine, one server process, trusted local users. There is no login and no multi-user mode.
+- One machine, one server process, trusted local users. There is no login yet; one server for a whole team is [planned](docs/PRODUCT_DIRECTION_SPEC.md).
+- A test set cannot be renamed or deleted yet.
 - One evaluation runs at a time, in the order queued.
 - Graders are rules. Open-ended quality such as tone or helpfulness is out of reach unless a rule can express it.
 - An answer is limited to 32,768 output tokens per attempt (512 unless you change it). A failed answer that stopped at the limit is labelled `cut_off` when the server reports it, which `http` and `python` targets do not.
