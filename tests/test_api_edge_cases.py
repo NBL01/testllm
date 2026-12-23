@@ -502,7 +502,7 @@ def test_exact_match_oracle_strict_output_multi_word_expected(monkeypatch, tmp_p
     )
     assert res_sentence.is_correct is False
     assert res_sentence.error_type == "format_violation"
-    assert res_sentence.details["comparison_result"] == "contains_match_rejected_by_strict_output"
+    assert res_sentence.details["comparison_result"] == "contains_match_not_allowed"
 
     # Partial prefix only -> wrong answer
     res_partial = oracle.evaluate(expected_answer="San Francisco", actual_answer="San", metadata=strict)
@@ -675,16 +675,6 @@ def test_job_options_includes_openai_compatible_and_base_url(monkeypatch, tmp_pa
 # ---------------------------------------------------------------------------
 # Findings from the agy adversarial review (2026-11-21), fixed and pinned here.
 # ---------------------------------------------------------------------------
-
-def test_exact_match_strict_output_rejects_number_inside_text_even_without_substring_matching() -> None:
-    oracle = ExactMatchOracle()
-    for metadata in ({"strict_output": True, "strict_exact": True}, {"strict_output": True}):
-        result = oracle.evaluate(expected_answer="10", actual_answer="The total answer is 10 items.", metadata=metadata)
-        assert (result.is_correct, result.error_type) == (False, "format_violation"), metadata
-    # Without either strict option the number is found in the sentence.
-    for metadata, correct in (({}, True), ({"strict_exact": True}, False)):
-        assert oracle.evaluate(expected_answer="10", actual_answer="The total answer is 10 items.", metadata=metadata).is_correct is correct
-
 
 def test_real_provider_wall_clock_latency_is_labelled_observed(monkeypatch, tmp_path) -> None:
     from llm_reliability_analytics.runner.llm_client import LLMGeneration

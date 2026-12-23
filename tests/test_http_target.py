@@ -24,7 +24,7 @@ from llm_reliability_analytics.ingestion.config_loader import ConfigError, load_
 from llm_reliability_analytics.main import app
 from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.models import domain
-from llm_reliability_analytics.runner import http_target
+from llm_reliability_analytics.runner import http_target, resend
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.http_target import build_http_client
 from llm_reliability_analytics.runner.llm_client import (
@@ -109,7 +109,8 @@ def fake():
 @pytest.fixture
 def sleeps(monkeypatch):
     slept: list[float] = []
-    monkeypatch.setattr(http_target, "time", SimpleNamespace(sleep=slept.append))
+    monkeypatch.setattr(resend, "BACKOFF_SECONDS", 1.0)
+    monkeypatch.setattr(resend, "time", SimpleNamespace(sleep=slept.append))
     return slept
 
 

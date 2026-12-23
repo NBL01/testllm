@@ -37,7 +37,7 @@ targets:
   #   python: {callable: "my_adapter:answer", path: .}   # my_adapter.py next to this file; def answer(prompt, options)
 defaults:
   temperature: 0
-  max_tokens: 128
+  max_tokens: 512              # models that reason before they answer need thousands
   repeat_count: 3
   seed: 42
   # top_p: 0.9

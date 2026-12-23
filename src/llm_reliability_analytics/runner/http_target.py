@@ -7,7 +7,6 @@ import json
 import os
 import re
 import ssl
-import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,10 +23,8 @@ from llm_reliability_analytics.runner.llm_client import (
     LLMRequestError,
     LLMServiceUnavailableError,
 )
+from llm_reliability_analytics.runner.resend import BUSY_STATUS, RESENDS, send
 
-RETRY_STATUS = {429, 502, 503, 504}
-RETRIES = 2
-BACKOFF_SECONDS = 1.0
 SNIPPET = 300
 MAX_BODY_BYTES = 1_048_576
 _SLOT = re.compile(r"\{\{(prompt|seed)\}\}")
@@ -197,37 +194,25 @@ class HttpTargetClient(BaseLLMClient):
         url, timeout = self.http.url, self.timeout_seconds
         body = _render(self.http.body, {"prompt": prompt, "seed": seed})
         headers = {**self.http.headers, **self.auth_headers}
-        tries = 0
-        while True:
-            tries += 1
-            resend = tries <= RETRIES
-            try:
-                with httpx.Client(timeout=timeout, verify=self.verify) as client:
-                    response = client.request(self.http.method, url, json=body, headers=headers)
-            except httpx.ConnectTimeout:
-                raise self._error(LLMConnectionError, f"no connection to {url} within {timeout:g} s") from None
-            except httpx.TimeoutException:
-                raise self._error(LLMServiceUnavailableError, f"timed out after {timeout:g} s") from None
-            except (httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError) as exc:
-                if resend:
-                    time.sleep(BACKOFF_SECONDS * 2 ** (tries - 1))
-                    continue
-                name = type(exc).__name__
-                if not isinstance(exc, (httpx.ConnectError, httpx.ProxyError)):
-                    raise self._error(LLMServiceUnavailableError, f"the connection failed {tries} times ({name})", tries=tries) from None
-                if _tls_failure(exc):
-                    text = f"TLS certificate verification failed for {url}; set targets.{self.target_id}.http.ca_bundle or SSL_CERT_FILE"
-                else:
-                    text = f"not reachable at {url} ({name}); for an internal host check NO_PROXY"
-                raise self._error(LLMConnectionError, text, tries=tries) from None
-            except httpx.HTTPError as exc:
-                raise self._error(LLMRequestError, f"the request failed ({type(exc).__name__})") from None
-
-            status, text = response.status_code, self._scrub(response.text)
-            if not self._accepts(status) and status in RETRY_STATUS and resend:
-                time.sleep(BACKOFF_SECONDS * 2 ** (tries - 1))
-                continue
-            break
+        try:
+            with httpx.Client(timeout=timeout, verify=self.verify) as client:
+                response, tries = send(lambda: client.request(self.http.method, url, json=body, headers=headers), self._accepts)
+        except httpx.ConnectTimeout:
+            raise self._error(LLMConnectionError, f"no connection to {url} within {timeout:g} s") from None
+        except httpx.TimeoutException:
+            raise self._error(LLMServiceUnavailableError, f"timed out after {timeout:g} s") from None
+        except (httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError) as exc:
+            name, tries = type(exc).__name__, RESENDS + 1
+            if not isinstance(exc, (httpx.ConnectError, httpx.ProxyError)):
+                raise self._error(LLMServiceUnavailableError, f"the connection failed {tries} times ({name})", tries=tries) from None
+            if _tls_failure(exc):
+                text = f"TLS certificate verification failed for {url}; set targets.{self.target_id}.http.ca_bundle or SSL_CERT_FILE"
+            else:
+                text = f"not reachable at {url} ({name}); for an internal host check NO_PROXY"
+            raise self._error(LLMConnectionError, text, tries=tries) from None
+        except httpx.HTTPError as exc:
+            raise self._error(LLMRequestError, f"the request failed ({type(exc).__name__})") from None
+        status, text = response.status_code, self._scrub(response.text)
 
         def fail(error_class: type[LLMClientError], message: str) -> LLMClientError:
             return self._error(error_class, message, body=text, status=status, tries=tries)
@@ -239,7 +224,7 @@ class HttpTargetClient(BaseLLMClient):
                 raise fail(LLMModelNotFoundError, f"HTTP 404 from {url}; check targets.{self.target_id}.http.url")
             wanted = ", ".join(map(str, self.http.validate_status)) if self.http.validate_status else "2xx"
             after = f" after {tries} tries" if tries > 1 else ""
-            raise fail(LLMServiceUnavailableError if status in RETRY_STATUS else LLMRequestError,
+            raise fail(LLMServiceUnavailableError if status in BUSY_STATUS else LLMRequestError,
                        f"expected HTTP {wanted}, received HTTP {status}{after}")
         if len(response.content) > MAX_BODY_BYTES:
             raise fail(LLMRequestError, f"expected a body of at most {MAX_BODY_BYTES} bytes, received {len(response.content)}")

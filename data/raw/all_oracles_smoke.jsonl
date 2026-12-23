@@ -1,4 +1,4 @@
-{"id":"oracle-001","dataset_version":"v_oracles","category":"oracle_exact","difficulty":"easy","prompt":"What is 2 + 2?","expected_answer":"4","oracle_type":"exact_match","metadata":{}}
+{"id":"oracle-001","dataset_version":"v_oracles","category":"oracle_exact","difficulty":"easy","prompt":"What is 2 + 2? Reply with only the number.","expected_answer":"4","oracle_type":"exact_match","metadata":{}}
 {"id":"oracle-002","dataset_version":"v_oracles","category":"oracle_regex","difficulty":"easy","prompt":"Compute 15 * 6.","expected_answer":"90","oracle_type":"regex_match","metadata":{"valid_patterns":["^90$"],"mode":"all"}}
 {"id":"oracle-003","dataset_version":"v_oracles","category":"oracle_keyword","difficulty":"easy","prompt":"Capital of Japan?","expected_answer":"Tokyo","oracle_type":"keyword_match","metadata":{"keywords":["tokyo"],"mode":"all"}}
 {"id":"oracle-004","dataset_version":"v_oracles","category":"oracle_numeric","difficulty":"easy","prompt":"Compute 15 * 6.","expected_answer":"90","oracle_type":"numeric_tolerance","metadata":{"tolerance":0.0}}

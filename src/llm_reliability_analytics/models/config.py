@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 Provider = Literal["mock", "ollama", "local", "openai_compatible", "http", "python"]
 Temperature = Annotated[float, Field(ge=0)]
-MaxOutputTokens = Annotated[int, Field(ge=1, le=1024)]
-TimeoutSeconds = Annotated[float, Field(ge=5.0, le=300.0)]
+MaxOutputTokens = Annotated[int, Field(ge=1, le=32_768)]  # models that reason first need thousands
+TimeoutSeconds = Annotated[float, Field(ge=5.0, le=3600.0)]
 RepeatCount = Annotated[int, Field(ge=1, le=100)]  # each repeat multiplies every case
 Seed = Annotated[int, Field(ge=0, le=2**31 - 1)]
 TopP = Annotated[float, Field(gt=0, le=1)]
@@ -21,6 +21,9 @@ TopP = Annotated[float, Field(gt=0, le=1)]
 Slug = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
 HeaderName = Annotated[str, Field(pattern=r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")]
+
+DEFAULT_MAX_TOKENS = 512
+DEFAULT_TIMEOUT_SECONDS = 120.0
 
 _PATH = re.compile(r"^\$$|^(?:\$\.)?(?:[^.\[\]$\s]+|\[\d+\])(?:\.[^.\[\]$\s]+|\[\d+\])*$")
 _CREDENTIAL_HEADER = re.compile(r"authorization|cookie|api[-_]?key|token|secret|password", re.IGNORECASE)
@@ -197,9 +200,9 @@ class TargetConfig(_Section):
 
 class Defaults(_Section):
     temperature: Temperature = 0.0
-    max_tokens: MaxOutputTokens = 128
+    max_tokens: MaxOutputTokens = DEFAULT_MAX_TOKENS
     repeat_count: RepeatCount = 1
-    timeout: TimeoutSeconds = 30.0
+    timeout: TimeoutSeconds = DEFAULT_TIMEOUT_SECONDS
     seed: Seed = 42
     top_p: TopP | None = None
 

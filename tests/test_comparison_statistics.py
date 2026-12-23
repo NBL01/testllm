@@ -238,36 +238,62 @@ def test_case_level_interval_is_wider_than_attempt_level_wilson() -> None:
 
 
 def test_paired_difference_matches_hand_computation() -> None:
-    # d = [0, 1/3, -1/3, 0, 1/3]; mean 1/15, sd 0.27889; t(4) = 2.776
-    paired = _paired([3, 2, 1, 3, 1], [3, 3, 0, 3, 2], 3)["paired_difference"]
+    # d = 4 x 1/3, 2 x -1/3, 4 x 0; mean 1/15, sd 0.26294; t(9) = 2.262
+    paired = _paired([2] * 4 + [1] * 2 + [3] * 4, [3] * 4 + [0] * 2 + [3] * 4, 3)["paired_difference"]
     assert paired["mean"] == pytest.approx(1 / 15)
-    assert paired["cases"] == 5
-    assert paired["ci_low"] == pytest.approx(1 / 15 - 0.34623, abs=1e-4)
-    assert paired["ci_high"] == pytest.approx(1 / 15 + 0.34623, abs=1e-4)
-    assert paired["mde"] == pytest.approx(0.34942, abs=1e-4)
+    assert paired["cases"] == 10
+    assert paired["ci_low"] == pytest.approx(1 / 15 - 0.18810, abs=1e-4)
+    assert paired["ci_high"] == pytest.approx(1 / 15 + 0.18810, abs=1e-4)
+    assert paired["mde"] == 0.6  # the sign test needs 6 changed cases
     assert paired["min_effect"] == 0.10
-    assert paired["cases_needed"] == 62
+    assert paired["cases_needed"] == 55
+
+
+def test_few_changed_cases_use_the_exact_bound() -> None:
+    # 0 of 30 cases changed: 1 - 0.05 ** (1 / 30) = 0.0950; 1 of 30 changed: 0.1486 (Clopper-Pearson, one-sided 95%)
+    unchanged = _paired([1] * 30, [1] * 30, 1)["paired_difference"]
+    assert (unchanged["ci_low"], unchanged["ci_high"], unchanged["mde"], unchanged["cases_needed"]) == (-0.096, 0.096, 0.2, 29)
+    changed = _paired([1] * 30, [0] + [1] * 29, 1)["paired_difference"]
+    assert (changed["ci_high"], changed["cases_needed"]) == (0.149, 46)
 
 
 @pytest.mark.parametrize(
-    ("base", "cand", "k", "verdict", "mde_at_most"),
+    ("base", "cand", "k", "verdict"),
     [
-        ([1] * 26 + [0] * 4, [1] * 30, 1, "inconclusive", None),
-        ([1] * 40 + [0] * 20, [1] * 60, 1, "improved", None),
-        ([1] * 20 + [0] * 10, [1] * 20 + [0] * 10, 1, "within_noise", 0.0),
-        ([0] * 30 + [1] * 970, [1] * 30 + [0] * 30 + [1] * 940, 1, "within_noise", 0.10),
+        ([1] * 26 + [0] * 4, [1] * 30, 1, "inconclusive"),
+        ([1] * 40 + [0] * 20, [1] * 60, 1, "improved"),
+        ([1] * 20 + [0] * 10, [1] * 20 + [0] * 10, 1, "within_noise"),
+        ([1] * 28, [1] * 28, 1, "inconclusive"),
+        ([1] * 29, [1] * 29, 1, "within_noise"),
+        ([1] * 45, [0] + [1] * 44, 1, "inconclusive"),
+        ([1] * 46, [0] + [1] * 45, 1, "within_noise"),
+        ([0] * 30 + [1] * 970, [1] * 30 + [0] * 30 + [1] * 940, 1, "within_noise"),
     ],
 )
-def test_verdict_table(base, cand, k, verdict, mde_at_most) -> None:
-    outcome = _paired(base, cand, k)
-    assert outcome["statistical_significance"]["verdict"] == verdict
-    if mde_at_most is not None:
-        assert outcome["paired_difference"]["mde"] <= mde_at_most
+def test_verdict_table(base, cand, k, verdict) -> None:
+    assert _paired(base, cand, k)["statistical_significance"]["verdict"] == verdict
 
 
-def test_identical_runs_need_no_extra_cases() -> None:
-    paired = _paired([1] * 10, [1] * 10, 1)["paired_difference"]
-    assert (paired["mde"], paired["cases_needed"]) == (0.0, None)
+def _with_failed_calls(passes: list[int], failed: range) -> list[Result]:
+    results = _repeats(passes, 1)
+    for index in failed:
+        results[index].is_correct, results[index].error_type = False, "LLMServiceUnavailableError"
+        results[index].oracle_details_json = json.dumps({"reason": "model_generation_error"})
+    return results
+
+
+def test_a_verdict_that_depends_on_failed_calls_is_inconclusive() -> None:
+    outcome = compare_runs(_repeats([1] * 60, 1), _with_failed_calls([1] * 60, range(8)))
+    assert outcome["statistical_significance"]["verdict"] == "inconclusive"
+    assert outcome["failed_calls"] == {"cases": 8, "baseline": 0, "candidate": 8,
+                                       "verdict_counted": "regressed", "verdict_left_out": "within_noise"}
+
+
+def test_failed_calls_that_do_not_decide_leave_the_verdict() -> None:
+    outcome = compare_runs(_repeats([1] * 60, 1), _with_failed_calls([1] * 40 + [0] * 20, range(3)))
+    assert outcome["statistical_significance"]["verdict"] == "regressed"
+    assert outcome["failed_calls"]["verdict_left_out"] == "regressed"
+    assert compare_runs(_repeats([1] * 60, 1), _repeats([1] * 60, 1))["failed_calls"] is None
 
 
 def test_compare_api_rejects_invalid_min_effect(compare_client) -> None:

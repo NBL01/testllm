@@ -43,8 +43,7 @@ class ExactMatchOracle(BaseOracle):
         actual_normalized = normalize_answer(actual_answer)
         valid_answers = _extract_valid_answers(expected_answer, metadata)
         normalized_candidates = [normalize_answer(answer) for answer in valid_answers if normalize_answer(answer)]
-        strict_exact = bool(metadata.get("strict_exact", False))
-        allow_substring_match = bool(metadata.get("allow_substring_match", not strict_exact))
+        allow_substring_match = bool(metadata.get("allow_substring_match", False))
         number_tolerance = float(metadata.get("number_tolerance", 0.0))
 
         if not normalized_candidates:
@@ -57,7 +56,6 @@ class ExactMatchOracle(BaseOracle):
                     "expected_normalized": [],
                     "actual_normalized": actual_normalized,
                     "comparison_result": "no_expected_candidates",
-                    "strict_exact": strict_exact,
                 },
             )
 
@@ -82,7 +80,6 @@ class ExactMatchOracle(BaseOracle):
                     "actual_value": actual_number,
                     "absolute_difference": difference,
                     "number_tolerance": number_tolerance,
-                    "strict_exact": strict_exact,
                 },
             )
 
@@ -106,89 +103,32 @@ class ExactMatchOracle(BaseOracle):
                     "actual_normalized": actual_normalized,
                     "comparison_result": "exact_match",
                     "matched_candidate": matched_candidate,
-                    "strict_exact": strict_exact,
                 },
             )
 
-        if allow_substring_match:
-            contained_candidate = next(
-                (
-                    candidate
-                    for candidate in text_candidates
-                    if _contains_normalized_phrase(actual_normalized, candidate)
-                ),
-                None,
-            )
-            if contained_candidate is not None and metadata.get("strict_output") and "allow_substring_match" not in metadata:
-                # The case demands only the answer; finding it inside a sentence is a format failure.
-                return OracleEvaluation(
-                    is_correct=False,
-                    score=0.0,
-                    error_type="format_violation",
-                    explanation="strict_output requires only the answer; the expected answer appears inside other text.",
-                    details={
-                        "expected_normalized": normalized_candidates,
-                        "actual_normalized": actual_normalized,
-                        "comparison_result": "contains_match_rejected_by_strict_output",
-                        "matched_candidate": contained_candidate,
-                        "strict_exact": strict_exact,
-                        "strict_output": True,
-                    },
-                )
-            if contained_candidate is not None:
-                return OracleEvaluation(
-                    is_correct=True,
-                    score=1.0,
-                    error_type=None,
-                    explanation="Expected answer found in normalized model output.",
-                    details={
-                        "expected_normalized": normalized_candidates,
-                        "actual_normalized": actual_normalized,
-                        "comparison_result": "contains_match",
-                        "matched_candidate": contained_candidate,
-                        "strict_exact": strict_exact,
-                    },
-                )
-
-        actual_value = _parse_number(actual_answer or "")
         numeric_candidates = [value for value in (_parse_number(answer) for answer in valid_answers if not any(char.isalpha() for char in answer))
                               if value is not None]
-        if actual_value is not None and numeric_candidates:
-            closest_expected = min(numeric_candidates, key=lambda value: abs(value - actual_value))
-            difference = abs(closest_expected - actual_value)
-            if difference <= number_tolerance and metadata.get("strict_output"):
-                # Plain numbers were decided above; this number was pulled out of surrounding text.
-                return OracleEvaluation(
-                    is_correct=False,
-                    score=0.0,
-                    error_type="format_violation",
-                    explanation="strict_output requires only the answer; the expected number appears inside other text.",
-                    details={
-                        "expected_normalized": normalized_candidates,
-                        "actual_normalized": actual_normalized,
-                        "comparison_result": "numeric_in_text_rejected_by_strict_output",
-                        "actual_value": actual_value,
-                        "strict_exact": strict_exact,
-                        "strict_output": True,
-                    },
-                )
-            if difference <= number_tolerance and not strict_exact:
-                return OracleEvaluation(
-                    is_correct=True,
-                    score=1.0,
-                    error_type=None,
-                    explanation="Numeric value matches expected answer within tolerance.",
-                    details={
-                        "expected_normalized": normalized_candidates,
-                        "actual_normalized": actual_normalized,
-                        "comparison_result": "numeric_equivalent",
-                        "expected_value": closest_expected,
-                        "actual_value": actual_value,
-                        "absolute_difference": difference,
-                        "number_tolerance": number_tolerance,
-                        "strict_exact": strict_exact,
-                    },
-                )
+        numbers = _numbers(actual_answer or "")
+        same_number = bool(numbers) and any(abs(value - numbers[-1]) <= number_tolerance for value in numeric_candidates)
+        contained = next((candidate for candidate in text_candidates if _contains_normalized_phrase(actual_normalized, candidate)), None)
+        if contained is not None or same_number:
+            # "$1,234" is the number 1234 written differently, not a number inside other text.
+            only_number = same_number and len(numbers) == 1 and not any(char.isalpha() for char in actual_answer or "")
+            is_correct = only_number or allow_substring_match
+            return OracleEvaluation(
+                is_correct=is_correct,
+                score=1.0 if is_correct else 0.0,
+                error_type=None if is_correct else "format_violation",
+                explanation="Numeric value matches expected answer within tolerance." if only_number
+                else "Expected answer found inside the model output." if is_correct
+                else "The expected answer appears inside other text; set allow_substring_match to accept that.",
+                details={
+                    "expected_normalized": normalized_candidates,
+                    "actual_normalized": actual_normalized,
+                    "comparison_result": "numeric_equivalent" if only_number else "contains_match" if is_correct else "contains_match_not_allowed",
+                    "matched_candidate": contained,
+                },
+            )
 
         best_similarity = max(_token_overlap_score(candidate, actual_normalized) for candidate in normalized_candidates)
         partial_threshold = float(metadata.get("partial_threshold", 0.85))
@@ -207,7 +147,6 @@ class ExactMatchOracle(BaseOracle):
                 "comparison_result": comparison_result,
                 "partial_threshold": partial_threshold,
                 "partial_as_correct": partial_as_correct,
-                "strict_exact": strict_exact,
             },
         )
 

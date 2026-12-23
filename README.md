@@ -14,7 +14,7 @@ You give it test cases with known answers. It runs them several times against a 
 
 - **Tests whole systems, not only models.** Targets can be Ollama, any OpenAI-compatible server (vLLM, LM Studio, OpenRouter), a RAG service or agent behind your own JSON API, or a Python function.
 - **Repeats every case** and separates "passes every time" from "passes sometimes".
-- **Compares runs honestly.** You get confidence intervals, an exact paired test and one of four verdicts: improved, regressed, within noise, or inconclusive. Runs that differ in dataset or settings are refused, with the reason.
+- **Compares runs honestly.** You get confidence intervals, an exact paired test and one of four verdicts: improved, regressed, within noise (a difference that matters is ruled out), or inconclusive. Runs that differ in dataset or settings are refused, with the reason.
 - **Recommends a model** from 2 to 10 candidates, or says the evidence is too thin.
 - **Shows why something failed:** prompt, raw answer, expected answer and grader decision for every attempt.
 - **Gates CI** through exit codes and JUnit XML.
@@ -124,7 +124,7 @@ env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve --config llmrel
 New Job then offers your targets, and **Test connection** sends one prompt and shows the raw reply. Endpoints and keys come only from this file and the environment: a browser request can never set them, and keys are never stored or shown. A failing provider fails the job; it never falls back to a mock.
 
 - `python` targets run your code inside the tester, with its permissions.
-- An `http` target re-sends a request up to twice when the server is overloaded, so point agents with side effects at a test environment.
+- A request is sent again, up to twice, when the server is overloaded or drops the connection (`http`, `ollama` and `openai_compatible`), so point agents with side effects at a test environment. The waiting counts as latency for `http` and `openai_compatible`.
 
 Every option: [annotated example](docs/llmrel.example.yaml), [JSON Schema](docs/llmrel.schema.json) for editor completion, and the runbook on [`http`](docs/MVP_RUNBOOK.md#http-targets-your-own-api) and [`python`](docs/MVP_RUNBOOK.md#python-targets-no-http-api) targets.
 
@@ -136,7 +136,7 @@ Open **Advisor**, tick 2 to 10 candidates and press **Prepare Study**. It shows 
 | --- | --- |
 | Clear winner | Significantly better than every other candidate, on 30 cases or more |
 | Top group | These candidates cannot be told apart by a difference that matters; choose by latency or cost |
-| Not enough evidence | At least one difference is unresolved; add cases or repeats |
+| Not enough evidence | At least one difference is unresolved. The table says why: add cases or repeats, or fix failed calls |
 
 From the command line, run `llmrel run` without `--target`. Method: [Choosing between models](docs/MVP_RUNBOOK.md#choosing-between-models-studies).
 
@@ -150,8 +150,12 @@ llmrel run --config llmrel.yaml --target support-rag --out run.json \
 A real failing gate looks like this (`mock-failing` against `mock-baseline`):
 
 ```text
-llmrel: exit 1: baseline-regression: regressed: 26 cases worse, 0 better, sign test p=0.0, mean difference -0.867 (95% CI -0.996 to -0.738)
+llmrel: exit 1: baseline-regression: regressed: 26 cases worse, 0 better, sign test p=0.0, mean difference -0.867 (95% CI -0.996 to -0.738); 30 cases had failed calls (baseline 0, candidate 90): regressed with these cases, inconclusive without them
 ```
+
+**How small a drop can it catch?** A gate on 30 cases only shows drops of about 20 points: in a simulation of real 10-point drops it caught about a quarter with 30 cases, three quarters with 100 and nearly all with 200. An inconclusive gate says how many cases it needs, and passes unless you add `--fail-on-inconclusive`.
+
+**Failed calls** fail the gate when they alone make the run look worse, so a server that stops answering never passes. The message shows the result with and without them.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -248,7 +252,7 @@ Example JSONL row:
 
 | `oracle_type` | How it grades | Common `metadata` options |
 | --- | --- | --- |
-| `exact_match` | Normalizes whitespace/casing/punctuation in any alphabet and checks exact match, phrase containment, or bare numeric equivalence. Symbols are ignored, so `C++` equals `C`: use `regex_match` when they matter. | `strict_output`, `strict_exact`, `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
+| `exact_match` | Ignores whitespace, casing and punctuation in any alphabet, then the whole answer must equal the expected one; numbers are compared as numbers (`$1,234` is `1234`). An answer inside a sentence fails as `format_violation` unless `allow_substring_match` is set. Symbols are ignored, so `C++` equals `C`: use `regex_match` when they matter. | `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
 | `keyword_match` | Checks whether normalized keywords appear in the normalized output, from the start of a word (`refund` finds "refunded", `ip` does not match "description") (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
 | `numeric_tolerance` | Reads the output as a number, or takes the last number in it (`1,234.5` is one number), and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `decimal_comma` (`true` reads `1 234,5` and `1.234,5`), `strict_output`, `valid_answers` |
 | `json_schema` | Parses the output as JSON (also when it is only one Markdown code block, unless `strict_output` is set) and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
@@ -259,8 +263,8 @@ Example JSONL row:
 ### Grading options
 
 - **`\|\|` alternatives in `expected_answer`**: Split into multiple acceptable answers for `exact_match`, `numeric_tolerance`, `word_overlap`, `regex_match`, and `composite_rule` (or pass `metadata.valid_answers` as a list).
-- **`strict_output: true`**: Demands only the answer. In `numeric_tolerance`, anything other than a bare number fails as `format_violation`; in `exact_match`, an answer embedded in a longer sentence fails as `format_violation` (unless `allow_substring_match` is explicitly set).
-- **`allow_substring_match`**: Boolean on `exact_match` (defaults to `not strict_exact`); when explicitly set, overrides `strict_output` containment rejection.
+- **`strict_output: true`**: Demands only the answer. In `numeric_tolerance`, anything other than a bare number fails as `format_violation`; in `json_schema`, a Markdown code block around the JSON fails. `exact_match` always demands only the answer.
+- **`allow_substring_match: true`**: `exact_match` also accepts the expected answer anywhere in the text. "It is definitely not Paris" then passes for `Paris`, so use it only when the prompt cannot ask for the answer alone.
 - **`tolerance`**: Absolute numeric tolerance on `numeric_tolerance` (e.g. `0.01`).
 - **`keywords`**: Explicit list of required keywords for `keyword_match`.
 - **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
@@ -287,7 +291,7 @@ Tool calls come from the [recorder](#see-tool-calls-without-an-adapter), from [t
 
 A case can fail because its rule is wrong, not the answer. On the job page, open a failed attempt or a trace and choose **Change how this case is graded**. **Try on Saved Answers** shows what the new rule decides without calling the model; **Save as New Job** keeps the result as a separate job and leaves the original unchanged. **Download Test Cases .jsonl** gives you the corrected dataset for later runs.
 
-Two runs are compared only when they were graded by the same rules, so `/compare` can grade the saved answers of one run with the rules of the other. Correct a rule because it is wrong, not because a model failed it: rules fitted to one model's answers no longer measure anything.
+Two runs are compared only when they were graded by the same rules, so `/compare` can grade the saved answers of one run with the rules of the other. A run graded by an older version of the tester is brought up to date the same way. Correct a rule because it is wrong, not because a model failed it: rules fitted to one model's answers no longer measure anything.
 
 ### Test cases from production traces
 
@@ -309,7 +313,13 @@ Headline metrics are disaggregated with no composite score:
 
 `pass^k` and `pass@k` require `k >= 2` attempts per case (otherwise `N/A`).
 
-Run comparison (`/compare`) computes per-case flips and an exact two-sided sign test on cases whose pass count changed (`improved`, `regressed`, or `within_noise` at `alpha = 0.05`). It also reports the paired difference (mean per-case pass-fraction change with a 95% t-interval) and the minimum detectable difference (MDE, 80% power); the verdict is `inconclusive` instead of `within_noise` when the sign test is not significant and either the MDE exceeds the effect you care about (`min_effect`, default 10 points) or fewer than 6 cases changed, and `cases_needed` estimates how many cases would detect that effect. The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, top_p, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
+Run comparison (`/compare`) counts the cases whose pass count changed and applies an exact two-sided sign test (`alpha = 0.05`). It also reports the mean per-case difference with a 95% interval: a t-interval, or an exact bound on the share of changed cases when fewer than 6 changed. The verdict:
+
+- `improved` or `regressed`: the sign test is significant.
+- `within_noise`: not significant, and the whole interval is smaller than the difference you care about (`min_effect`, default 10 points). With no changed case this takes at least 29 cases.
+- `inconclusive`: everything else. The page says which difference this many cases can show and about how many you need. A result that changes when the cases with failed calls are left out is also inconclusive.
+
+The backend refuses non-comparable runs (HTTP 409) when frozen dataset hash/version, evaluation mode, per-case grader configuration, temperature, max tokens, repeat count, timeout, seed, top_p, or case coverage differ. Provider may differ only when both runs are real executions (`ollama` vs `openai_compatible`); comparing mock against real is refused.
 
 ## Operations
 
@@ -331,7 +341,7 @@ Environment variables, backup and restore, and failure recovery are in the [runb
 - One machine, one server process, trusted local users. There is no login and no multi-user mode.
 - One evaluation runs at a time, in the order queued.
 - Graders are rules. Open-ended quality such as tone or helpfulness is out of reach unless a rule can express it.
-- An answer is limited to 1,024 output tokens per attempt.
+- An answer is limited to 32,768 output tokens per attempt (512 unless you change it). A failed answer that stopped at the limit is labelled `cut_off` when the server reports it, which `http` and `python` targets do not.
 - The curated set is small. Use it to try the tool, and decide on your own cases.
 - Only the Linux x86-64 offline bundle has been installed and run. For Linux ARM64 and macOS on Apple silicon, only the availability of the packages was checked.
 - The `http` and `python` targets and the trace import are covered by automated tests, but have not yet been used with a third-party production system.

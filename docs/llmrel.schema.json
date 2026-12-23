@@ -65,8 +65,8 @@
           "type": "number"
         },
         "max_tokens": {
-          "default": 128,
-          "maximum": 1024,
+          "default": 512,
+          "maximum": 32768,
           "minimum": 1,
           "title": "Max Tokens",
           "type": "integer"
@@ -79,8 +79,8 @@
           "type": "integer"
         },
         "timeout": {
-          "default": 30.0,
-          "maximum": 300.0,
+          "default": 120.0,
+          "maximum": 3600.0,
           "minimum": 5.0,
           "title": "Timeout",
           "type": "number"

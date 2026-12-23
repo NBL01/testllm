@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { checkTarget, createJob, getHealth, getJobOptions, getModels, runJob } from "@/lib/api";
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
 import type { JobOptionsResponse, ModelsResponse } from "@/lib/types";
-import { validateJobNumbers } from "@/lib/jobForm";
+import { MAX_OUTPUT_TOKENS, MAX_TIMEOUT_SECONDS, validateJobNumbers } from "@/lib/jobForm";
 import { formatTarget, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { CheckOutcome, toUiError, type TargetCheck, type UiError } from "@/app/TargetCheck";
@@ -50,8 +50,8 @@ const defaultState: JobFormState = {
   oracle_profile: "default",
   repeat_count: 3,
   temperature: 0,
-  max_output_tokens: 128,
-  timeout_seconds: 30,
+  max_output_tokens: 512,
+  timeout_seconds: 120,
   limit: 0,
   notes: ""
 };
@@ -536,7 +536,7 @@ export default function NewJobPage() {
                 className="input"
                 type="number"
                 min={1}
-                max={1024}
+                max={MAX_OUTPUT_TOKENS}
                 step={1}
                 value={Number.isFinite(state.max_output_tokens) ? state.max_output_tokens : ""}
                 onChange={(event) => setState((prev) => ({ ...prev, max_output_tokens: event.target.valueAsNumber }))}
@@ -548,7 +548,7 @@ export default function NewJobPage() {
                 className="input"
                 type="number"
                 min={5}
-                max={300}
+                max={MAX_TIMEOUT_SECONDS}
                 step="any"
                 value={Number.isFinite(state.timeout_seconds) ? state.timeout_seconds : ""}
                 onChange={(event) => setState((prev) => ({ ...prev, timeout_seconds: event.target.valueAsNumber }))}

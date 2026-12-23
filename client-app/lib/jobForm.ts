@@ -1,14 +1,17 @@
 import { getActiveLocale, translate, type Locale } from "./i18n";
 import type { JobOptionsResponse } from "./types";
 
+export const MAX_OUTPUT_TOKENS = 32768;
+export const MAX_TIMEOUT_SECONDS = 3600;
+
 export function validateJobNumbers(state: {
   repeat_count: number; temperature: number; max_output_tokens: number; timeout_seconds: number; limit: number;
 }, locale: Locale = getActiveLocale()): string[] {
   const errors: string[] = [];
   if (!Number.isSafeInteger(state.repeat_count) || state.repeat_count < 1 || state.repeat_count > 100) errors.push(translate(locale, "validation.repeatCount"));
   if (!Number.isFinite(state.temperature) || state.temperature < 0) errors.push(translate(locale, "validation.temperature"));
-  if (!Number.isInteger(state.max_output_tokens) || state.max_output_tokens < 1 || state.max_output_tokens > 1024) errors.push(translate(locale, "validation.maxOutputTokens"));
-  if (!Number.isFinite(state.timeout_seconds) || state.timeout_seconds < 5 || state.timeout_seconds > 300) errors.push(translate(locale, "validation.timeoutSeconds"));
+  if (!Number.isInteger(state.max_output_tokens) || state.max_output_tokens < 1 || state.max_output_tokens > MAX_OUTPUT_TOKENS) errors.push(translate(locale, "validation.maxOutputTokens"));
+  if (!Number.isFinite(state.timeout_seconds) || state.timeout_seconds < 5 || state.timeout_seconds > MAX_TIMEOUT_SECONDS) errors.push(translate(locale, "validation.timeoutSeconds"));
   if (!Number.isSafeInteger(state.limit) || state.limit < 0) errors.push(translate(locale, "validation.limit"));
   return errors;
 }

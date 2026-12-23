@@ -264,6 +264,14 @@ comparing mock against real is refused. Unknown configuration evidence is marked
 `research_only` and excluded from comparisons. Read the measurement notes alongside the
 headline values; mock latency is simulated, not a real provider benchmark.
 
+Error types worth knowing:
+
+- `format_violation`: the expected answer is there, but inside other text. Ask for the answer alone
+  in the prompt, or set `allow_substring_match` on the case.
+- `cut_off`: the answer stopped at the output token limit. Raise the limit, and the timeout with it:
+  models that reason before they answer need thousands of tokens.
+- `LLMServiceUnavailableError`, `LLMRequestError` and similar: the call failed and nothing was graded.
+
 ## Test cases from production traces
 
 `llmrel import-traces` turns the LLM spans of an OpenTelemetry export into draft cases, offline:
@@ -305,7 +313,7 @@ llmrel run --config llmrel.yaml --out study.json   # two or more targets, no --t
 | --- | --- |
 | `clear_winner` | The leader is significantly better than every other candidate, on 30 or more cases |
 | `top_tier` | The listed candidates cannot be told apart by a difference that matters (10 points) |
-| `insufficient_evidence` | At least one difference is unresolved; add cases or repeats |
+| `insufficient_evidence` | At least one candidate is `unresolved` (add cases or repeats) or `failed_calls` (its failed calls decide the result; fix them and run it again) |
 
 Fewer than 30 cases is marked `preview`. P-values are exact sign tests against the leader,
 Holm-adjusted for the number of candidates. The command exits 3 when a candidate failed or the
@@ -403,7 +411,7 @@ example in `docs/llmrel.example.yaml`.
   `{type: basic, username_env: U, password_env: P}`. The secret is read at job creation and at
   run start, and is replaced by `[redacted]` in every stored response.
 - The job timeout is the request timeout. 429, 502, 503, 504 and dropped connections are re-sent
-  at most twice (after 1 s, then 2 s); timeouts are never re-sent. A re-sent POST can repeat an
+  at most twice (after 1 s, then 2 s), as for every provider; timeouts are never re-sent. A re-sent POST can repeat an
   action, so point agents with side effects at a test environment.
 - 401, 403 and 404 stop the run after one request; list a status in `validate_status` (default:
   any 2xx) when your API answers it per prompt. Other statuses fail only that attempt.
@@ -527,7 +535,7 @@ next baseline; it is compared with the same eligibility rules as `/compare`.
 | Code | Meaning |
 | --- | --- |
 | 0 | Gate passed, or inconclusive (JUnit `<skipped>`) unless `--fail-on-inconclusive` |
-| 1 | Significant regression versus the baseline, or `--min-pass-rate` violated |
+| 1 | Significant regression versus the baseline (also when only failed calls cause it), or `--min-pass-rate` violated |
 | 2 | Interrupted |
 | 3 | Run failed (for example an unreachable endpoint); "could not measure" never exits 0 |
 | 4 | Usage or config error, unreadable baseline, or baseline not eligible (reason on stderr) |
@@ -549,8 +557,8 @@ and a run with every case quarantined exits 5. Studies ignore the list: an unsta
 evidence about a candidate.
 
 **Baseline.** Commit `baseline/run.json` so that a change to it is reviewed. Replace it with the
-`run.json` of a good main-branch run after the dataset or the run settings change; an old one is
-then refused as not eligible (exit 4).
+`run.json` of a good main-branch run after the dataset, the run settings or the grading rules of a
+new llmrel version change; an old one is then refused as not eligible (exit 4).
 
 GitHub Actions (baseline committed at `baseline/run.json`):
 

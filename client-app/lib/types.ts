@@ -39,7 +39,8 @@ export type StudyRanking = {
   pass_hat_k: number | null;
   p95_latency_ms: number;
   weakest: { category: string; failed_cases: number; cases: number; error_type: string } | null;
-  standing: "leader" | "similar" | "worse" | "unresolved";
+  failed_calls: number;
+  standing: "leader" | "similar" | "worse" | "unresolved" | "failed_calls";
 };
 
 export type Study = {
@@ -305,7 +306,7 @@ export type PairedDifference = {
   cases: number;
   mde: number;
   min_effect: number;
-  cases_needed: number | null;
+  cases_needed: number;
 };
 
 export type RunComparison = {
@@ -315,4 +316,11 @@ export type RunComparison = {
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
   statistical_significance?: StatisticalSignificance;
   paired_difference?: PairedDifference | null;
+  failed_calls?: {
+    cases: number;
+    baseline: number;
+    candidate: number;
+    verdict_counted: StatisticalSignificance["verdict"];
+    verdict_left_out: StatisticalSignificance["verdict"];
+  } | null;
 };

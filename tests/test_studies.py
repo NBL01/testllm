@@ -49,6 +49,11 @@ def test_a_preview_dataset_never_has_a_clear_winner():
     assert result["preview"] and result["verdict"] == "top_tier" and result["top_tier"] == ["a"]
 
 
+def test_two_equal_candidates_on_a_tiny_dataset_are_not_called_similar():
+    result = recommend({"a": rows([3] * 10), "b": rows([3] * 10)})
+    assert result["verdict"] == "insufficient_evidence" and standings(result)["b"] == "unresolved"
+
+
 def test_holm_changes_the_verdict_with_three_candidates():
     six_worse = rows([3] * 34 + [0] * 6)  # sign test p = 0.03125
     assert recommend({"a": rows([3] * 40), "b": six_worse})["verdict"] == "clear_winner"
@@ -79,8 +84,8 @@ def test_a_study_runs_only_after_start_and_ranks_the_failing_model_last():
         done = finish(client, created["study_id"])
         labels = {job["job_id"]: job["label"] for job in done["jobs"]}
         ranking = done["recommendation"]["ranking"]
-        assert labels[ranking[-1]["id"]] == "mock-failing" and ranking[-1]["standing"] == "worse"
-        assert done["recommendation"]["verdict"] in {"top_tier", "insufficient_evidence"}
+        assert labels[ranking[-1]["id"]] == "mock-failing" and (ranking[-1]["standing"], ranking[-1]["failed_calls"]) == ("failed_calls", 90)
+        assert done["recommendation"]["verdict"] == "insufficient_evidence"
         assert [item["study_id"] for item in client.get("/studies").json()] == [created["study_id"]]
         guide = client.get("/guide").json()
         assert guide["steps"] == {"demo_run": True, "configure_target": False, "real_run": False, "ask_advisor": True}

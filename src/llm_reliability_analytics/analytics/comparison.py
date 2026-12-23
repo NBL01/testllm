@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from bisect import bisect_left
 from collections import defaultdict
 from statistics import mean, stdev
 from typing import Any
@@ -137,35 +138,69 @@ def sign_test_exact(improved_count: int, regressed_count: int, alpha: float = 0.
     }
 
 
+def _at_most(changed: int, cases: int, rate: float) -> float:
+    """The chance that `changed` or fewer of `cases` change when each one changes with probability `rate`."""
+    return sum(math.comb(cases, i) * rate**i * (1 - rate) ** (cases - i) for i in range(changed + 1))
+
+
 def paired_difference(baseline: list[TestResult], candidate: list[TestResult], min_effect: float) -> dict[str, Any] | None:
-    """Mean per-case pass-fraction difference (candidate - baseline) with its 95% CI and minimum detectable difference."""
+    """Mean per-case pass-fraction difference (candidate - baseline), its 95% CI, and what this many cases can detect."""
     before, after = _tally(baseline), _tally(candidate)
     diffs = [(after[case][0] - before[case][0]) / before[case][1] for case in before if case in after]
     n = len(diffs)
     if n < 2:
         return None
-    spread = stdev(diffs)
-    margin = t_critical_95(n - 1) * spread / math.sqrt(n)
+    spread, center, changed = stdev(diffs), mean(diffs), sum(diff != 0 for diff in diffs)
     scale = (Z_95 + Z_POWER_80) * spread
-    center = mean(diffs)
+    if changed < MIN_DISCORDANT:
+        # Too few changes for a spread: the difference is at most the share of cases that can change (exact 95% bound).
+        high = bisect_left(range(1000), True, key=lambda step: _at_most(changed, n, step / 1000) <= 0.05) / 1000
+        low = -high
+        needed = bisect_left(range(10**9), True, key=lambda cases: _at_most(changed, cases, min_effect) <= 0.05)
+    else:
+        margin = t_critical_95(n - 1) * spread / math.sqrt(n)
+        low, high = max(-1.0, center - margin), min(1.0, center + margin)
+        needed = math.ceil((scale / min_effect) ** 2)
     return {
         "mean": center,
-        "ci_low": max(-1.0, center - margin),
-        "ci_high": min(1.0, center + margin),
+        "ci_low": low,
+        "ci_high": high,
         "cases": n,
-        "mde": scale / math.sqrt(n),
+        "mde": min(1.0, max(scale / math.sqrt(n), MIN_DISCORDANT / n)),
         "min_effect": min_effect,
-        "cases_needed": math.ceil((scale / min_effect) ** 2) if spread else None,
+        "cases_needed": needed,
     }
 
 
-def compare_runs(baseline: list[TestResult], candidate: list[TestResult], min_effect: float = 0.10) -> dict[str, Any]:
-    """Case changes, sign test and paired difference; the verdict is `inconclusive` when the data cannot rule out min_effect."""
+def rules_out_min_effect(paired: dict[str, Any] | None) -> bool:
+    """The whole interval is closer to zero than the smallest difference worth detecting."""
+    return paired is not None and max(-paired["ci_low"], paired["ci_high"]) <= paired["min_effect"]
+
+
+def _compare(baseline: list[TestResult], candidate: list[TestResult], min_effect: float) -> dict[str, Any]:
     changes = case_changes(baseline, candidate)
     significance = sign_test_exact(len(changes["improvements"]), len(changes["regressions"]))
     paired = paired_difference(baseline, candidate, min_effect)
-    underpowered = paired is None or paired["mde"] > min_effect
-    discordant = significance["discordant_pairs"]
-    if significance["verdict"] == "within_noise" and discordant > 0 and (underpowered or discordant < MIN_DISCORDANT):
+    if significance["verdict"] == "within_noise" and not rules_out_min_effect(paired):
         significance["verdict"] = "inconclusive"
     return {"case_changes": changes, "statistical_significance": significance, "paired_difference": paired}
+
+
+def compare_runs(baseline: list[TestResult], candidate: list[TestResult], min_effect: float = 0.10) -> dict[str, Any]:
+    """Case changes, sign test and paired difference.
+
+    `within_noise` means the data rule out min_effect. A verdict that changes when the cases with
+    failed calls are left out is `inconclusive`: it says something about the calls, not the answers.
+    """
+    outcome = _compare(baseline, candidate, min_effect)
+    affected = {row.test_case_id for row in [*baseline, *candidate] if row.call_failed}
+    if not affected:
+        return {**outcome, "failed_calls": None}
+    answered = _compare([row for row in baseline if row.test_case_id not in affected],
+                        [row for row in candidate if row.test_case_id not in affected], min_effect)
+    counted, left_out = (item["statistical_significance"]["verdict"] for item in (outcome, answered))
+    if counted != left_out:
+        outcome["statistical_significance"]["verdict"] = "inconclusive"
+    return {**outcome, "failed_calls": {
+        "cases": len(affected), "baseline": sum(row.call_failed for row in baseline), "candidate": sum(row.call_failed for row in candidate),
+        "verdict_counted": counted, "verdict_left_out": left_out}}

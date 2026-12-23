@@ -1,3 +1,5 @@
+import pytest
+
 from llm_reliability_analytics.oracles.engine import (
     CompositeRuleOracle,
     ExactMatchOracle,
@@ -35,26 +37,24 @@ def test_exact_match_oracle_partial_scoring() -> None:
     assert 0.0 < result.score < 1.0
 
 
-def test_exact_match_oracle_lenient_contains_match() -> None:
+def test_exact_match_oracle_finds_the_answer_in_text_when_asked() -> None:
     oracle = ExactMatchOracle()
     result = oracle.evaluate(
         expected_answer="4",
         actual_answer="2 + 2 = 4.",
+        metadata={"allow_substring_match": True},
     )
     assert result.is_correct is True
     assert result.score == 1.0
     assert result.details["comparison_result"] == "contains_match"
 
 
-def test_exact_match_oracle_strict_mode_disables_contains_match() -> None:
-    oracle = ExactMatchOracle()
-    result = oracle.evaluate(
-        expected_answer="4",
-        actual_answer="2 + 2 = 4.",
-        metadata={"strict_exact": True},
-    )
-    assert result.is_correct is False
-    assert result.error_type == "wrong_answer"
+@pytest.mark.parametrize(("expected", "actual"), [("4", "2 + 2 = 4."), ("Paris", "It is definitely not Paris"),
+                                                  ("10", "The total answer is 10 items."), ("$1234", "about $1,234")])
+def test_exact_match_rejects_the_answer_inside_other_text_and_names_the_option(expected, actual) -> None:
+    result = ExactMatchOracle().evaluate(expected_answer=expected, actual_answer=actual)
+    assert (result.is_correct, result.score, result.error_type) == (False, 0.0, "format_violation")
+    assert "set allow_substring_match" in result.explanation
 
 
 def test_regex_match_oracle_with_multiple_patterns_partial_score() -> None:
@@ -255,7 +255,7 @@ def test_numeric_strict_output_rejects_extra_text_as_format_violation() -> None:
     assert oracle.evaluate(expected_answer="11", actual_answer="11, since 24 - 13 = 11", metadata={"tolerance": 0.0}).is_correct is True
 
 
-def test_strict_numeric_scoring_records_enforcement_in_effective_config() -> None:
+def test_strict_numeric_scoring_records_the_effective_config() -> None:
     import json
     from llm_reliability_analytics.models.domain import TestCase as Case, TestResult as Result
     from llm_reliability_analytics.workflow.service import score_results_with_oracles
@@ -266,21 +266,8 @@ def test_strict_numeric_scoring_records_enforcement_in_effective_config() -> Non
                     is_correct=False, score=0.0, latency_ms=1.0)
     score_results_with_oracles(test_cases=[case], results=[result])
     assert result.error_type == "format_violation" and result.error_taxonomy.value == "parsing"
-    assert json.loads(result.oracle_details_json)["input_config"]["strict_output_enforced"] is True
-    assert "strict_output_enforced" not in case.metadata  # the frozen case itself is untouched
-
-
-def test_exact_match_strict_output_rejects_answers_embedded_in_sentences() -> None:
-    oracle = ExactMatchOracle()
-    strict = {"strict_output": True}
-    sentence = oracle.evaluate(expected_answer="Lisbon", actual_answer="Portugal's capital is Lisbon.", metadata=strict)
-    assert (sentence.is_correct, sentence.error_type) == (False, "format_violation")
-    assert sentence.details["comparison_result"] == "contains_match_rejected_by_strict_output"
-    assert oracle.evaluate(expected_answer="Lisbon", actual_answer=" lisbon. ", metadata=strict).is_correct is True
-    # The lenient default and an explicit opt-in to substring matching are unchanged.
-    assert oracle.evaluate(expected_answer="Lisbon", actual_answer="Portugal's capital is Lisbon.").is_correct is True
-    assert oracle.evaluate(expected_answer="Lisbon", actual_answer="Portugal's capital is Lisbon.",
-                           metadata={**strict, "allow_substring_match": True}).is_correct is True
+    assert json.loads(result.oracle_details_json)["input_config"] == {**case.metadata, "grading_rules": 3}
+    assert "grading_rules" not in case.metadata  # the frozen case itself is untouched
 
 
 def test_exact_match_compares_plain_numbers_numerically() -> None:

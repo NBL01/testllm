@@ -4,7 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.main import app
+from llm_reliability_analytics.runner.llm_client import LLMGeneration
 from llm_reliability_analytics.runner.mock_client import MockLLMClient
+from llm_reliability_analytics.runner.openai_compatible_client import OpenAICompatibleClient
 from llm_reliability_analytics.storage.db import get_connection
 
 CURATED = "data/raw/curated_realistic_v2.jsonl"
@@ -55,6 +57,21 @@ def test_the_other_run_becomes_comparable_after_grading_it_with_the_same_rules(c
     matched = regrade(client, second, rules_from_job_id=fixed["job_id"], save=True).json()["job"]
     assert matched["dataset_sha256"] == fixed["dataset_sha256"]
     assert comparison(client, matched, fixed).status_code == 200
+
+
+def test_a_wrong_answer_that_hit_the_token_limit_is_cut_off_also_after_grading_it_again(client, monkeypatch):
+    answers = iter(["4", "The answer to this is", ""])
+    monkeypatch.setattr(OpenAICompatibleClient, "generate_with_metadata",
+                        lambda self, prompt, seed=None: LLMGeneration(text=next(answers), metadata={"finish_reason": "length"}))
+    job = finished_job(client, provider="openai_compatible", model_name="m", input_path="sample_test_cases.jsonl", limit=3, repeat_count=1)
+
+    def errors(of: dict) -> dict[str, str | None]:
+        items = client.get(f"/evaluation-jobs/{of['job_id']}/traces?only_failed=false").json()["items"]
+        return {item["test_case_id"]: item["error_type"] for item in items}
+    assert errors(job) == {"tc-001": None, "tc-002": "cut_off", "tc-003": "cut_off"}
+    assert errors(regrade(client, job, save=True).json()["job"]) == errors(job)
+    broken = {"test_case_id": "tc-002", "oracle_type": "regex_match", "expected_answer": "(", "metadata": {}}
+    assert regrade(client, job, edits=[broken]).json()["items"][0]["error_type"] == "invalid_regex_pattern"
 
 
 def test_generation_errors_and_raw_responses_survive(client, monkeypatch):

@@ -425,8 +425,8 @@ def test_evaluation_job_create_max_output_tokens_validation(monkeypatch, tmp_pat
     res_zero = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "max_output_tokens": 0})
     assert res_zero.status_code == 422
 
-    # max_output_tokens 1025 -> le=1024 violation
-    res_high = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "max_output_tokens": 1025})
+    # max_output_tokens 32769 -> le=32768 violation
+    res_high = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "max_output_tokens": 32769})
     assert res_high.status_code == 422
 
 
@@ -438,8 +438,8 @@ def test_evaluation_job_create_timeout_seconds_validation(monkeypatch, tmp_path)
     res_low = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "timeout_seconds": 4.9})
     assert res_low.status_code == 422
 
-    # timeout_seconds 300.1 -> le=300.0 violation
-    res_high = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "timeout_seconds": 300.1})
+    # timeout_seconds 3600.1 -> le=3600.0 violation
+    res_high = client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl", "timeout_seconds": 3600.1})
     assert res_high.status_code == 422
 
 
@@ -496,7 +496,9 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
 
 
 @pytest.mark.parametrize(("oracle", "expected", "actual", "metadata", "correct"), [
-    ("exact_match", "Москва", "Ответ: Москва.", {}, True),
+    ("exact_match", "Москва", "**Москва.**", {}, True),
+    ("exact_match", "Москва", "Ответ: Москва.", {}, False),
+    ("exact_match", "Москва", "Ответ: Москва.", {"allow_substring_match": True}, True),
     ("exact_match", "Москва", "Париж", {}, False),
     ("exact_match", "Группа 7", "Отдел 7", {}, False),
     ("exact_match", "हिन्दी", "हिन्दी", {}, True),
@@ -504,8 +506,10 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
     ("exact_match", "Phase 3", "Room 3", {}, False),
     ("exact_match", "-11", "The answer is 11", {}, False),
     ("exact_match", "5", "The answer is 5.7", {}, False),
-    ("exact_match", "12", "between 10-12 days", {}, True),
+    ("exact_match", "12", "between 10-12 days", {"allow_substring_match": True}, True),
     ("exact_match", "1,234", "1234", {}, True),
+    ("exact_match", "$1234", "$1,234.00", {}, True),
+    ("exact_match", "42", "I am 100% sure the answer is not 42", {}, False),
     ("numeric_tolerance", "1234.5", "$1,234.50", {}, True),
     ("numeric_tolerance", "1", "1,234", {}, False),
     ("numeric_tolerance", "-5", "\u22125 °C", {}, True),
@@ -543,4 +547,4 @@ def test_every_result_records_the_grading_rules() -> None:
         score_results_with_oracles([case], [result])
         assert result.is_correct
         return json.loads(result.oracle_details_json)["input_config"]
-    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 2
+    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 3

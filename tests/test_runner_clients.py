@@ -354,3 +354,42 @@ def test_seed_is_sent_to_the_provider_only_when_given(monkeypatch, client, modul
     client.generate_with_metadata("Q", seed=seed)
     assert ("seed" in read(sent[0])) == (seed is not None)
     assert seed is None or read(sent[0])["seed"] == seed
+
+
+OPENAI_ANSWER = {"choices": [{"message": {"content": "ok"}, "finish_reason": "length"}]}
+
+
+def _served(monkeypatch, *replies) -> list[httpx.Request]:
+    """Every client request is answered by the next reply; an exception is raised instead."""
+    waiting, sent, original = list(replies), [], httpx.Client
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        reply = waiting.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx.Response(reply[0], json=reply[1])
+
+    monkeypatch.setattr(httpx, "Client", lambda **options: original(**options, transport=httpx.MockTransport(answer)))
+    return sent
+
+
+@pytest.mark.parametrize(("client", "answer"), [
+    (OllamaLLMClient(model_name="m"), {"response": "ok", "done_reason": "length"}),
+    (OpenAICompatibleClient(model_name="m", base_url="http://x/v1"), OPENAI_ANSWER),
+])
+def test_a_busy_server_is_asked_again_and_the_stop_reason_is_kept(monkeypatch, client, answer) -> None:
+    sent = _served(monkeypatch, (503, {}), httpx.ReadError("dropped"), (200, answer))
+    generation = client.generate_with_metadata("q")
+    assert generation.text == "ok" and len(sent) == 3
+    assert (generation.metadata["finish_reason"], generation.metadata["tries"]) == ("length", 3)
+
+
+@pytest.mark.parametrize(("reply", "error", "requests"), [
+    ((503, {}), LLMRequestError, 3), ((500, {}), LLMRequestError, 1), (httpx.ReadTimeout("slow"), LLMServiceUnavailableError, 1),
+])
+def test_only_busy_answers_are_sent_again(monkeypatch, reply, error, requests) -> None:
+    sent = _served(monkeypatch, *[reply] * 3)
+    with pytest.raises(error):
+        OpenAICompatibleClient(model_name="m", base_url="http://x/v1").generate("q")
+    assert len(sent) == requests

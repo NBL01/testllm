@@ -12,6 +12,7 @@ from llm_reliability_analytics.runner.llm_client import (
     LLMRequestError,
     LLMServiceUnavailableError,
 )
+from llm_reliability_analytics.runner.resend import send
 
 
 @dataclass
@@ -46,7 +47,7 @@ class OllamaLLMClient(BaseLLMClient):
         self.last_response = None
         try:
             with httpx.Client(base_url=self.base_url, timeout=self.timeout_seconds) as client:
-                response = client.post("/api/generate", json=payload)
+                response, tries = send(lambda: client.post("/api/generate", json=payload))
         except httpx.ConnectError as exc:
             raise LLMConnectionError(
                 "Ollama is not reachable. Start Ollama and try again."
@@ -99,6 +100,8 @@ class OllamaLLMClient(BaseLLMClient):
             metadata={
                 "eval_count": payload_json.get("eval_count"),
                 "prompt_eval_count": payload_json.get("prompt_eval_count"),
+                "finish_reason": payload_json.get("done_reason"),
+                "tries": tries,
             },
         )
 

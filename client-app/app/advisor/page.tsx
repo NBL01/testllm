@@ -18,7 +18,7 @@ const VERDICTS: Record<string, [tone: "good" | "neutral" | "warn", title: Transl
 };
 const STANDING_KEYS: Record<StudyRanking["standing"], TranslationKey> = {
   leader: "advisor.standing.leader", similar: "advisor.standing.similar",
-  worse: "advisor.standing.worse", unresolved: "advisor.standing.unresolved"
+  worse: "advisor.standing.worse", unresolved: "advisor.standing.unresolved", failed_calls: "advisor.standing.failedCalls"
 };
 
 const studyHref = (studyId: string) => `/advisor/?id=${encodeURIComponent(studyId)}`;
@@ -227,6 +227,7 @@ function Verdict({ study }: { study: Study }) {
               <td>{row.pass_hat_k === null ? t("common.na") : formatPercent(row.pass_hat_k, 0, locale)}</td>
               <td>{formatMs(row.p95_latency_ms, locale)}</td>
               <td>{t(STANDING_KEYS[row.standing])}
+                {row.failed_calls > 0 && <div className="meta">{t("advisor.failedCalls", { count: row.failed_calls })}</div>}
                 {row.weakest && <div className="meta">{t("advisor.weakest", {
                   failed: row.weakest.failed_cases, cases: row.weakest.cases, category: row.weakest.category, error: row.weakest.error_type })}</div>}
                 {row.rank > 1 && <Link href={`/compare?baseline=${leader.id}&candidate=${row.id}`}><u>{t("advisor.compare")}</u></Link>}</td>

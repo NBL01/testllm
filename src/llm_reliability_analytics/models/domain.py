@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
@@ -121,6 +122,11 @@ class TestResult(BaseModel):
     error_taxonomy: ErrorTaxonomy = ErrorTaxonomy.NONE
     critical_error_flag: bool = False
     target_result_json: str | None = Field(default=None, exclude=True)
+
+    @property
+    def call_failed(self) -> bool:
+        """The target gave no answer, so nothing was graded."""
+        return self.error_type is not None and json.loads(self.oracle_details_json or "{}").get("reason") == "model_generation_error"
 
     # Published names of the two stored answers, kept for run.json and API readers.
     @computed_field

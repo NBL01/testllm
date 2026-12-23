@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from llm_reliability_analytics.analytics.comparison import MIN_DISCORDANT, compare_runs
+from llm_reliability_analytics.analytics.comparison import compare_runs, rules_out_min_effect
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report
 from llm_reliability_analytics.models.domain import TestResult
 
@@ -53,25 +53,26 @@ def recommend(candidates: dict[str, list[TestResult]], alpha: float = 0.05, min_
         "ci_low": reports[key].pass_rate_ci_low, "ci_high": reports[key].pass_rate_ci_high,
         "repeat_k": reports[key].repeat_k, "pass_hat_k": reports[key].pass_hat_k,
         "p95_latency_ms": reports[key].p95_latency_ms, "weakest": _weakest_category(candidates[key]),
-        "difference": None, "adjusted_p": None, "standing": "leader" if rank == 1 else None,
+        "failed_calls": sum(row.call_failed for row in candidates[key]), "difference": None, "adjusted_p": None, "standing": "leader" if rank == 1 else None,
     } for rank, key in enumerate(order, start=1)]
 
     pairs = [compare_runs(candidates[order[0]], candidates[key], min_effect) for key in order[1:]]
     adjusted = holm_adjust([pair["statistical_significance"]["p_value"] for pair in pairs])
     for row, pair, p_value in zip(ranking[1:], pairs, adjusted):
-        significance, paired = pair["statistical_significance"], pair["paired_difference"]
-        discordant = significance["discordant_pairs"]
-        row["difference"], row["adjusted_p"] = paired, p_value
-        if p_value < alpha and significance["regressed_cases"] > significance["improved_cases"]:
+        significance, failed = pair["statistical_significance"], pair["failed_calls"]
+        row["difference"], row["adjusted_p"] = pair["paired_difference"], p_value
+        if failed and failed["verdict_counted"] != failed["verdict_left_out"]:
+            row["standing"] = "failed_calls"
+        elif p_value < alpha and significance["regressed_cases"] > significance["improved_cases"]:
             row["standing"] = "worse"
-        elif discordant and (discordant < MIN_DISCORDANT or paired is None or paired["mde"] > min_effect):
-            row["standing"] = "unresolved"
-        else:
+        elif rules_out_min_effect(pair["paired_difference"]):
             row["standing"] = "similar"
+        else:
+            row["standing"] = "unresolved"
 
     standings = [row["standing"] for row in ranking[1:]]
     preview = cases < PREVIEW_CASES
-    if not standings or "unresolved" in standings:
+    if not standings or {"unresolved", "failed_calls"} & set(standings):
         verdict = "insufficient_evidence"
     elif set(standings) == {"worse"} and not preview:
         verdict = "clear_winner"

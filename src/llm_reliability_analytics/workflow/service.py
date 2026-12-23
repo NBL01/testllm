@@ -208,7 +208,7 @@ _GENERATION_FAILED = "Model generation failed before oracle evaluation: "
 def reset_grading(results: list[TestResult]) -> None:
     """Back to what the runner recorded: an answer, or the generation error and its reason."""
     for result in results:
-        if json.loads(result.oracle_details_json or "{}").get("reason") == "model_generation_error":
+        if result.call_failed:
             reason = (result.explanation or "").removeprefix(f"{_GENERATION_FAILED}{result.error_type}").removeprefix(": ")
             result.explanation = reason or None
         else:
@@ -262,11 +262,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             metadata.setdefault("must_contain", [test_case.expected_answer])
             metadata.setdefault("forbidden_keywords", [])
             metadata.setdefault("regex_constraints", [])
-        if oracle_type in {"numeric_tolerance", "exact_match"} and metadata.get("strict_output"):
-            # Provenance: earlier runs ignored strict_output, so their evidence must not compare as equal.
-            metadata["strict_output_enforced"] = True
         # Provenance: raise when a grader changes what passes, so runs graded differently never compare as equal.
-        metadata["grading_rules"] = 2
+        metadata["grading_rules"] = 3
         if metadata.keys() & set(STEP_RULES):
             metadata["step_rules"] = 1
 
@@ -301,6 +298,8 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
                 metadata=metadata,
             )
             target = json.loads(result.target_result_json or "{}")
+            if target.get("metadata", {}).get("finish_reason") == "length":
+                _mark_cut_off(evaluation)
             steps = evaluate_steps(metadata, target.get("tool_calls"), target.get("contexts"))
             if steps is not None:
                 evaluation = _both(evaluation, steps)
@@ -333,6 +332,13 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             result.critical_error_flag = True
 
 
+def _mark_cut_off(evaluation: OracleEvaluation) -> None:
+    """A failed answer that stopped at the token limit says nothing about what the model would have answered."""
+    if not evaluation.is_correct and not (evaluation.error_type or "").startswith("invalid_"):
+        evaluation.error_type = "cut_off"
+        evaluation.explanation = f"The answer stopped at the output token limit. {evaluation.explanation or ''}".strip()
+
+
 def _both(text: OracleEvaluation, steps: OracleEvaluation) -> OracleEvaluation:
     """The attempt passes when the text rule and the step rules pass; a rule that cannot be used is named first."""
     failures = sorted((part.error_type for part in (text, steps) if part.error_type), key=lambda error: not error.startswith("invalid_"))
@@ -346,7 +352,7 @@ def _taxonomy_from_error_type(error_type: str | None) -> ErrorTaxonomy:
         return ErrorTaxonomy.NONE
 
     normalized = error_type.strip().lower()
-    if normalized in {"wrong_answer", "incorrect_answer", "wrong_steps"}:
+    if normalized in {"wrong_answer", "incorrect_answer", "wrong_steps", "cut_off"}:
         return ErrorTaxonomy.NONE
     if normalized in {"json_parse_error", "json_schema_validation_error", "numeric_parse_error", "format_violation"}:
         return ErrorTaxonomy.PARSING

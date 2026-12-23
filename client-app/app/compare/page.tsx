@@ -43,11 +43,11 @@ function signedPercent(rate: number, locale: Locale): string {
   return `${rate > 0 ? "+" : ""}${formatPercent(rate, 1, locale)}`;
 }
 
-const VERDICTS: Record<StatisticalSignificance["verdict"], { tone: "good" | "bad" | "warn" | "neutral"; key: TranslationKey }> = {
-  improved: { tone: "good", key: "compare.verdict.improved" },
-  regressed: { tone: "bad", key: "compare.verdict.regressed" },
-  inconclusive: { tone: "warn", key: "compare.verdict.inconclusive" },
-  within_noise: { tone: "neutral", key: "compare.verdict.withinNoise" }
+const VERDICTS: Record<StatisticalSignificance["verdict"], { tone: "good" | "bad" | "warn" | "neutral"; key: TranslationKey; short: TranslationKey }> = {
+  improved: { tone: "good", key: "compare.verdict.improved", short: "compare.improved" },
+  regressed: { tone: "bad", key: "compare.verdict.regressed", short: "compare.regressed" },
+  inconclusive: { tone: "warn", key: "compare.verdict.inconclusive", short: "compare.inconclusive" },
+  within_noise: { tone: "neutral", key: "compare.verdict.withinNoise", short: "compare.withinNoise" }
 };
 
 function Answer({ result, baseline, candidate }: { result: RunComparison; baseline: EvaluationJob; candidate: EvaluationJob }) {
@@ -55,6 +55,8 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
   const test = result.statistical_significance;
   const paired = result.paired_difference;
   const verdict = test && VERDICTS[test.verdict];
+  const failed = result.failed_calls;
+  const failedDecide = !!failed && failed.verdict_counted !== failed.verdict_left_out;
   const points = (value: number) => `${value > 0 ? "+" : ""}${(value * 100).toFixed(0)} ${t("compare.pts")}`;
   // Symmetric axis around zero, rounded out to the next 5 points.
   const edge = paired ? Math.ceil(Math.max(Math.abs(paired.ci_low), Math.abs(paired.ci_high), paired.min_effect) * 20) / 20 : 0;
@@ -64,16 +66,19 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
     { label: t("compare.candidate"), job: candidate, report: result.candidate_report, muted: false }
   ];
   return <>
-    <VerdictBanner tone={verdict?.tone ?? "neutral"} title={t(verdict?.key ?? "compare.results")}>
+    <VerdictBanner tone={verdict?.tone ?? "neutral"} title={t(failedDecide ? "compare.verdict.failedCalls" : verdict?.key ?? "compare.results")}>
       {paired && <p>
         {t("compare.pairedDifference", {
           diff: signedPercent(paired.mean, locale),
           low: signedPercent(paired.ci_low, locale),
-          high: signedPercent(paired.ci_high, locale),
-          mde: formatPercent(paired.mde, 1, locale)
+          high: signedPercent(paired.ci_high, locale)
         })}{" "}
-        {paired.cases_needed != null && paired.cases_needed > paired.cases && t("compare.casesNeeded", { cases: paired.cases_needed, effect: formatPercent(paired.min_effect, 0, locale) })}
+        {test?.verdict === "within_noise" && t("compare.ruledOut", { effect: formatPercent(paired.min_effect, 0, locale) })}
+        {test?.verdict === "inconclusive" && !failedDecide && paired.cases_needed > paired.cases && t("compare.casesNeeded", {
+          cases: paired.cases, mde: formatPercent(paired.mde, 0, locale), needed: paired.cases_needed, effect: formatPercent(paired.min_effect, 0, locale) })}
       </p>}
+      {failed && <p>{t("compare.failedCalls", { cases: failed.cases, baseline: failed.baseline, candidate: failed.candidate })}{" "}
+        {failedDecide && t("compare.failedCallsDecide", { counted: t(VERDICTS[failed.verdict_counted].short), leftOut: t(VERDICTS[failed.verdict_left_out].short) })}</p>}
       {test && <p className="meta">{t("compare.significanceDetail", {
         pValue: formatPValue(test.p_value, locale),
         improved: test.improved_cases,

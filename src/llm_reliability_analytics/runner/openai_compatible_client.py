@@ -15,6 +15,7 @@ from llm_reliability_analytics.runner.llm_client import (
     LLMRequestError,
     LLMServiceUnavailableError,
 )
+from llm_reliability_analytics.runner.resend import send
 
 BASE_URL_ENV = "LLM_RELIABILITY_OPENAI_BASE_URL"
 API_KEY_ENV = "LLM_RELIABILITY_OPENAI_API_KEY"
@@ -83,11 +84,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         self.last_response = None
         try:
             with httpx.Client(timeout=self.timeout_seconds) as client:
-                response = client.post(
-                    f"{self.base_url}/chat/completions",
-                    json=request_payload,
-                    headers=headers,
-                )
+                response, tries = send(lambda: client.post(f"{self.base_url}/chat/completions", json=request_payload, headers=headers))
         except httpx.ConnectError as exc:
             raise LLMConnectionError(
                 f"OpenAI-compatible endpoint is not reachable at {self.base_url}."
@@ -146,5 +143,6 @@ class OpenAICompatibleClient(BaseLLMClient):
             metadata={
                 "usage": usage,
                 "finish_reason": first_choice.get("finish_reason"),
+                "tries": tries,
             },
         )

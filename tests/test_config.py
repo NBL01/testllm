@@ -35,7 +35,7 @@ def error_of(tmp_path: Path, text: str) -> str:
 
 def test_valid_config_applies_defaults_and_resolves_relative_dataset_paths(tmp_path):
     config = load_config(write(tmp_path, VALID))
-    assert config.defaults.repeat_count == 1 and config.defaults.timeout == 30.0
+    assert config.defaults.repeat_count == 1 and (config.defaults.max_tokens, config.defaults.timeout) == (512, 120.0)
     assert config.datasets[0].path == str(tmp_path.resolve() / "data.jsonl")
     absolute = load_config(write(tmp_path, VALID.replace("data.jsonl", "/abs/data.jsonl")))
     assert absolute.datasets[0].path == "/abs/data.jsonl"

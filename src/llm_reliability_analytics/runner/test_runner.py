@@ -17,10 +17,11 @@ def cut_raw(raw: str | None) -> str | None:
 
 
 def _target_result_json(generation: LLMGeneration | None) -> str | None:
-    if generation is None or (generation.raw is None and generation.contexts is None and generation.tool_calls is None):
+    if generation is None:
         return None
-    parts = {"raw": cut_raw(generation.raw), "contexts": generation.contexts, "tool_calls": generation.tool_calls, "metadata": generation.metadata}
-    return json.dumps({name: value for name, value in parts.items() if value is not None}, ensure_ascii=False)
+    parts = {"raw": cut_raw(generation.raw), "contexts": generation.contexts, "tool_calls": generation.tool_calls, "metadata": generation.metadata or None}
+    stored = {name: value for name, value in parts.items() if value is not None}
+    return json.dumps(stored, ensure_ascii=False) if stored else None
 
 
 class RunAborted(RuntimeError):

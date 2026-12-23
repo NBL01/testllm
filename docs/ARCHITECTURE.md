@@ -110,8 +110,8 @@ affect runs.
    review views without implementing scoring in JavaScript.
 
 The only job oracle profile is `default`: it means dataset-defined scoring, not a
-separate dynamic scoring override. Exact matching retains documented lenient legacy
-defaults unless the case config requests stricter behavior.
+separate dynamic scoring override. Exact matching demands the whole answer unless the
+case sets `allow_substring_match`.
 
 Mock job IDs have distinct behavior: baseline deterministic rules/hash fallback,
 noisy seeded perturbations, and failing simulated generation errors. Reproducibility
@@ -168,7 +168,11 @@ evaluation mode, per-case oracle configuration, temperature, max tokens, repeat 
 timeout, seed, top_p, or case coverage), and the page explains the reasons. Provider and mode
 may differ only when both runs are real executions (`ollama`, `openai_compatible`, `http`);
 comparing mock against real is refused. Unknown configuration evidence is marked
-`research_only` and excluded from comparisons. Per-model synthetic medians no longer exist.
+`research_only` and excluded from comparisons.
+
+One rule decides `within_noise` for the comparison and the advisor (`rules_out_min_effect` in
+`analytics/comparison.py`): the 95% interval of the per-case difference lies inside `min_effect`.
+A verdict that changes when the cases with failed calls are left out becomes `inconclusive`.
 
 Markdown includes run/job context and measurement caveats. JSON explicitly identifies
 its failed-case sample and total. CSV reads every persisted failed result, without

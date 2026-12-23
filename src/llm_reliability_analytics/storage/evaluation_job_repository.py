@@ -10,6 +10,8 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from llm_reliability_analytics.models.config import (
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_TIMEOUT_SECONDS,
     MaxOutputTokens,
     Provider,
     RepeatCount,
@@ -33,8 +35,8 @@ class EvaluationJob(BaseModel):
     evaluation_mode: str = "regression"
     oracle_profile: str = "default"
     temperature: float = 0.0
-    max_output_tokens: int = Field(default=128, ge=1, le=1024)
-    timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    max_output_tokens: int = Field(default=128, ge=1)
+    timeout_seconds: float = Field(default=30.0, ge=1.0)
     repeat_count: int = Field(default=1, ge=1)
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""
@@ -65,8 +67,8 @@ class EvaluationJobCreate(BaseModel):
     evaluation_mode: Literal["regression", "exploratory", "adversarial", "trace_replay"] = "regression"
     oracle_profile: Literal["default"] = "default"
     temperature: Temperature = 0.0
-    max_output_tokens: MaxOutputTokens = 128
-    timeout_seconds: TimeoutSeconds = 30.0
+    max_output_tokens: MaxOutputTokens = DEFAULT_MAX_TOKENS
+    timeout_seconds: TimeoutSeconds = DEFAULT_TIMEOUT_SECONDS
     repeat_count: RepeatCount = 1
     limit: int | None = Field(default=None, ge=1)
     notes: str = ""

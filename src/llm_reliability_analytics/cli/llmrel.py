@@ -119,14 +119,22 @@ def _pass_rate_gate(report, minimum: float) -> dict[str, str]:
 
 
 def _baseline_gate(comparison: dict[str, Any], fail_on_inconclusive: bool) -> dict[str, str]:
-    sig, paired = comparison["statistical_significance"], comparison["paired_difference"]
-    text = (f"{sig['verdict']}: {sig['regressed_cases']} cases worse, {sig['improved_cases']} better, "
-            f"sign test p={sig['p_value']}")
+    sig, paired, failed = (comparison[key] for key in ("statistical_significance", "paired_difference", "failed_calls"))
+    verdict = sig["verdict"]
+    if failed and "regressed" in (failed["verdict_counted"], failed["verdict_left_out"]):
+        verdict = "regressed"  # a server that stops answering must not pass the gate
+    text = f"{verdict}: {sig['regressed_cases']} cases worse, {sig['improved_cases']} better, sign test p={sig['p_value']}"
     if paired:
         text += f", mean difference {paired['mean']:+.3f} (95% CI {paired['ci_low']:+.3f} to {paired['ci_high']:+.3f})"
-    if sig["verdict"] == "regressed":
+    if failed:
+        text += (f"; {failed['cases']} cases had failed calls (baseline {failed['baseline']}, candidate {failed['candidate']}): "
+                 f"{failed['verdict_counted']} with these cases, {failed['verdict_left_out']} without them")
+    if verdict == "inconclusive" and paired and paired["cases_needed"] > paired["cases"]:
+        text += (f"; {paired['cases']} cases can show a drop of about {paired['mde']:.0%} or more, "
+                 f"{paired['min_effect']:.0%} needs about {paired['cases_needed']} cases")
+    if verdict == "regressed":
         return _gate("baseline-regression", "failed", text)
-    if sig["verdict"] == "inconclusive":
+    if verdict == "inconclusive":
         return _gate("baseline-regression", "failed" if fail_on_inconclusive else "inconclusive", text)
     return _gate("baseline-regression", "passed", text)
 
@@ -266,12 +274,13 @@ def _execute_config(args: argparse.Namespace, config: RunConfig) -> int:
         verdict = eligibility({"baseline": baseline[0], "candidate": run_row},
                               {"baseline": baseline[1], "candidate": results})
         comparison = {"eligibility": verdict, "case_changes": None, "statistical_significance": None,
-                      "paired_difference": None}
+                      "paired_difference": None, "failed_calls": None}
         if verdict["eligible"]:
             comparison.update(compare_runs([row for row in baseline[1] if row.test_case_id not in quarantined], gated, args.min_effect))
             gates.append(_baseline_gate(comparison, args.fail_on_inconclusive))
         else:
-            gates.append(_gate("baseline-regression", "error", "baseline not eligible: " + "; ".join(verdict["issues"])))
+            gates.append(_gate("baseline-regression", "error", "baseline not eligible: " + "; ".join(verdict["issues"])
+                               + ". Use the run.json of a good run with these settings and this version of llmrel."))
     if not gates:
         gates.append(_gate("run-completed", "passed", "run completed; no gates configured"))
     if quarantined:

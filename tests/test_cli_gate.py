@@ -68,7 +68,8 @@ def test_exit_0_inconclusive_is_skipped_and_fails_only_on_request(tmp_path, base
     assert process.returncode == 0, process.stderr
     assert json.loads(out.read_text())["comparison"]["statistical_significance"]["verdict"] == "inconclusive"
     suite = junit(tmp_path / "j.xml")
-    assert suite.find(".//skipped").get("message").startswith("inconclusive:")
+    message = suite.find(".//skipped").get("message")
+    assert message.startswith("inconclusive:") and "30 cases can show a drop of about" in message and "10% needs about" in message
     assert suite.find(".//failure") is None
 
     strict, _ = llmrel(tmp_path, "strict", {**CURATED, "model_name": "mock-noisy"},
@@ -83,6 +84,7 @@ def test_exit_1_regression_against_baseline(tmp_path, baseline):
     assert process.returncode == 1, process.stderr
     decision = json.loads(out.read_text())["decision"]
     assert decision["exit_code"] == 1 and "regressed" in decision["reason"]
+    assert "12 cases had failed calls (baseline 0, candidate 24): regressed with these cases, inconclusive without them" in decision["reason"]
     failure = junit(tmp_path / "j.xml").find(".//failure")
     assert failure.get("message") == failure.text and "sign test" in failure.get("message")
 
@@ -173,6 +175,6 @@ def test_two_targets_without_a_choice_print_the_recommendation(tmp_path):
               "datasets": [{"id": "d", "path": str(RAW / "curated_realistic_v2.jsonl")}]}
     process, out = run_config(tmp_path, "study", config)
     assert process.returncode == 0, process.stderr
-    assert "llmrel: clear_winner" in process.stdout and "1. good: pass rate" in process.stdout
+    assert "llmrel: insufficient_evidence" in process.stdout and "1. good: pass rate" in process.stdout
     study = json.loads(out.read_text())["study"]
-    assert study["repeat_count"] == 3 and study["recommendation"]["ranking"][1]["standing"] == "worse"
+    assert study["repeat_count"] == 3 and study["recommendation"]["ranking"][1]["standing"] == "failed_calls"

@@ -316,8 +316,7 @@ Steps 1-3 and 6 below in 97df1a5, with two deliberate deviations:
   Ponytail note in `analytics/comparison.py`; upgrade when a client needs the power.
 - Holm (step 5) moves to WS6: `/internal/metrics/compare` takes exactly two runs, so there
   is no family of comparisons until the advisor ranks several candidates.
-- Inconclusive rule as built: not significant, and (MDE > `min_effect` or 1 to 5 cases
-  changed). Zero changed cases stays `within_noise`.
+- Inconclusive rule as built: changed in WS10 part 2, where it is described.
 
 **Original plan:**
 1. Move `_eligibility`, `_case_changes`, `sign_test_exact` and the real-mode constants from
@@ -344,7 +343,7 @@ cluster.
 - When every case is 3/3 or 0/3, the per-case interval is wider than the attempt-level
   Wilson interval (unit test).
 - A table-driven test: 30 cases with 4 discordant cases give `inconclusive`; a clear
-  improvement on 60 cases gives `improved`; identical runs give `within_noise` with a small MDE.
+  improvement on 60 cases gives `improved`; identical runs give `within_noise` from 29 cases on.
 - `python -m pytest tests/test_architecture.py` passes, and fails when a domain module
   imports `storage` (a test inserts a fixture violation).
 - Defence deck and cheat-sheet labels use "exact sign test" and the per-case intervals, or
@@ -458,7 +457,7 @@ profile" catalog (the client's task is the task). The curated dataset is only th
      against each other candidate, Holm-adjusted.
   4. Verdict: `clear_winner` (significantly better than all others and 30 or more cases),
      `top_tier` (the candidates not significantly worse, listed with observed latency),
-     `insufficient_evidence` (MDE above 10 points or fewer than 6 differing cases).
+     `insufficient_evidence` (a difference of 10 points is not ruled out, or failed calls decide).
   5. Output: verdict, ranking table, one plain-language "why" per candidate (for example
      "fails 3 of 5 JSON cases with `json_parse_error`"), links to jobs and compare pages.
 - Fewer than 30 cases is labelled `preview` and cannot be `clear_winner`.
@@ -596,6 +595,25 @@ client uses one.
 - `json_schema` never fetches a remote `$ref`; such a rule fails as `invalid_oracle_config`.
 - `/docs` is off, because it loads scripts from the internet (D7); `/openapi.json` stays.
 
+**Part 2, what a result means (done; decided on 2026-12-23).** All four change results, so they came
+together under `grading_rules` 3. Old runs are graded again from their saved answers to compare them.
+
+- `exact_match` demands the whole answer. Containment passed "It is definitely not Paris", so it is now
+  the case's choice (`allow_substring_match`). A wrong fail is visible and easy to fix; a wrong pass is not.
+- One rule for `within_noise` in the comparison and the advisor: the 95% interval lies inside
+  `min_effect`. With fewer than 6 changed cases the interval is the exact bound on the share of changed
+  cases, so an unchanged run needs 29 cases. In a simulation with 100 cases, a real 10-point drop is
+  called noise about 3% of the time (before: 16%), and an unchanged system is `inconclusive` 23% of the
+  time (before: 8%).
+- A failed answer that stopped at the token limit is `cut_off`. The defaults are 512 tokens and 120 s, the
+  limits 32,768 tokens and one hour, because models that reason first need both.
+- Every provider sends a request again after 429, 502, 503, 504 or a dropped connection
+  (`runner/resend.py`). A verdict that changes without the cases that still have failed calls is
+  `inconclusive`. The CI gate fails when either verdict is `regressed`: a dead server must not pass.
+- The gate message says how small a drop the suite can show and how many cases it needs.
+- Ceiling: the bound counts a case as fully changed when one repeat changed, so it is wide for many
+  repeats. Upgrade path: a permutation interval on the per-case differences.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -614,7 +632,8 @@ client uses one.
 | Done | WS9 recorder | WS1 |
 | Done | WS9 connection screen | WS9 recorder |
 | Done | WS9 live telemetry (protobuf and JSON) | WS7 |
-| Done | WS10 part 1: review fixes that change no score | |
+| Done | WS10 part 1: review fixes that change no score (7110fd4) | |
+| Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule | WS3, WS4 |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
@@ -645,12 +664,13 @@ config reference, offline install).
    alternative and is documented too.
 3. **Old columns and tables.** Decided on 2026-12-23: the code and new databases drop what nothing
    uses; existing files keep it, unread, because deleting it saves almost no space.
-4. **Effect size that makes a result "inconclusive".** *Recommended:* 10 points by default,
-   settable per config, because that is what a 30 to 60 case suite can plausibly resolve.
+4. **Effect size that makes a result "inconclusive".** Decided on 2026-12-23: 10 points by default
+   (`--min-effect`). It takes about 100 cases to show a drop that small.
 5. **Grading rules.** Decided on 2026-12-22 and built: JSON that is only one Markdown code block
    passes unless `strict_output` is set; keywords match from the start of a word; free text gives
    its last number, with a per-case `decimal_comma`; `curated_realistic_v2` accepts any plain
    refusal. Every run records `grading_rules`, so runs graded by older rules are not comparable.
+   `exact_match` became strict on 2026-12-23 (WS10 part 2).
 6. **Correcting rules after a run.** Decided on 2026-12-22 and built: a case's rule is edited on
    the job page, tried on the saved answers and saved as a new job (`regraded_from`), and
    `/compare` can grade one run by the rules of the other. Ceiling: one case per save in the
