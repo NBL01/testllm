@@ -50,8 +50,8 @@ resolves the case limit and dataset version, then persists the normalized snapsh
 It is not a hash of file bytes or a full environment/model-weight fingerprint.
 
 On claim, the job is associated with its run transactionally, before execution.
-Run metadata records the job configuration and frozen dataset evidence. New jobs
-execute that snapshot even if their source file changes. Retry/duplicate preserve
+Run metadata records the job configuration and the hash of the frozen dataset; the job
+row holds its cases. New jobs execute that snapshot even if their source file changes. Retry/duplicate preserve
 the snapshot and hash in a new job with `source_job_id`; a legacy job without a
 snapshot instead revalidates current inputs before creating one.
 
@@ -126,7 +126,6 @@ For `openai_compatible`, the base URL is configured via `LLM_RELIABILITY_OPENAI_
 server environment or, with a config loaded, from the target's `base_url` / `api_key_env`,
 never from requests or the browser; the key is not echoed in errors.
 Paid endpoints are opt-in by setting these variables. Model names are free text in the create form.
-and via `openai_compatible` through the async path.
 
 ## API Surfaces
 

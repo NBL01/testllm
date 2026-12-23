@@ -71,9 +71,7 @@ def main() -> None:
     wheelhouse = bundle / "wheelhouse"
     wheelhouse.mkdir(parents=True)
 
-    # Runtime packages only, at the versions pinned (and tested) in requirements.lock.
-    run("uv", "pip", "compile", "pyproject.toml", "--universal", "--python-version", "3.12", "--generate-hashes", "--quiet",
-        "--no-header", "--constraints", "requirements.lock", "--output-file", str(bundle / "requirements.txt"), stdout=subprocess.DEVNULL)
+    shutil.copy2(ROOT / "requirements.lock", bundle / "requirements.txt")
     platforms = [flag for tag in TARGETS[args.target] for flag in ("--platform", tag)]
     run(sys.executable, "-m", "pip", "download", "--quiet", "--only-binary=:all:", "--python-version", "3.12", "--implementation", "cp",
         "--abi", "cp312", "--abi", "abi3", "--abi", "none", *platforms, "--require-hashes", "-r", str(bundle / "requirements.txt"), "-d", str(wheelhouse))

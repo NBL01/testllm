@@ -255,7 +255,7 @@ def _execute_config(args: argparse.Namespace, config: RunConfig) -> int:
     run_row, results = get_run_evidence(job.linked_run_id)
     if not results:
         raise _Exit(EXIT_EMPTY, "run produced no results")
-    run_row["metadata"] = {k: v for k, v in json_object(run_row["metadata"]).items() if k != "dataset_snapshot"}
+    run_row["metadata"] = json_object(run_row["metadata"])
     run_report = run_report_workflow(job.linked_run_id)
 
     quarantined = sorted(set(dataset.quarantine) & {row.test_case_id for row in results})

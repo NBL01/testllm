@@ -347,8 +347,7 @@ def create_job_run(job: EvaluationJob, *, metadata: dict[str, Any] | None = None
         temperature=job.temperature, max_output_tokens=job.max_output_tokens, repeat_count=job.repeat_count, mode=mode,
         notes=job.notes,
         metadata={"job_id": job.job_id, "dataset_sha256": job.dataset_sha256,
-                  "configuration": job.model_dump(mode="json", exclude={"dataset_snapshot"}),
-                  "dataset_snapshot": job.dataset_snapshot, **(metadata or {})},
+                  "configuration": job.model_dump(mode="json", exclude={"dataset_snapshot"}), **(metadata or {})},
         run_id=run_id, connection=connection)
 
 

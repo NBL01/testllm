@@ -67,3 +67,9 @@ def test_checker_catches_a_domain_module_importing_storage() -> None:
     source = f"import pandas\nfrom {ROOT}.storage.db import get_connection\nfrom {ROOT}.models import domain\n"
     assert violations("analytics.fake", source) == {("analytics.fake", "pandas"), ("analytics.fake", "storage.db")}
     assert violations("storage.fake", source) == set()
+
+
+def test_the_tests_run_on_the_package_versions_users_install() -> None:
+    pins = {name: {line.split(" ")[0] for line in (SRC.parents[1] / name).read_text().splitlines() if "==" in line and line[0].isalnum()}
+            for name in ("requirements.lock", "requirements-dev.lock")}
+    assert pins["requirements.lock"] and pins["requirements.lock"] <= pins["requirements-dev.lock"]

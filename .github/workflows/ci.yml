@@ -16,15 +16,18 @@ jobs:
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: requirements.lock
+          cache-dependency-path: requirements-dev.lock
       - run: python -m venv .venv
-      - run: .venv/bin/python -m pip install --require-hashes -r requirements.lock
+      - run: .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock
       - run: .venv/bin/python -m pytest -q --junitxml=test-results/python.xml
         env:
           # The runner context exists only at step level, not in job-level env.
@@ -32,7 +35,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: python-results
+          name: python-${{ matrix.python }}-results
           path: test-results/python.xml
           retention-days: 7
 
@@ -55,10 +58,10 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: requirements.lock
+          cache-dependency-path: requirements-dev.lock
       - run: python -m venv .venv
         working-directory: .
-      - run: .venv/bin/python -m pip install --require-hashes -r requirements.lock
+      - run: .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock
         working-directory: .
       - run: npm ci
       - run: npm audit --audit-level=moderate

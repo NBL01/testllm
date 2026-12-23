@@ -614,6 +614,20 @@ together under `grading_rules` 3. Old runs are graded again from their saved ans
 - Ceiling: the bound counts a case as fully changed when one repeat changed, so it is wide for many
   repeats. Upgrade path: a permutation interval on the per-case differences.
 
+**Part 3, a time limit for patterns, and cleanup (done).**
+
+- A pattern of a case (`regex_match`, `composite_rule`, `pattern` in a JSON schema) stops after 1 second
+  and fails as a rule that cannot be used. Python's `re` has no such limit, so one pattern could block
+  every job and the whole server; the `regex` package has one and reads the same syntax. Checked on the
+  bundled patterns and saved answers: the same match in all 97,130 searches.
+- Ceiling: `patternProperties` in a JSON schema has no limit, and nested exact repeats such as
+  `((a{999}){999}){999}` still need gigabytes of memory.
+- `requirements.lock` holds only what the tool needs (28 packages) and is also the package list of the
+  offline bundle; `requirements-dev.lock` adds the test tools. CI tests Python 3.12 and 3.14.
+- `word_overlap` has one default threshold, 0.6, everywhere.
+- Results no longer carry `error_taxonomy` and `critical_error_flag`, and a run no longer keeps a second
+  copy of its cases: nothing read them. Old databases keep the columns; nothing is dropped.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -633,7 +647,8 @@ together under `grading_rules` 3. Old runs are graded again from their saved ans
 | Done | WS9 connection screen | WS9 recorder |
 | Done | WS9 live telemetry (protobuf and JSON) | WS7 |
 | Done | WS10 part 1: review fixes that change no score (7110fd4) | |
-| Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule | WS3, WS4 |
+| Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule (ce39099) | WS3, WS4 |
+| Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO or auth; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 

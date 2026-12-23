@@ -13,7 +13,6 @@ from uuid import uuid4
 
 from llm_reliability_analytics.models.domain import (
     EvaluationMode,
-    ErrorTaxonomy,
     RunStatus,
     TestResult,
     TestRun,
@@ -189,8 +188,6 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 result.error_type,
                 result.explanation,
                 result.oracle_details_json,
-                result.error_taxonomy.value,
-                result.critical_error_flag,
                 result.target_result_json,
                 created_at,
             )
@@ -218,12 +215,10 @@ def insert_batch_results(results: list[TestResult], *, finalize: bool = True) ->
                 error_type,
                 explanation,
                 oracle_details_json,
-                error_taxonomy,
-                critical_error_flag,
                 target_result_json,
                 created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             rows,
         )
@@ -264,9 +259,7 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             r.latency_source,
             r.error_type,
             r.explanation,
-            r.oracle_details_json,
-            r.error_taxonomy,
-            r.critical_error_flag
+            r.oracle_details_json
         FROM test_results r
         WHERE r.run_id = ?
         ORDER BY r.test_case_id, r.attempt_index;
@@ -296,8 +289,6 @@ def fetch_results_for_run(run_id: str) -> list[TestResult]:
             error_type=row[16],
             explanation=row[17],
             oracle_details_json=row[18],
-            error_taxonomy=ErrorTaxonomy(row[19]) if row[19] else ErrorTaxonomy.NONE,
-            critical_error_flag=bool(row[20]),
         )
         for row in rows
     ]

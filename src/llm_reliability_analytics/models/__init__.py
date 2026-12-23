@@ -3,7 +3,6 @@
 from llm_reliability_analytics.models.domain import (
     CategoryLevelReport,
     DifficultyLevel,
-    ErrorTaxonomy,
     OracleType,
     RunStatus,
     TestCase,
@@ -14,7 +13,6 @@ from llm_reliability_analytics.models.domain import (
 __all__ = [
     "DifficultyLevel",
     "OracleType",
-    "ErrorTaxonomy",
     "RunStatus",
     "TestCase",
     "TestRun",

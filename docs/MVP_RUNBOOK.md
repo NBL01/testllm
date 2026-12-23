@@ -24,11 +24,8 @@ backend-managed dataset files.
 ## Setup and startup
 
 Run these commands from the repository root. They use explicit executables and
-`env`, so no shell activation is required in bash or fish. Choose the Python
-runtime for the intended environment; current CI targets Python 3.12, while the
-recorded local operational check used Python 3.14.6. This is not a claim that all
-supported dependency combinations were tested. Client runtime requirements are in
-`client-app/package.json` and its lockfile.
+`env`, so no shell activation is required in bash or fish. CI tests Python 3.12
+and 3.14 with the locked packages, and builds the client with Node 22.
 
 ```bash
 python3 -m venv .venv
@@ -36,9 +33,10 @@ python3 -m venv .venv
 npm --prefix client-app ci
 ```
 
-`requirements.lock` is the hash-pinned dependency set used by CI (including the
-`dev` extra); `pyproject.toml` keeps the version ranges as the input for deliberate
-upgrades (`uv pip compile`, command in the lockfile header).
+`requirements.lock` pins the packages the tool needs, with hashes; CI and the test
+commands use `requirements-dev.lock`, the same versions plus the test tools.
+`pyproject.toml` keeps the version ranges as the input for deliberate upgrades
+(`uv pip compile`, command in each header; `requirements.lock` first).
 
 Start each server in a separate terminal at the repository root. The supported
 stack consists of **two processes**:
@@ -65,7 +63,7 @@ Build on a connected machine with Node, `uv` and the project `.venv`:
 ```
 
 `dist/llmrel-<version>-<target>.tar.gz` holds the wheel, the runtime packages at the versions in
-`requirements.lock` (no test tools), `requirements.txt` with hashes, `SHA256SUMS`, CycloneDX SBOMs
+`requirements.lock`, `requirements.txt` with hashes, `SHA256SUMS`, CycloneDX SBOMs
 for the Python packages and the UI, an example config, this runbook and `INSTALL.txt`. The script
 prints the archive's own SHA-256; send it to the client separately.
 
@@ -630,8 +628,8 @@ The browser suite builds a clean production copy of the client and serves it fro
 processes on ports 18000 and 18001 (without and with a config) and fresh temporary databases, so
 it never reads `client-app/.env.local` or the operational DB.
 
-Run the Python regression suite, client tests/build and API-backed browser checks
-from the development plan. Exercise bash and fish startup, client UI and queue CLI
+Run the Python regression suite, client tests/build and API-backed browser checks.
+Exercise bash and fish startup, client UI and queue CLI
 execution, backup/restore and migration only on temporary copies.
 Record commands, versions, results and remaining limits.
 Live Ollama is optional and separate from deterministic mock checks; do not pull

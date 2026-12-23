@@ -170,7 +170,7 @@ def test_a_run_stores_it_beside_the_untouched_metadata(monkeypatch, tmp_path, fa
     fingerprint = metadata.pop("fingerprint")
     assert (fingerprint["server_kind"], fingerprint["server_version"], fingerprint["response_model"]) == ("vllm", "0.9.1", "served-m")
     assert metadata == {"job_id": job.job_id, "dataset_sha256": job.dataset_sha256,
-                        "configuration": metadata["configuration"], "dataset_snapshot": job.dataset_snapshot}
+                        "configuration": metadata["configuration"]}
     assert metadata["configuration"]["top_p"] is None and "top_p" in metadata["configuration"]
     assert [json.loads(stored_result) for (stored_result,) in results] == [
         {"metadata": {"usage": None, "finish_reason": None, "tries": 1}}] * 2

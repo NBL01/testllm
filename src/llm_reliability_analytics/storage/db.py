@@ -1,12 +1,4 @@
-"""DuckDB connection + schema bootstrap.
-
-Why DuckDB for this project:
-- It is an embedded analytical database (no server setup), which is ideal for
-  local experiments and student demos.
-- SQL is expressive for aggregations (accuracy, latency, error distributions).
-- It reads/writes local files efficiently, so iterative analytics workflows are
-  simple and reproducible on a laptop.
-"""
+"""DuckDB connection, schema and migrations."""
 
 import logging
 import os
@@ -63,8 +55,6 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
         "error_type",
         "explanation",
         "oracle_details_json",
-        "error_taxonomy",
-        "critical_error_flag",
         "target_result_json",
         "created_at",
     ],
@@ -132,8 +122,6 @@ MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
         "error_type": "TEXT",
         "explanation": "TEXT",
         "oracle_details_json": "TEXT",
-        "error_taxonomy": "TEXT",
-        "critical_error_flag": "BOOLEAN",
         "target_result_json": "TEXT",
         "created_at": "TIMESTAMPTZ",
     },
@@ -204,8 +192,6 @@ CREATE_TABLE_SQL: dict[str, str] = {
             error_type TEXT,
             explanation TEXT,
             oracle_details_json TEXT,
-            error_taxonomy TEXT,
-            critical_error_flag BOOLEAN,
             target_result_json TEXT,
             created_at TIMESTAMPTZ,
             PRIMARY KEY (run_id, test_case_id, attempt_index)

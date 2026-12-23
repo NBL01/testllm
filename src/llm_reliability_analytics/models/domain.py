@@ -47,16 +47,6 @@ class EvaluationMode(str, Enum):
     TRACE_REPLAY = "trace_replay"
 
 
-class ErrorTaxonomy(str, Enum):
-    NONE = "none"
-    RUNTIME = "runtime"
-    ORACLE = "oracle"
-    VALIDATION = "validation"
-    PARSING = "parsing"
-    TIMEOUT = "timeout"
-    UNKNOWN = "unknown"
-
-
 class Provenance(BaseModel):
     """Where an imported case came from."""
 
@@ -119,8 +109,6 @@ class TestResult(BaseModel):
     error_type: str | None = None
     explanation: str | None = None
     oracle_details_json: str | None = None
-    error_taxonomy: ErrorTaxonomy = ErrorTaxonomy.NONE
-    critical_error_flag: bool = False
     target_result_json: str | None = Field(default=None, exclude=True)
 
     @property

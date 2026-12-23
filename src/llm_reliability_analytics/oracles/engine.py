@@ -3,14 +3,19 @@ import re
 from abc import ABC, abstractmethod
 from typing import Any
 
+import regex
 from jsonschema import SchemaError as JsonSchemaDefinitionError
 from jsonschema import ValidationError as JsonSchemaValidationError
 from jsonschema import validate
+from jsonschema.validators import extend, validator_for
 from jsonschema_specifications import REGISTRY as SPECIFICATIONS
 from pydantic import BaseModel, Field
 from referencing.exceptions import Unresolvable
 
 from llm_reliability_analytics.oracles.normalization import normalize_answer
+
+PATTERN_TIMEOUT_SECONDS = 1.0
+DEFAULT_SIMILARITY_THRESHOLD = 0.6
 
 
 class OracleEvaluation(BaseModel):
@@ -151,6 +156,34 @@ class ExactMatchOracle(BaseOracle):
         )
 
 
+def _search_patterns(patterns: list[str], text: str, metadata: dict[str, Any]) -> tuple[list[tuple[str, regex.Match]], dict[str, str]]:
+    """The patterns that matched, and the reason for each one that cannot be used."""
+    flags = regex.IGNORECASE if metadata.get("ignore_case", True) else 0
+    matches: list[tuple[str, regex.Match]] = []
+    invalid: dict[str, str] = {}
+    for pattern in patterns:
+        try:
+            match = regex.search(pattern, text, flags=flags, timeout=PATTERN_TIMEOUT_SECONDS)
+        except regex.error as exc:
+            invalid[pattern] = str(exc)
+        except TimeoutError:
+            invalid[pattern] = f"stopped after {PATTERN_TIMEOUT_SECONDS:g} s"
+        else:
+            if match:
+                matches.append((pattern, match))
+    return matches, invalid
+
+
+def _name_invalid(patterns: dict[str, str]) -> str:
+    return "invalid_patterns: " + ", ".join(f"{pattern!r} ({reason})" for pattern, reason in patterns.items())
+
+
+def _schema_pattern(validator, pattern, instance, _schema):
+    """The JSON Schema `pattern` keyword with the same time limit."""
+    if validator.is_type(instance, "string") and not regex.search(pattern, instance, timeout=PATTERN_TIMEOUT_SECONDS):
+        yield JsonSchemaValidationError(f"{instance!r} does not match {pattern!r}")
+
+
 class RegexMatchOracle(BaseOracle):
     def evaluate(
         self,
@@ -159,7 +192,6 @@ class RegexMatchOracle(BaseOracle):
         metadata: dict[str, Any] | None = None,
     ) -> OracleEvaluation:
         metadata = metadata or {}
-        flags = re.IGNORECASE if metadata.get("ignore_case", True) else 0
         strict_patterns = bool(metadata.get("strict_patterns", True))
         mode = str(metadata.get("mode", "any")).lower()
 
@@ -175,24 +207,9 @@ class RegexMatchOracle(BaseOracle):
                 details={"pattern": None, "matched": False, "extracted_groups": []},
             )
 
-        actual_text = actual_answer or ""
         total_patterns = len(patterns)
-        matched_count = 0
-        invalid_patterns: list[str] = []
-        matched_patterns: list[str] = []
-        extracted_groups: dict[str, list[str]] = {}
-
-        for pattern in patterns:
-            pattern_text = str(pattern)
-            try:
-                match = re.search(pattern_text, actual_text, flags=flags)
-                if match:
-                    matched_count += 1
-                    matched_patterns.append(pattern_text)
-                    if match.groups():
-                        extracted_groups[pattern_text] = [str(group) for group in match.groups()]
-            except re.error:
-                invalid_patterns.append(pattern_text)
+        matches, invalid_patterns = _search_patterns([str(pattern) for pattern in patterns], actual_answer or "", metadata)
+        matched_count = len(matches)
 
         score = matched_count / total_patterns if total_patterns else 0.0
         base_correct = matched_count == total_patterns if mode == "all" else matched_count > 0
@@ -206,7 +223,7 @@ class RegexMatchOracle(BaseOracle):
 
         explanation = f"Matched {matched_count}/{total_patterns} regex patterns."
         if invalid_patterns:
-            explanation += f" invalid_patterns={invalid_patterns}"
+            explanation += f" {_name_invalid(invalid_patterns)}"
 
         return OracleEvaluation(
             is_correct=is_correct,
@@ -219,9 +236,9 @@ class RegexMatchOracle(BaseOracle):
                 "matched_count": matched_count,
                 "total_patterns": total_patterns,
                 "mode": mode,
-                "invalid_patterns": invalid_patterns,
-                "matched_patterns": matched_patterns,
-                "extracted_groups": extracted_groups,
+                "invalid_patterns": list(invalid_patterns),
+                "matched_patterns": [pattern for pattern, _ in matches],
+                "extracted_groups": {pattern: [str(group) for group in match.groups()] for pattern, match in matches if match.groups()},
             },
         )
 
@@ -404,8 +421,9 @@ class JsonSchemaOracle(BaseOracle):
             extra_fields = []
 
         try:
-            validate(instance=candidate_json, schema=schema, registry=SPECIFICATIONS)  # never fetches a remote $ref
-        except (JsonSchemaDefinitionError, Unresolvable) as exc:
+            validator = extend(validator_for(schema), {"pattern": _schema_pattern})
+            validate(instance=candidate_json, schema=schema, cls=validator, registry=SPECIFICATIONS)  # never fetches a remote $ref
+        except (JsonSchemaDefinitionError, Unresolvable, TimeoutError, regex.error) as exc:
             return OracleEvaluation(
                 is_correct=False,
                 score=0.0,
@@ -454,7 +472,7 @@ class WordOverlapOracle(BaseOracle):
         metadata: dict[str, Any] | None = None,
     ) -> OracleEvaluation:
         metadata = metadata or {}
-        threshold = float(metadata.get("similarity_threshold", 0.7))
+        threshold = float(metadata.get("similarity_threshold", DEFAULT_SIMILARITY_THRESHOLD))
         actual_normalized = normalize_answer(actual_answer)
         candidates = _extract_valid_answers(expected_answer, metadata)
         normalized_candidates = [normalize_answer(candidate) for candidate in candidates if normalize_answer(candidate)]
@@ -502,7 +520,6 @@ class CompositeRuleOracle(BaseOracle):
         metadata = metadata or {}
         actual_text = actual_answer or ""
         actual_normalized = normalize_answer(actual_text)
-        flags = re.IGNORECASE if metadata.get("ignore_case", True) else 0
 
         must_contain = [normalize_answer(value) for value in metadata.get("must_contain", []) if value.strip()]
         forbidden_keywords = [normalize_answer(value) for value in metadata.get("forbidden_keywords", []) if value.strip()]
@@ -524,16 +541,8 @@ class CompositeRuleOracle(BaseOracle):
         must_misses = [keyword for keyword in must_contain if keyword not in must_hits]
         forbidden_hits = [keyword for keyword in forbidden_keywords if _starts_a_word(keyword, actual_normalized)]
 
-        regex_hits = 0
-        invalid_patterns: list[str] = []
-        matched_patterns: list[str] = []
-        for pattern in regex_constraints:
-            try:
-                if re.search(pattern, actual_text, flags=flags):
-                    regex_hits += 1
-                    matched_patterns.append(pattern)
-            except re.error:
-                invalid_patterns.append(pattern)
+        matches, invalid_patterns = _search_patterns(regex_constraints, actual_text, metadata)
+        regex_hits = len(matches)
 
         must_score = (len(must_hits) / len(must_contain)) if must_contain else 1.0
         forbidden_score = (
@@ -558,7 +567,7 @@ class CompositeRuleOracle(BaseOracle):
             f"regex={regex_hits}/{len(regex_constraints) if regex_constraints else 0}"
         )
         if invalid_patterns:
-            explanation += f", invalid_patterns={invalid_patterns}"
+            explanation += f", {_name_invalid(invalid_patterns)}"
 
         return OracleEvaluation(
             is_correct=is_correct,
@@ -572,8 +581,8 @@ class CompositeRuleOracle(BaseOracle):
                 "forbidden_keywords": forbidden_keywords,
                 "forbidden_hits": forbidden_hits,
                 "regex_constraints": regex_constraints,
-                "regex_hits": matched_patterns,
-                "invalid_patterns": invalid_patterns,
+                "regex_hits": [pattern for pattern, _ in matches],
+                "invalid_patterns": list(invalid_patterns),
             },
         )
 

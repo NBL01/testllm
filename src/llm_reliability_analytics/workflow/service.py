@@ -16,11 +16,11 @@ from llm_reliability_analytics.analytics.reliability import (
 from llm_reliability_analytics.ingestion.loader import load_test_cases
 from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.models.domain import (
-    ErrorTaxonomy,
     TestCase,
     TestResult,
 )
 from llm_reliability_analytics.oracles import OracleEvaluation, evaluate_with_oracle, normalize_answer
+from llm_reliability_analytics.oracles.engine import DEFAULT_SIMILARITY_THRESHOLD
 from llm_reliability_analytics.oracles.steps import STEP_RULES, evaluate_steps
 from llm_reliability_analytics.runner.client_factory import build_llm_client
 from llm_reliability_analytics.runner.fingerprint import add_response_model, probe_fingerprint
@@ -234,7 +234,6 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             result.error_type = result.error_type or "missing_test_case"
             result.explanation = "Test case not found for this result."
             result.oracle_details_json = json.dumps({"evaluation_skipped": True, "reason": "missing_test_case"})
-            result.error_taxonomy = ErrorTaxonomy.VALIDATION
             continue
 
         result.dataset_version = test_case.dataset_version
@@ -244,19 +243,12 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
         result.expected_answer = test_case.expected_answer
         result.expected_answer_normalized = normalize_answer(test_case.expected_answer)
         result.normalized_output = normalize_answer(result.actual_answer)
-        result.error_taxonomy = _taxonomy_from_error_type(result.error_type)
-        result.critical_error_flag = result.error_taxonomy in {
-            ErrorTaxonomy.RUNTIME,
-            ErrorTaxonomy.ORACLE,
-            ErrorTaxonomy.TIMEOUT,
-            ErrorTaxonomy.UNKNOWN,
-        }
 
         # Resolve the same oracle configuration even when generation fails.
         oracle_type = oracle_mapping.get(test_case.oracle_type.value, test_case.oracle_type.value)
         metadata = dict(test_case.metadata)
         if oracle_type == "word_overlap":
-            metadata.setdefault("similarity_threshold", 0.6)
+            metadata.setdefault("similarity_threshold", DEFAULT_SIMILARITY_THRESHOLD)
             metadata.setdefault("valid_answers", [test_case.expected_answer])
         if oracle_type == "composite_rule":
             metadata.setdefault("must_contain", [test_case.expected_answer])
@@ -281,13 +273,6 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
                     "input_config": metadata,
                 }
             )
-            result.error_taxonomy = _taxonomy_from_error_type(result.error_type)
-            result.critical_error_flag = result.error_taxonomy in {
-                ErrorTaxonomy.RUNTIME,
-                ErrorTaxonomy.ORACLE,
-                ErrorTaxonomy.TIMEOUT,
-                ErrorTaxonomy.UNKNOWN,
-            }
             continue
 
         try:
@@ -308,17 +293,6 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             result.explanation = evaluation.explanation
             result.oracle_details_json = json.dumps({**evaluation.details, "input_config": metadata}, ensure_ascii=True)
             result.error_type = evaluation.error_type
-            if result.error_type is None:
-                result.error_taxonomy = ErrorTaxonomy.NONE
-                result.critical_error_flag = False
-            else:
-                result.error_taxonomy = _taxonomy_from_error_type(result.error_type)
-                result.critical_error_flag = result.error_taxonomy in {
-                    ErrorTaxonomy.RUNTIME,
-                    ErrorTaxonomy.ORACLE,
-                    ErrorTaxonomy.TIMEOUT,
-                    ErrorTaxonomy.UNKNOWN,
-                }
         except Exception as exc:  # noqa: BLE001 - batch should continue on single-case failures
             result.is_correct = False
             result.score = 0.0
@@ -328,8 +302,6 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
                 {"evaluation_error": type(exc).__name__, "message": str(exc), "input_config": metadata},
                 ensure_ascii=True,
             )
-            result.error_taxonomy = ErrorTaxonomy.ORACLE
-            result.critical_error_flag = True
 
 
 def _mark_cut_off(evaluation: OracleEvaluation) -> None:
@@ -345,30 +317,6 @@ def _both(text: OracleEvaluation, steps: OracleEvaluation) -> OracleEvaluation:
     return OracleEvaluation(
         is_correct=text.is_correct and steps.is_correct, score=min(text.score, steps.score), error_type=failures[0] if failures else None,
         explanation=" ".join(part.explanation for part in (text, steps) if part.explanation), details={**text.details, "steps": steps.details})
-
-
-def _taxonomy_from_error_type(error_type: str | None) -> ErrorTaxonomy:
-    if error_type is None:
-        return ErrorTaxonomy.NONE
-
-    normalized = error_type.strip().lower()
-    if normalized in {"wrong_answer", "incorrect_answer", "wrong_steps", "cut_off"}:
-        return ErrorTaxonomy.NONE
-    if normalized in {"json_parse_error", "json_schema_validation_error", "numeric_parse_error", "format_violation"}:
-        return ErrorTaxonomy.PARSING
-    if normalized in {"invalid_regex_pattern", "invalid_oracle_config", "steps_not_recorded"}:
-        return ErrorTaxonomy.VALIDATION
-    if "timeout" in normalized:
-        return ErrorTaxonomy.TIMEOUT
-    if normalized.startswith("oracle_"):
-        return ErrorTaxonomy.ORACLE
-    if "validation" in normalized:
-        return ErrorTaxonomy.VALIDATION
-    if "json" in normalized or "parse" in normalized:
-        return ErrorTaxonomy.PARSING
-    if "runtime" in normalized or "error" in normalized or "exception" in normalized:
-        return ErrorTaxonomy.RUNTIME
-    return ErrorTaxonomy.UNKNOWN
 
 
 def _validate_local_model_availability(

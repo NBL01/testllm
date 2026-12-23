@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from llm_reliability_analytics.oracles.engine import (
@@ -265,7 +267,7 @@ def test_strict_numeric_scoring_records_the_effective_config() -> None:
     result = Result(run_id="r", test_case_id="n1", category="math", actual_answer="24 - 13 = 11",
                     is_correct=False, score=0.0, latency_ms=1.0)
     score_results_with_oracles(test_cases=[case], results=[result])
-    assert result.error_type == "format_violation" and result.error_taxonomy.value == "parsing"
+    assert result.error_type == "format_violation"
     assert json.loads(result.oracle_details_json)["input_config"] == {**case.metadata, "grading_rules": 3}
     assert "grading_rules" not in case.metadata  # the frozen case itself is untouched
 
@@ -289,3 +291,20 @@ def test_json_schema_never_fetches_a_remote_reference(monkeypatch) -> None:
     assert evaluate_with_oracle("json_schema", "", '"x"', {"schema": local}).is_correct
     meta = {"$ref": "https://json-schema.org/draft/2020-12/schema"}
     assert evaluate_with_oracle("json_schema", "", '{"type": "string"}', {"schema": meta}).is_correct
+
+
+@pytest.mark.parametrize(("oracle_type", "answer", "metadata", "error_type", "reason"), [
+    ("regex_match", "a" * 45 + "!", {"valid_patterns": ["^(a|aa)+$"]}, "invalid_regex_pattern", "stopped after"),
+    ("composite_rule", "a" * 45 + "!", {"regex_constraints": ["^(a|aa)+$"]}, "invalid_regex_pattern", "stopped after"),
+    ("json_schema", json.dumps("a" * 45 + "!"), {"schema": {"type": "string", "pattern": "^(a|aa)+$"}}, "invalid_oracle_config", "timed out"),
+])
+def test_a_pattern_that_never_ends_is_stopped_and_named(monkeypatch, oracle_type, answer, metadata, error_type, reason) -> None:
+    monkeypatch.setattr("llm_reliability_analytics.oracles.engine.PATTERN_TIMEOUT_SECONDS", 0.05)
+    stopped = evaluate_with_oracle(oracle_type, "", answer, metadata)
+    assert (stopped.is_correct, stopped.error_type) == (False, error_type) and reason in stopped.explanation
+
+
+def test_json_schema_pattern_still_checks_strings_only() -> None:
+    schema = {"schema": {"$schema": "http://json-schema.org/draft-07/schema#", "pattern": "^ORD-[0-9]+$"}}
+    assert [evaluate_with_oracle("json_schema", "", answer, schema).error_type for answer in ('"ORD-1"', '"x"', "7")] == [
+        None, "json_schema_validation_error", None]

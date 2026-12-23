@@ -51,7 +51,7 @@ The UI is in English and Russian, and works on a phone-sized screen:
 
 ## Quick start
 
-You need Linux or macOS (on Windows, use WSL), Python 3.12 or newer, and Node.js with npm to build the UI. Run from the repository root:
+You need Linux or macOS (on Windows, use WSL), Python 3.12 or newer (tested on 3.12 and 3.14), and Node.js 22 or newer with npm to build the UI. Run from the repository root:
 
 ```bash
 python3 -m venv .venv
@@ -256,8 +256,8 @@ Example JSONL row:
 | `keyword_match` | Checks whether normalized keywords appear in the normalized output, from the start of a word (`refund` finds "refunded", `ip` does not match "description") (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
 | `numeric_tolerance` | Reads the output as a number, or takes the last number in it (`1,234.5` is one number), and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `decimal_comma` (`true` reads `1 234,5` and `1.234,5`), `strict_output`, `valid_answers` |
 | `json_schema` | Parses the output as JSON (also when it is only one Markdown code block, unless `strict_output` is set) and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
-| `regex_match` | Runs `re.search` against patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
-| `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6` in job runs / `0.7` direct), `valid_answers` |
+| `regex_match` | Searches the answer for patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`, in Python syntax plus classes like `\p{L}` (a letter of any alphabet). A pattern that runs longer than 1 second is stopped and fails as `invalid_regex_pattern`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
+| `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6`), `valid_answers` |
 | `composite_rule` (alias: `custom`) | Combines required keywords, forbidden keywords, and regex constraints; all active rules must pass. | `must_contain` (list), `forbidden_keywords` (list), `regex_constraints` (list), `ignore_case` |
 
 ### Grading options
@@ -362,12 +362,13 @@ env NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 npm --prefix client-app run d
 Then open [http://127.0.0.1:3000/jobs](http://127.0.0.1:3000/jobs). Tests use temporary databases:
 
 ```bash
+.venv/bin/python -m pip install -r requirements-dev.lock
 .venv/bin/python -m pytest -q             # Python
 npm --prefix client-app test              # client units
 npm --prefix client-app run test:e2e      # browser journeys, desktop and phone (needs Playwright's Chromium)
 ```
 
-`requirements.lock` is the hash-pinned dependency set; version ranges live in `pyproject.toml`, and the command that regenerates the lock is in its header.
+`requirements.lock` pins the packages the tool needs, with hashes; `requirements-dev.lock` is the same plus the test tools. Version ranges live in `pyproject.toml`, and the command that regenerates each lock is in its header (`requirements.lock` first).
 
 | Path | Responsibility |
 | --- | --- |
