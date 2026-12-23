@@ -104,8 +104,8 @@ function JobDetail({ jobId }: { jobId: string }) {
   const [failedOffset, setFailedOffset] = useState(0);
   const settingLabel = useSettingLabel();
   const [altSettings, setAltSettings] = useState<SettingValues>({});
-  const [altProvider, setAltProvider] = useState("ollama");
-  const [altModel, setAltModel] = useState("");
+  const [altProvider, setAltProvider] = useState<string>();
+  const [altModel, setAltModel] = useState<string>();
   const [altVersion, setAltVersion] = useState("");
   const [altTarget, setAltTarget] = useState("");
   const [failedFilter, setFailedFilter] = useState<{ kind: "errorType" | "category"; value: string } | null>(null);
@@ -132,7 +132,10 @@ function JobDetail({ jobId }: { jobId: string }) {
   const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
     : ownTarget && Object.keys(ownTarget.settings).length ? ownTarget.id  // it can be tried again with other settings
     : (targets.find(target => target !== ownTarget) ?? targets[0])?.id ?? "";
-  const accepted = targets.length ? targets.find(target => target.id === altTargetId)?.settings : optionsResource.data?.settings_by_provider?.[altProvider];
+  const providers = optionsResource.data?.providers ?? [];
+  const againProvider = altProvider ?? (job && providers.includes(job.provider) ? job.provider : "ollama");
+  const againModel = altModel ?? (againProvider === job?.provider ? job.model_name : "");
+  const accepted = targets.length ? targets.find(target => target.id === altTargetId)?.settings : optionsResource.data?.settings_by_provider?.[againProvider];
   const keepsSettings = targets.length ? altTargetId === job?.target_id : true;
   const againSettings = Object.fromEntries(Object.entries(accepted ?? {}).map(([name, value]) =>
     [name, altSettings[name] ?? (keepsSettings ? job?.settings?.[name] : undefined) ?? value]));
@@ -376,20 +379,20 @@ function JobDetail({ jobId }: { jobId: string }) {
               </button>
             </div> : <div className="form-grid">
               <label>{t("detail.altProvider")}
-                <select value={altProvider} onChange={event => { setAltProvider(event.target.value); setAltSettings({}); }}>
-                  {["mock", "ollama", "openai_compatible"].map(provider => <option key={provider} value={provider}>{provider}</option>)}
+                <select value={againProvider} onChange={event => { setAltProvider(event.target.value); setAltSettings({}); }}>
+                  {providers.map(provider => <option key={provider} value={provider}>{provider}</option>)}
                 </select>
               </label>
               <label>{t("detail.altModel")}
-                <input className="input" value={altModel} placeholder={altProvider === "mock" ? t("detail.altModelPlaceholderMock") : t("detail.altModelPlaceholderOther")}
+                <input className="input" value={againModel} placeholder={againProvider === "mock" ? t("detail.altModelPlaceholderMock") : t("detail.altModelPlaceholderOther")}
                   onChange={event => setAltModel(event.target.value)} />
               </label>
               <label>{t("newJob.modelVersion")}
                 <input className="input" value={altVersion} placeholder="0.01" onChange={event => setAltVersion(event.target.value)} />
               </label>
               {againFields}
-              <button className="btn btn-secondary" type="button" disabled={busy || !altModel.trim()}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: altProvider, model_name: altModel.trim(), model_version: altVersion.trim(), settings: againSettings }), true)}>
+              <button className="btn btn-secondary" type="button" disabled={busy || !againModel.trim()}
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: againProvider, model_name: againModel.trim(), model_version: altVersion.trim(), settings: againSettings }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
             </div>}

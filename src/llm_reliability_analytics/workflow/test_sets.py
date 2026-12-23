@@ -129,8 +129,9 @@ def _cases_of_job(job_id: str, current: TestSetCases | None) -> list[TestCase]:
 
 
 def _refuse_unusable(cases: list[TestCase]) -> None:
-    if empty := [case.id for case in cases if not case.prompt.strip()]:
-        raise ValueError(f"These cases have no question: {', '.join(empty[:10])}")
+    for field, name in (("prompt", "question"), ("category", "category")):
+        if empty := [case.id for case in cases if not getattr(case, field).strip()]:
+            raise ValueError(f"These cases have no {name}: {', '.join(empty[:10])}")
     ready = [case for case in cases if case.status in (None, "approved")]
     # Any answer reaches the rule itself; "0" also passes as JSON and as a number.
     tried = [TestResult(run_id="", test_case_id=case.id, actual_answer="0", is_correct=False, score=0, latency_ms=0) for case in ready]

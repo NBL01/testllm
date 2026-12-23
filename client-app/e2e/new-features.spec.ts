@@ -75,7 +75,9 @@ test('comparable draft duplicates job with another model and opens comparison wi
 
   const details = page.locator('details.notes', { hasText: 'Run it again with a change' });
   await details.locator('summary').click();
-  await details.getByLabel('Provider').selectOption('mock');
+  // The form starts from the job itself, so one field is enough for one change.
+  await expect(details.getByLabel('Provider')).toHaveValue('mock');
+  await expect(details.getByLabel('Model', { exact: true })).toHaveValue('mock-failing');
   await details.getByLabel('Model', { exact: true }).fill('mock-baseline');
 
   await details.getByRole('button', { name: 'Create Comparable Draft', exact: true }).click();

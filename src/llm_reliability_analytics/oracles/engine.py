@@ -312,8 +312,17 @@ class NumericToleranceOracle(BaseOracle):
 
         expected_candidates = _extract_valid_answers(expected_answer, metadata)
         expected_values = [parsed for parsed in (_parse_number(candidate, decimal_comma) for candidate in expected_candidates) if parsed is not None]
+        if not expected_values:
+            return OracleEvaluation(
+                is_correct=False,
+                score=0.0,
+                error_type="invalid_oracle_config",
+                explanation=f"numeric_tolerance needs a number as the expected answer, not {expected_answer!r}.",
+                details={"expected_value": [], "tolerance": tolerance},
+            )
+
         actual_value = _parse_number(actual_answer or "", decimal_comma)
-        if not expected_values or actual_value is None:
+        if actual_value is None:
             return OracleEvaluation(
                 is_correct=False,
                 score=0.0,

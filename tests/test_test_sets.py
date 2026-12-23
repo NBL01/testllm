@@ -86,6 +86,8 @@ def test_exactly_one_source_is_needed(body):
     ([case(), case()], "duplicate"),
     ([case(oracle_type="magic")], "Line 1 (id a): oracle_type"),
     ([case(prompt="  ")], "no question: a"),
+    ([case(category="")], "no category: a"),
+    ([case(oracle_type="numeric_tolerance", expected_answer="ten")], "a: numeric_tolerance needs a number"),
     ([case(oracle_type="regex_match", expected_answer="(")], "a: "),
     ([case(oracle_type="json_schema", metadata={})], "a: "),
 ])
