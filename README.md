@@ -25,7 +25,7 @@ You give it test cases with known answers. It runs them several times against a 
 
 Grading is deterministic: exact match, keywords, numbers with a tolerance, JSON Schema, regular expressions, word overlap and combined rules. No second LLM acts as a judge.
 
-> **Security:** there are no accounts and no access control. Keep the server on `127.0.0.1`, for trusted users of that machine only. Other websites open in your browser cannot use it: the server answers only to its own host names and refuses changes that come from another site.
+> **Security:** there is no login and no access control. Keep the server on `127.0.0.1`, for trusted users of that machine only. Other websites open in your browser cannot use it: the server answers only to its own host names and refuses changes that come from another site.
 
 ## Tour
 
@@ -363,7 +363,7 @@ Environment variables, backup and restore, and failure recovery are in the [runb
 
 ## Limits
 
-- One machine, one server process, trusted local users. There is no login yet; one server for a whole team is [planned](docs/PRODUCT_DIRECTION_SPEC.md).
+- One machine, one server process, trusted local users. There is no login. One server for a whole team is [planned](docs/PRODUCT_DIRECTION_SPEC.md), and sign-in is its last step.
 - A test set cannot be renamed or deleted yet.
 - One evaluation runs at a time, in the order queued.
 - Graders are rules. Open-ended quality such as tone or helpfulness is out of reach unless a rule can express it.

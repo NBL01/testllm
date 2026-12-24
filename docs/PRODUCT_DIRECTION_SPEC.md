@@ -19,7 +19,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 
 | # | Decision | Why | Ceiling and upgrade path |
 | --- | --- | --- | --- |
-| D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: accounts with roles in the app (D14). |
+| D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: sign-in with roles, as the last step (D14). |
 | D2 | **Trust boundary stays:** endpoint base URLs, API keys, CA paths and request templates come from server-side config (env or config file), never from UI request payloads. The UI selects targets by id. | Stops the UI from redirecting a key or making the server call arbitrary hosts. Every HTTP target must keep this property. | None. Not simplified away. |
 | D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
 | D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. YAML via PyYAML (`safe_load` only), decided 2026-12-19. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
@@ -32,7 +32,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Decided on 2026-12-23: new databases do not have the columns; existing files keep them, unread, and nothing is dropped. |
 | D12 | `model_version` is a **free-form label the user sets per job** (start at 0.01, small bumps for small changes, bigger jumps for bigger ones). Comparing different versions of the same model is allowed; that is the regression use case. Done in 5d1f655. | Version identity from servers is weak (no server returns a weight digest). | A server-reported fingerprint (WS1) is stored beside the label, never instead of it. |
 | D13 | DuckDB with one worker stays. | Enough for a single client machine. | Measured on 2026-12-24 with a job running: 25 people at once, half of the requests under 44 ms, no errors (WS11). |
-| D14 | **The final product is one server that a team shares** (decided on 2026-12-24). The app holds everything: connections (address, format, key), settings of a target, test sets. `llmrel.yaml` stays for import, export and CI; an entry from the file wins and cannot be changed in the app. This replaces D1 and the UI half of D2 **once accounts exist**. Until then D1 and D2 hold. | A team working on one system is the common case, and editing a file on the server does not fit it. | Order: WS11, then accounts with roles, then connections saved in the app. |
+| D14 | **The final product is one server that a team shares** (decided on 2026-12-24). The app holds everything: connections (address, format, key), settings of a target, test sets. `llmrel.yaml` stays for import, export and CI; an entry from the file wins and cannot be changed in the app. This replaces D1 and the UI half of D2 **once sign-in exists**. Until then D1 and D2 hold. | A team working on one system is the common case, and editing a file on the server does not fit it. | Order: WS11, trials on other services (WS12), connections saved in the app, and **sign-in last**, on a product that works. |
 
 **Done**
 
@@ -632,7 +632,7 @@ together under `grading_rules` 3. Old runs are graded again from their saved ans
 
 ### WS11: Groundwork for the shared server (D14, done)
 
-Three things had to exist before accounts and saved connections make sense.
+Three things had to exist before a shared server makes sense.
 
 - **Storage for several people (c0539e7).** The database schema is checked once per file, not before every
   query, which cost about 26 ms each time. The full check still runs at startup and at the start of a run.
@@ -646,9 +646,20 @@ Three things had to exist before accounts and saved connections make sense.
   A job refers to `set:<name>@<version>` in `input_path` and still keeps its own frozen copy. Cases come from
   an upload (JSONL or CSV), a copy of a dataset, the editor on `/tests`, or a job whose rules were corrected.
   A set is refused when a row is invalid or a grading rule cannot be used; drafts are kept and do not run.
-- Ceilings: a set cannot be renamed or deleted; nobody is named as the author of a version until accounts
-  exist; CI reads files, so a set is downloaded for it; the custom dataset path still reads any `.jsonl` or
+- Ceilings: a set cannot be renamed or deleted; nobody is named as the author of a version until sign-in
+  exists; CI reads files, so a set is downloaded for it; the custom dataset path still reads any `.jsonl` or
   `.csv` the server can read, which must be limited before other people get access.
+
+### WS12: Trials on other services (in progress)
+
+Until now one outside system was tried (WS9). Before anything else is built, the tool is connected to
+several self-hosted services of different kinds, chosen because people use them and not because they fit.
+
+- Every service is connected with the README and the Connect page only, as a new user would do it.
+- It has to be **at least on par** with an established tool: the same service, questions and rules also go
+  through promptfoo. Compared are what it takes to connect, and whether the verdicts match answers read by hand.
+- Every service also gets one deliberate change for the worse, which Compare has to find.
+- What fails is fixed at its cause. The fixes are then tried on services that were not part of the first round.
 
 ## 4. Order of work
 
@@ -672,8 +683,9 @@ Three things had to exist before accounts and saved connections make sense.
 | Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule (ce39099) | WS3, WS4 |
 | Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
 | Done | WS11 groundwork: storage for several people, settings, test sets (c0539e7, d2c1c34, 589cea3) | |
-| Next | Accounts with roles; limit which server files a dataset path may read | WS11 |
-| Then | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml` | accounts |
+| Next | WS12 trials on other services, and fixes for what they show | WS11 |
+| Then | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml`; limit which server files a dataset path may read | WS12, open question 8 |
+| Last | Sign-in with roles; only then one server for a whole team | all of the above |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
@@ -681,7 +693,7 @@ Three things had to exist before accounts and saved connections make sense.
 
 - isolation between several client companies on one server, Cloudflare
 - hosting or serving models; recommending models the client has not configured
-- in-app editing of targets or secrets before accounts exist (D2, D14)
+- in-app editing of targets or secrets while D2 holds (D14)
 - executing user-supplied code strings in the server (the Python target runs a module the
   client's own config names, in the client's own process)
 - LLM-judge scoring, red-team generation, logprob metrics
@@ -718,4 +730,5 @@ Three things had to exist before accounts and saved connections make sense.
 8. **Should the connection screen get a Save button?** Copy and paste for now (decided on
    2026-12-22); open for later. Saving would be easier for the user, but the server would write
    its own config file on a browser's request, so anyone who can open the page could redirect
-   test questions and the keys sent with them. Answered by D14: yes, after accounts exist.
+   test questions and the keys sent with them. D14 answers yes. Sign-in now comes last (2026-12-24), so before this is
+   built, decide what may be saved without it.
