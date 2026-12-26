@@ -11,7 +11,6 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 from uuid import uuid4
 from typing import Any, Literal, cast
 
@@ -22,7 +21,7 @@ from llm_reliability_analytics.analytics.comparison import changed_cases
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
-from llm_reliability_analytics.ingestion.loader import DATA_DIRS, IngestionSummary, load_test_cases, resolve_input_path
+from llm_reliability_analytics.ingestion.loader import IngestionSummary, load_test_cases, resolve_input_path
 from llm_reliability_analytics.models.config import Provider, RunConfig, Settings, TargetConfig, accepted_settings, resolve_settings
 from llm_reliability_analytics.models.domain import TestCase, TestResult, TestRun
 from llm_reliability_analytics.runner.client_factory import build_llm_client
@@ -863,21 +862,6 @@ def validate_input_path(input_path: str) -> None:
             raise ValueError("Dataset must be a JSONL or CSV file.")
     except FileNotFoundError as exc:
         raise ValueError(str(exc)) from exc
-
-
-def check_requested_path(input_path: str | None) -> None:
-    """A request may name a test set, a file in the data folder or a dataset of llmrel.yaml, not every file the server can read."""
-    if input_path is None or input_path.startswith(SET_PREFIX):
-        return
-    config = loaded_config()
-    try:
-        path = resolve_input_path(input_path).resolve()
-        allowed = any(path.is_relative_to(folder.resolve()) for folder in DATA_DIRS) or any(
-            path == Path(dataset.path).resolve() for dataset in (config.datasets if config else []))
-    except FileNotFoundError:
-        allowed = False
-    if not allowed:
-        raise ValueError(f"Input file not found: {input_path}. Upload it as a test set, list it under datasets in llmrel.yaml, or put it into the data folder.")
 
 
 def _validate_job_create_payload(payload: EvaluationJobCreate) -> None:

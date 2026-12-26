@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Query
 
-from llm_reliability_analytics.workflow.evaluation_jobs import EvaluationJobNotFoundError, check_requested_path
+from llm_reliability_analytics.workflow.evaluation_jobs import EvaluationJobNotFoundError
 from llm_reliability_analytics.workflow.test_sets import (
     TestSet,
     TestSetConflictError,
@@ -33,7 +33,6 @@ def get_test_set_endpoint(name: str, version: int | None = Query(default=None, g
 @router.post("", response_model=TestSet, status_code=201)
 def save_test_set_endpoint(request: TestSetSave) -> TestSet:
     try:
-        check_requested_path(request.input_path)
         return save_test_set(request)
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

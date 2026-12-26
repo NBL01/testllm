@@ -647,8 +647,8 @@ Three things had to exist before a shared server makes sense.
   an upload (JSONL or CSV), a copy of a dataset, the editor on `/tests`, or a job whose rules were corrected.
   A set is refused when a row is invalid or a grading rule cannot be used; drafts are kept and do not run.
 - Ceilings: a set cannot be renamed or deleted; nobody is named as the author of a version until sign-in
-  exists; CI reads files, so a set is downloaded for it. A request can name only files in
-  the data folder and the datasets of `llmrel.yaml`, not every file the server can read.
+  exists; CI reads files, so a set is downloaded for it; the custom dataset path still reads any `.jsonl` or
+  `.csv` the server can read, which must be limited before other people get access.
 
 ### WS12: Trials on other services (done)
 
@@ -724,7 +724,7 @@ opened by an extra request needs a `python` target.
 | Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
 | Done | WS11 groundwork: storage for several people, settings, test sets (c0539e7, d2c1c34, 589cea3) | |
 | Done | WS12 trials on nine other services, and fixes for what they showed | WS11 |
-| Next | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml` | WS12, open question 8 |
+| Next | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml`; limit which server files a dataset path may read | WS12, open question 8 |
 | Last | Sign-in with roles; only then one server for a whole team | all of the above |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |

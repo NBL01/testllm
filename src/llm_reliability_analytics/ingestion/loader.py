@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = PACKAGE_DIR.parents[1]
-DATA_DIRS = (PROJECT_ROOT / "data", PACKAGE_DIR / "data")
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 ADVERSARIAL_DATA_DIR = PROJECT_ROOT / "data" / "adversarial"
 
