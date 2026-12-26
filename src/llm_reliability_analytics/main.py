@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from llm_reliability_analytics.api.routes import router
+from llm_reliability_analytics.api.connections import router as connections_router
 from llm_reliability_analytics.api.internal import router as internal_router
 from llm_reliability_analytics.api.test_sets import router as test_sets_router
 from llm_reliability_analytics.api.local_only import ALLOWED_HOSTS_ENV, LOCAL_HOSTS, LocalOnly
@@ -57,6 +58,7 @@ app.add_middleware(LocalOnly, hosts=LOCAL_HOSTS | set(_listed(ALLOWED_HOSTS_ENV)
 
 app.include_router(router)
 app.include_router(test_sets_router)
+app.include_router(connections_router)
 app.include_router(internal_router)
 app.mount("/recorder", recorder_app)
 app.mount("/telemetry", telemetry_app)

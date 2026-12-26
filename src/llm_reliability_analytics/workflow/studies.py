@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from llm_reliability_analytics.analytics.comparison import eligibility
 from llm_reliability_analytics.analytics.recommendation import recommend
-from llm_reliability_analytics.ingestion.config_loader import loaded_config
+from llm_reliability_analytics.ingestion.config_loader import config_file, loaded_config
 from llm_reliability_analytics.models.config import Provider, Settings
 from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJob,
@@ -188,7 +188,7 @@ def first_run_guide() -> Guide:
     config = loaded_config()
     targets = config.targets if config else []
     demo_job: dict[str, Any] | None = {"input_path": "data/raw/curated_realistic_v2.jsonl", "repeat_count": 3}
-    if config is None:
+    if not config_file():
         demo_job |= {"provider": "mock", "model_name": "mock-baseline"}
     else:
         mock = next((target.id for target in targets if target.provider == "mock"), None)

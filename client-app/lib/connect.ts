@@ -1,14 +1,16 @@
 import type { TranslationKey } from "./i18n";
+import type { Connection } from "./types";
 
-/** Turns the connection form into llmrel.yaml text; the server's loader stays the judge of what is valid. */
+/** Turns the connection form into llmrel.yaml text and back; the server's loader stays the judge of what is valid. */
 
 export type SystemKind = "api" | "model" | "python";
 
 export type Setup = {
   id: string; kind: SystemKind;
   url: string; body: string; answer: string; sources: string; tools: string; missingIsEmpty: boolean;
-  model: string; callable: string; keyEnv: string;
-  keyHeader: string;
+  model: string; callable: string;
+  /** Sent beside the text, never in it. */
+  key: string; keyHeader: string;
   /** Default values of the settings, as typed; the names come from the slots in the request. */
   defaults: Record<string, string>;
   recorder: boolean; upstream: string; telemetry: boolean;
@@ -16,7 +18,7 @@ export type Setup = {
 
 export const EMPTY_SETUP: Setup = {
   id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "", tools: "", missingIsEmpty: false,
-  model: "", callable: "", keyEnv: "", keyHeader: "", defaults: {}, recorder: false, upstream: "http://127.0.0.1:11434", telemetry: false
+  model: "", callable: "", key: "", keyHeader: "", defaults: {}, recorder: false, upstream: "http://127.0.0.1:11434", telemetry: false
 };
 
 /** Slots the tester fills itself; every other slot is a setting and needs a default. */
@@ -45,7 +47,6 @@ export function setupProblems(setup: Setup): TranslationKey[] {
   if (setup.kind === "api" && setup.keyHeader && !/^[A-Za-z0-9-]+$/.test(setup.keyHeader.trim())) problems.push("connect.problem.keyHeader");
   if (setup.kind === "model" && !setup.model.trim()) problems.push("connect.problem.model");
   if (setup.kind === "python" && !/^[A-Za-z_][\w.]*:[A-Za-z_]\w*$/.test(setup.callable.trim())) problems.push("connect.problem.callable");
-  if (setup.kind !== "python" && setup.keyEnv && !/^[A-Z_][A-Z0-9_]*$/.test(setup.keyEnv)) problems.push("connect.problem.keyEnv");
   if (usesRecorder(setup) && !isAddress(setup.upstream)) problems.push("connect.problem.upstream");
   return problems;
 }
@@ -64,13 +65,16 @@ export const telemetryEnv = (origin: string, id: string) => [
   "OTEL_BSP_SCHEDULE_DELAY=500"
 ].join("\n");
 
-/** `wholeFile` adds what a new llmrel.yaml needs around the target. */
-export function configText(setup: Setup, wholeFile: boolean): string {
+/** The environment variable that holds the key when the connection lives in a file. */
+export const keyVariable = (id: string) => `${id.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^(?=\d)/, "_")}_KEY`;
+
+/** `hasKey`: a key is typed or already saved. `wholeFile` adds what a new llmrel.yaml needs around the target. */
+export function configText(setup: Setup, hasKey: boolean, wholeFile: boolean): string {
   const text = (value: string) => JSON.stringify(value.trim()); // a JSON string is a valid YAML string
   const lines = [`  - id: ${text(setup.id)}`];
   if (setup.kind === "model") {
     lines.push("    provider: openai_compatible", `    model: ${text(setup.model)}`, `    base_url: ${text(setup.url)}`);
-    if (setup.keyEnv) lines.push(`    api_key_env: ${text(setup.keyEnv)}`);
+    if (hasKey) lines.push(`    api_key_env: ${keyVariable(setup.id)}`);
   } else {
     lines.push(`    provider: ${setup.kind === "api" ? "http" : "python"}`, `    model: ${text(setup.id)}`);
     if (usesRecorder(setup)) lines.push(`    recorder_upstream: ${text(setup.upstream)}`);
@@ -85,9 +89,21 @@ export function configText(setup: Setup, wholeFile: boolean): string {
     if (setup.sources.trim()) lines.push(`        contexts: ${text(setup.sources)}`);
     if (setup.tools.trim()) lines.push(`        tool_calls: ${text(setup.tools)}`);
     if (setup.missingIsEmpty && (setup.sources.trim() || setup.tools.trim())) lines.push("        missing_is_empty: true");
-    if (setup.keyEnv) lines.push("      auth:", ...(setup.keyHeader.trim() ? ["        type: api_key", `        header: ${text(setup.keyHeader)}`] : ["        type: bearer"]),
-      `        token_env: ${text(setup.keyEnv)}`);
+    if (hasKey) lines.push("      auth:", ...(setup.keyHeader.trim() ? ["        type: api_key", `        header: ${text(setup.keyHeader)}`] : ["        type: bearer"]),
+      `        token_env: ${keyVariable(setup.id)}`);
   }
   const target = `${lines.join("\n")}\n`;
   return wholeFile ? `version: 1\ntargets:\n${target}` : target;
+}
+
+/** A saved connection back in the form; the key field stays empty. */
+export function setupOf({ definition: { http, python, ...saved } }: Connection): Setup {
+  return {
+    ...EMPTY_SETUP, id: saved.id, kind: http ? "api" : python ? "python" : "model",
+    url: http?.url ?? saved.base_url ?? "", body: http ? JSON.stringify(http.body) : EMPTY_SETUP.body, answer: http?.response.output ?? EMPTY_SETUP.answer,
+    sources: http?.response.contexts ?? "", tools: http?.response.tool_calls ?? "", missingIsEmpty: http?.response.missing_is_empty ?? false,
+    model: http || python ? "" : saved.model, callable: python?.callable ?? "", keyHeader: http?.auth?.header ?? "",
+    defaults: Object.fromEntries(Object.entries(saved.settings ?? {}).map(([name, value]) => [name, String(value)])),
+    recorder: !!saved.recorder_upstream, upstream: saved.recorder_upstream ?? EMPTY_SETUP.upstream, telemetry: saved.telemetry_wait !== undefined
+  };
 }

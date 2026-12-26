@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx
 
-from llm_reliability_analytics.models.config import RUN_SLOTS, HttpTarget, Settings, TargetConfig
+from llm_reliability_analytics.models.config import RUN_SLOTS, SAVED_KEY, HttpTarget, Settings, TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     BaseLLMClient,
     LLMAuthenticationError,
@@ -88,10 +88,10 @@ def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0, setti
         headers, secrets = {"Authorization": f"Basic {credential}"}, [password, credential]
         key_source = f"{auth.username_env} and {auth.password_env} ({key_source})"
     elif auth is not None:
-        token = _secret(target.id, "token_env", auth.token_env)
+        token = target.saved_key or _secret(target.id, "token_env", auth.token_env)
         headers = {"Authorization": f"Bearer {token}"} if auth.type == "bearer" else {auth.header: token}
         secrets = [token]
-        key_source = f"{auth.token_env} ({key_source}.token_env)"
+        key_source = SAVED_KEY if target.saved_key else f"{auth.token_env} ({key_source}.token_env)"
     return HttpTargetClient(
         target_id=target.id, model_name=target.model, http=http, timeout_seconds=timeout_seconds, key_source=key_source,
         values={"temperature": temperature, "max_tokens": max_tokens, **settings},

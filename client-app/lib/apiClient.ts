@@ -36,7 +36,7 @@ export class ApiClientError extends Error {
 }
 
 type ApiRequestOptions = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   body?: Record<string, unknown>;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -119,6 +119,7 @@ async function request<T>(path: string, options: ApiRequestOptions, read: (respo
 export function requestJson<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   return request(path, options, async response => {
     const text = await response.text();
+    if (response.status === 204) return undefined as T;
     try {
       return JSON.parse(text) as T;
     } catch {

@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { checkTarget, getJobOptions } from "@/lib/api";
+import { checkTarget, deleteConnection, getJobOptions, listConnections, saveConnection } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiClient";
-import { configText, EMPTY_SETUP, settingSlots, setupProblems, telemetryEnv, usesRecorder, usesTelemetry, type Setup, type SystemKind } from "@/lib/connect";
+import { configText, EMPTY_SETUP, keyVariable, settingSlots, setupOf, setupProblems, telemetryEnv, usesRecorder, usesTelemetry, type Setup, type SystemKind } from "@/lib/connect";
 import { formatTarget } from "@/lib/format";
 import type { TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
 import { useLocale } from "@/app/LocaleProvider";
 import { CheckOutcome, toUiError, type TargetCheck } from "@/app/TargetCheck";
-import { PageHeader } from "@/app/ui";
+import { Notice, PageHeader } from "@/app/ui";
+
+/** One read, so a connection never shows as saved in one list and missing in the other. */
+const load = () => Promise.all([getJobOptions(), listConnections()]);
 
 const KINDS: [SystemKind, TranslationKey][] = [["api", "connect.kind.api"], ["model", "connect.kind.model"], ["python", "connect.kind.python"]];
 
@@ -52,23 +55,51 @@ export default function ConnectPage() {
   const [chosen, setChosen] = useState("");
   const [question, setQuestion] = useState("");
   const [check, setCheck] = useState<TargetCheck | null>(null);
-  const options = useRemoteResource("options", getJobOptions, reloads);
+  const [saving, setSaving] = useState(false);
+  const [outcome, setOutcome] = useState<{ text: string; failed?: boolean } | null>(null);
+  const options = useRemoteResource("options", load, reloads);
   useEffect(() => setOrigin(API_BASE_URL || window.location.origin), []);
 
-  const targets = options.data?.targets ?? [];
+  const [jobOptions, connections = []] = options.data ?? [];
+  const targets = jobOptions?.targets ?? [];
   const targetId = targets.some(target => target.id === chosen) ? chosen
     : (targets.find(target => target.id === setup.id) ?? targets.find(target => target.provider !== "mock") ?? targets[0])?.id ?? "";
   const configured = targets.length > 0;
-  const saved = targets.some(target => target.id === setup.id);
+  const saved = connections.find(connection => connection.definition.id === setup.id);
+  const inFile = !saved && targets.some(target => target.id === setup.id);
+  const hasKey = setup.kind !== "python" && !!(setup.key.trim() || saved?.has_key);
   const problems = setupProblems(setup);
-  const set = (change: Partial<Setup>) => setSetup(previous => ({ ...previous, ...change }));
-  const field = (key: "id" | "url" | "answer" | "sources" | "tools" | "model" | "callable" | "keyEnv" | "keyHeader" | "upstream", placeholder?: string) => <label>
+  const set = (change: Partial<Setup>) => { setSetup(previous => ({ ...previous, ...change })); setOutcome(null); };
+  const field = (key: "id" | "url" | "answer" | "sources" | "tools" | "model" | "callable" | "keyHeader" | "upstream", placeholder?: string) => <label>
     {t(`connect.field.${key}`)}
     <input className="input" value={setup[key]} placeholder={placeholder} spellCheck={false} autoComplete="off"
       onChange={event => set({ [key]: event.target.value })} />
     <span className="meta">{t(key === "url" && setup.kind === "model" ? "connect.field.url.modelHint" : `connect.field.${key}.hint`)}</span>
   </label>;
   const checking = !!check && !check.result && !check.error;
+
+  async function change(action: () => Promise<string>) {
+    setSaving(true);
+    try {
+      setOutcome({ text: await action() });
+    } catch (error) {
+      setOutcome({ text: error instanceof Error ? error.message : String(error), failed: true });
+    } finally {
+      setSaving(false);
+      setCheck(null);
+      setReloads(value => value + 1);
+    }
+  }
+  const save = () => change(async () => {
+    await saveConnection(configText(setup, hasKey, true), setup.key);
+    set({ key: "" });
+    setChosen(setup.id);
+    return t("connect.saved", { id: setup.id });
+  });
+  const remove = (id: string) => change(async () => {
+    await deleteConnection(id);
+    return t("connect.deleted", { id });
+  });
 
   async function runCheck() {
     setCheck({ targetId });
@@ -83,6 +114,20 @@ export default function ConnectPage() {
     <PageHeader title={t("connect.title")} subtitle={t("connect.subtitle")}>
       <Link className="btn btn-secondary" href="/jobs">{t("connect.demoFirst")}</Link>
     </PageHeader>
+
+    {connections.length > 0 && <section className="panel grid">
+      <h2>{t("connect.savedList")}</h2>
+      <ul className="saved-list">{connections.map(({ definition, has_key }) => <li key={definition.id}>
+        <span><strong>{definition.id}</strong>{" "}
+          <span className="meta">{definition.http?.url ?? definition.base_url ?? definition.python?.callable}{has_key && ` · ${t("connect.keySaved")}`}</span></span>
+        <span className="btn-row">
+          <button className="btn btn-secondary" type="button" disabled={saving} aria-label={`${t("connect.edit")}: ${definition.id}`}
+            onClick={() => { set(setupOf({ definition, has_key })); setChosen(definition.id); }}>{t("connect.edit")}</button>
+          <button className="btn btn-secondary" type="button" disabled={saving} aria-label={`${t("connect.delete")}: ${definition.id}`}
+            onClick={() => { if (window.confirm(t("connect.deleteConfirm", { id: definition.id }))) void remove(definition.id); }}>{t("connect.delete")}</button>
+        </span>
+      </li>)}</ul>
+    </section>}
 
     <section className="panel grid">
       <h2>1. {t("connect.step.system")}</h2>
@@ -113,8 +158,10 @@ export default function ConnectPage() {
             <input type="checkbox" checked={setup.missingIsEmpty} onChange={event => set({ missingIsEmpty: event.target.checked })} />{t("connect.field.missingIsEmpty")}
           </label>}
         </>}
-        {setup.kind !== "python" && field("keyEnv", "MY_ASSISTANT_KEY")}
-        {setup.kind === "api" && setup.keyEnv && field("keyHeader", "X-API-Key")}
+        {setup.kind !== "python" && <label>{t("connect.field.key")}
+          <input className="input" type="password" value={setup.key} autoComplete="new-password" onChange={event => set({ key: event.target.value })} />
+          <span className="meta">{t(saved?.has_key ? "connect.field.key.savedHint" : "connect.field.key.hint")}</span></label>}
+        {setup.kind === "api" && hasKey && field("keyHeader", "X-API-Key")}
       </div>
     </section>
 
@@ -133,19 +180,30 @@ export default function ConnectPage() {
 
     <section className="panel grid">
       <h2>3. {t("connect.step.setUp")}</h2>
-      {problems.length > 0 ? <div role="status"><p>{t("connect.fillIn")}</p><ul>{problems.map(key => <li key={key}>{t(key)}</li>)}</ul></div> : <ol className="setup-steps">
-        <li><p>{saved ? t("connect.do.replace", { id: setup.id }) : t(configured ? "connect.do.add" : "connect.do.create")}</p>
-          <Copyable label="llmrel.yaml" text={configText(setup, !configured)} />
-          {!configured && <p className="meta">{t("connect.do.cases")}</p>}</li>
-        {setup.kind !== "python" && setup.keyEnv && <li><p>{t("connect.do.key", { name: setup.keyEnv })}</p></li>}
-        {!configured && <li><p>{t("connect.do.start")}</p><Copyable label={t("connect.command")} text="llmrel serve --config llmrel.yaml" /></li>}
-        {usesRecorder(setup) && <li><p>{t("connect.do.address", { from: setup.upstream })}</p>
-          <Copyable label={t("connect.recorderAddress")} text={`${origin}/recorder/${setup.id}`} />
-          <p className="meta">{t("connect.do.addressHint")}</p></li>}
-        {usesTelemetry(setup) && <li><p>{t("connect.do.telemetry")}</p>
-          <Copyable label={t("connect.telemetryEnv")} text={telemetryEnv(origin, setup.id)} />
-          <p className="meta">{t("connect.do.telemetryHint")}</p></li>}
-      </ol>}
+      {problems.length > 0 ? <div role="status"><p>{t("connect.fillIn")}</p><ul>{problems.map(key => <li key={key}>{t(key)}</li>)}</ul></div> : <>
+        {inFile ? <p>{t("connect.inFile", { id: setup.id })}</p> : <div className="btn-row">
+          <button className="btn btn-primary" type="button" disabled={saving || !options.data} onClick={() => void save()}>{t("connect.save")}</button>
+          {saved && !outcome && <span className="meta">{t("connect.replaces", { id: setup.id })}</span>}
+        </div>}
+        {(usesRecorder(setup) || usesTelemetry(setup)) && <ul className="setup-steps">
+          {usesRecorder(setup) && <li><p>{t("connect.do.address", { from: setup.upstream })}</p>
+            <Copyable label={t("connect.recorderAddress")} text={`${origin}/recorder/${setup.id}`} />
+            <p className="meta">{t("connect.do.addressHint")}</p></li>}
+          {usesTelemetry(setup) && <li><p>{t("connect.do.telemetry")}</p>
+            <Copyable label={t("connect.telemetryEnv")} text={telemetryEnv(origin, setup.id)} />
+            <p className="meta">{t("connect.do.telemetryHint")}</p></li>}
+        </ul>}
+        <details className="notes" open={inFile}>
+          <summary>{t("connect.file")}</summary>
+          <ol className="setup-steps">
+            <li><p>{t(inFile ? "connect.do.replace" : jobOptions?.target_required ? "connect.do.add" : "connect.do.create", { id: setup.id })}</p>
+              <Copyable label="llmrel.yaml" text={configText(setup, hasKey, !jobOptions?.target_required)} /></li>
+            {hasKey && <li><p>{t("connect.do.key", { name: keyVariable(setup.id) })}</p></li>}
+            {!jobOptions?.target_required && <li><p>{t("connect.do.start")}</p><Copyable label={t("connect.command")} text="llmrel serve --config llmrel.yaml" /></li>}
+          </ol>
+        </details>
+      </>}
+      {outcome && <Notice tone={outcome.failed ? "error" : "success"} title={outcome.text} role={outcome.failed ? "alert" : "status"} />}
     </section>
 
     <section className="panel grid">
@@ -168,7 +226,7 @@ export default function ConnectPage() {
       {check?.targetId === targetId && <>
         {check.result && <Seen result={check.result} />}
         <CheckOutcome check={check} locale={locale} t={t} />
-        {check.result?.ok && <p><Link href="/jobs/new"><u>{t("guide.realRun")}</u></Link></p>}
+        {check.result?.ok && <p><Link href="/jobs/new"><u>{t("guide.realRun")}</u></Link> <span className="meta">{t("connect.do.cases")}</span></p>}
       </>}
     </section>
   </main>;

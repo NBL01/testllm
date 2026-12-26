@@ -282,10 +282,26 @@ export type JobOptionsResponse = {
   oracle_types?: string[];
   evaluation_modes: string[];
   openai_compatible_base_url?: string;
-  /** Non-empty only when the server runs with a config file; jobs then select a target by id. */
+  /** From llmrel.yaml and from the connections saved in the app. */
   targets?: JobTarget[];
+  /** With a config file a job cannot use a built-in model. */
+  target_required?: boolean;
   defaults?: { temperature: number; max_output_tokens: number; repeat_count: number; timeout_seconds: number;
     seed: number; top_p: number | null } | null;
+};
+
+/** A connection saved in the app: a target as llmrel.yaml holds it; the key itself never comes back. */
+export type Connection = {
+  definition: {
+    id: string; provider: string; model: string; base_url?: string; settings?: SettingValues;
+    recorder_upstream?: string; telemetry_wait?: number;
+    python?: { callable: string };
+    http?: {
+      url: string; body: Record<string, unknown>; auth?: { type: string; header?: string };
+      response: { output: string; contexts?: string; tool_calls?: string; missing_is_empty?: boolean };
+    };
+  };
+  has_key: boolean;
 };
 
 export type HealthResponse = {

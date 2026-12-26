@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from llm_reliability_analytics.models.config import TargetConfig
+from llm_reliability_analytics.models.config import SAVED_KEY, TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     BaseLLMClient,
     LLMAuthenticationError,
@@ -31,6 +31,8 @@ def configured_base_url() -> str:
 def resolve_endpoint(target: TargetConfig) -> dict[str, str]:
     """Client keyword arguments for a configured target; the key is read from its env var now and never stored."""
     where = f"targets.{target.id}.api_key_env"
+    if target.saved_key:
+        return {"base_url": target.base_url or configured_base_url(), "api_key": target.saved_key, "key_source": SAVED_KEY}
     if target.api_key_env:
         var, key_source = target.api_key_env, f"{target.api_key_env} ({where})"
     elif target.base_url:  # The global key is only for the global endpoint; never send it to a configured host.

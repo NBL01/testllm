@@ -9,7 +9,7 @@ import re
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 Provider = Literal["mock", "ollama", "local", "openai_compatible", "http", "python"]
 Temperature = Annotated[float, Field(ge=0)]
@@ -38,6 +38,7 @@ CASE_SLOTS = {"prompt", "seed"}
 RUN_SLOTS = {"session_id", "temperature", "max_tokens"}  # filled by the tester unless a setting has the same name
 CHAT_FIELDS = {"model", "messages", "temperature", "max_tokens", "stream", "seed", "top_p"}
 
+SAVED_KEY = "the key saved on the Connect page"
 DEFAULT_MAX_TOKENS = 512
 DEFAULT_TIMEOUT_SECONDS = 120.0
 
@@ -199,6 +200,7 @@ class TargetConfig(_Section):
     telemetry_wait: float | None = Field(
         default=None, gt=0, le=60,
         description="Seconds to wait after each answer for your system's OpenTelemetry export, sent to <tester>/telemetry/<target id>/v1/traces.")
+    _saved_key: str = PrivateAttr(default="")  # private, so no dump, schema or error text ever holds it
 
     @field_validator("base_url", "api_key_env", "extra_body")
     @classmethod
@@ -259,6 +261,19 @@ class TargetConfig(_Section):
             if unused := declared - slots:
                 raise ValueError(f"body: setting {min(unused)} has no {{{{{min(unused)}}}}} slot, so it would change nothing")
         return value
+
+    @property
+    def saved_key(self) -> str:
+        """The key kept in the app; it is used instead of the environment variable."""
+        return self._saved_key
+
+    def with_key(self, key: str) -> "TargetConfig":
+        copy = self.model_copy()
+        copy._saved_key = key
+        return copy
+
+    def takes_key(self) -> bool:
+        return bool(self.api_key_env or (self.http and self.http.auth and self.http.auth.token_env))
 
     def accepted_settings(self) -> Settings:
         return accepted_settings(self.provider, self.settings)

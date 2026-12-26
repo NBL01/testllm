@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from llm_reliability_analytics.ingestion.config_loader import loaded_config
+from llm_reliability_analytics.ingestion.config_loader import config_file, loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE, SUPPORTED_LOCALES, localize, normalize_locale
 from llm_reliability_analytics.models.config import Settings, accepted_settings
 from llm_reliability_analytics.models.domain import EvaluationMode, OracleType
@@ -67,6 +67,7 @@ class EvaluationJobOptionsResponse(BaseModel):
     evaluation_modes: list[str]
     openai_compatible_base_url: str
     targets: list[TargetOption] = Field(default_factory=list)
+    target_required: bool = Field(default=False, description="True with a config file: a job then cannot use a built-in model.")
     defaults: dict[str, float | int | None] | None = None
     locale: str = DEFAULT_LOCALE
     supported_locales: list[str] = Field(default_factory=lambda: list(SUPPORTED_LOCALES))
@@ -142,7 +143,8 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         openai_compatible_base_url=configured_base_url(),
         targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version, settings=t.accepted_settings(),
                               not_sent=t.not_sent()) for t in config.targets] if config else [],
-        defaults=config.defaults.job_fields() if config else None,
+        target_required=bool(config_file()),
+        defaults=config.defaults.job_fields() if config and config_file() else None,
         locale=active_locale,
         supported_locales=list(SUPPORTED_LOCALES),
     )

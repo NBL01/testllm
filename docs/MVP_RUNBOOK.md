@@ -379,6 +379,9 @@ Targets and defaults:
   runs that both leave `top_p` unset stay comparable. A seed does not guarantee determinism on
   batching servers (vLLM, llama.cpp), so measure the noise floor with `repeat_count`.
 
+A connection saved on the Connect page is the same target without a file: its key lies in the database,
+and `api_key_env` or `token_env` in it is only a name for the exported text. `llmrel run` reads files only.
+
 The API server reads the same file: start it with `llmrel serve --config llmrel.yaml`, or set
 `LLM_RELIABILITY_CONFIG`. With a config loaded:
 
@@ -389,7 +392,7 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
 - The config `defaults` (temperature, max tokens, repeat count, timeout, seed, `top_p`) fill
   every field the request leaves out.
 - `GET /evaluation-jobs/options` lists `targets` (id, provider, model, model version and settings with
-  their defaults) and `defaults`. A request can never set a URL or a key, and keys are never returned. A failure
+  their defaults) and `defaults`. A job request can never set a URL or a key, and keys are never returned. A failure
   reason may name the endpoint URL and the key variable.
 - The file is re-read on every job create, duplicate, run and options call, so edits apply
   without a restart. An invalid file makes the options call return 503 with the `file:line`
@@ -398,7 +401,7 @@ The API server reads the same file: start it with `llmrel serve --config llmrel.
   provider and model. After the target changes or is removed, the job fails with the reason, and
   a copy needs an explicit `target_id`, which takes the target's current model and version label.
 - A job without a target (made before the config) cannot be run or retried; duplicate it with a
-  `target_id` to move it onto a target. Without a config, a job that names a target cannot be run
+  `target_id` to move it onto a target. A job that names a target which is in neither the config nor the saved connections cannot be run
   or retried either; duplicate it with a provider and model.
 
 ### Settings of a target

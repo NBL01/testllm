@@ -51,10 +51,12 @@ function StudyForm() {
   const [error, setError] = useState("");
 
   const targets = options.data?.targets ?? [];
-  const systems: Candidate[] = targets.length
-    ? targets.map(target => ({ key: target.id, label: formatTarget(target), settings: target.settings, body: { target_id: target.id } }))
-    : ["mock", "ollama"].flatMap(provider => (options.data?.models_by_provider[provider] ?? []).map(model => ({
-      key: `${provider}/${model}`, label: `${provider} / ${model}`, settings: options.data?.settings_by_provider[provider] ?? {}, body: { provider, model_name: model } })));
+  const builtIn = options.data?.target_required ? [] : ["mock", "ollama"];
+  const systems: Candidate[] = [
+    ...targets.map(target => ({ key: target.id, label: formatTarget(target), settings: target.settings, body: { target_id: target.id } })),
+    ...builtIn.flatMap(provider => (options.data?.models_by_provider[provider] ?? []).map(model => ({
+      key: `${provider}/${model}`, label: `${provider} / ${model}`, settings: options.data?.settings_by_provider[provider] ?? {}, body: { provider, model_name: model } })))
+  ];
   const candidates = [...systems, ...variants];
   const adjustable = systems.filter(item => Object.keys(item.settings).length);
   const datasets = options.data?.datasets ?? [];
@@ -100,7 +102,7 @@ function StudyForm() {
             setVariants(current => [...current.filter(item => item.key !== variant.key), variant]);
             setPicked(current => [...current.filter(key => key !== variant.key), variant.key]);
           }} />}
-          <p className="meta">{t(targets.length ? "advisor.candidatesTargets" : "advisor.candidatesBuiltIn")}</p>
+          <p className="meta">{t(options.data?.target_required ? "advisor.candidatesTargets" : "advisor.candidatesBuiltIn")}</p>
         </fieldset>
         <div className="form-grid">
           <label>{t("advisor.dataset")}

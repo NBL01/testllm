@@ -20,7 +20,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | # | Decision | Why | Ceiling and upgrade path |
 | --- | --- | --- | --- |
 | D1 | One local process, one local DuckDB file, bound to `127.0.0.1` by default. **No accounts, no auth, no Cloudflare, no per-user storage.** | The client owns the machine and the network. Access control is theirs (OS, VPN, reverse proxy). | Ponytail: no auth. Ceiling: a shared multi-user host. Upgrade path: sign-in with roles, as the last step (D14). |
-| D2 | **Trust boundary stays:** endpoint base URLs, API keys, CA paths and request templates come from server-side config (env or config file), never from UI request payloads. The UI selects targets by id. | Stops the UI from redirecting a key or making the server call arbitrary hosts. Every HTTP target must keep this property. | None. Not simplified away. |
+| D2 | **A job names a target by id** and never carries an address, key, CA path or request template. Targets come from the config file or from connections saved on the Connect page (since 2026-12-26, WS13). | A job request can never redirect a key. A saved key is never returned, and a changed server asks for it again. | Whoever can open the app can save a connection. Fine while everything is local; roles come with sign-in (D14). |
 | D3 | A **target** is a request builder plus a response parser returning one normalized result. Three shapes: OpenAI-compatible, HTTP request template with response extraction, Python callable. | Report section 1: all surveyed frameworks converge on this. Most complaints are about response shape, not transport. | `exec:` argv targets only when a client has no HTTP or Python surface. |
 | D4 | Authoring is **YAML config + JSONL datasets, both with a schema version**. Case fields are additive and optional. YAML via PyYAML (`safe_load` only), decided 2026-12-19. | Converged industry format. Keeps today's datasets valid. | CSV stays as it is for spreadsheet authors. |
 | D5 | The **CLI gate** is the CI integration: exit codes 0 to 5, `run.json`, JUnit that fails only on gate violations. | Across CI systems the exit code is the only reliable gate. No surveyed tool gates on a statistical test. | More CI recipes only as docs. |
@@ -32,7 +32,7 @@ The jobs, oracles and statistics are the evidence behind that answer.
 | D11 | Remove the client-metadata fields (`submitted_by`, `team_name`, `client_name`; `project_name` too) from the job form, API and reports. Keep optional `notes`. | Self-asserted, unused, and meaningless with no accounts. | Decided on 2026-12-23: new databases do not have the columns; existing files keep them, unread, and nothing is dropped. |
 | D12 | `model_version` is a **free-form label the user sets per job** (start at 0.01, small bumps for small changes, bigger jumps for bigger ones). Comparing different versions of the same model is allowed; that is the regression use case. Done in 5d1f655. | Version identity from servers is weak (no server returns a weight digest). | A server-reported fingerprint (WS1) is stored beside the label, never instead of it. |
 | D13 | DuckDB with one worker stays. | Enough for a single client machine. | Measured on 2026-12-24 with a job running: 25 people at once, half of the requests under 44 ms, no errors (WS11). |
-| D14 | **The final product is one server that a team shares** (decided on 2026-12-24). The app holds everything: connections (address, format, key), settings of a target, test sets. `llmrel.yaml` stays for import, export and CI; an entry from the file wins and cannot be changed in the app. This replaces D1 and the UI half of D2 **once sign-in exists**. Until then D1 and D2 hold. | A team working on one system is the common case, and editing a file on the server does not fit it. | Order: WS11, trials on other services (WS12), connections saved in the app, and **sign-in last**, on a product that works. |
+| D14 | **The final product is one server that a team shares** (decided on 2026-12-24). The app holds everything: connections (address, format, key), settings of a target, test sets. `llmrel.yaml` stays for import, export and CI; an entry from the file wins and cannot be changed in the app. This replaces D1 **once sign-in exists**. | A team working on one system is the common case, and editing a file on the server does not fit it. | Order: WS11, trials on other services (WS12), connections saved in the app (WS13), and **sign-in last**, on a product that works. |
 
 **Done**
 
@@ -564,10 +564,9 @@ path: a run id in the model address.
 
 **Connection screen (done).** `/connect` opens when no system is configured and no demo has run,
 and from the menu later. It shows the three layers as switches, each with what it adds and its
-drawback, writes the `llmrel.yaml` text, the recorder address and the telemetry settings to copy,
+drawback, saves the connection (WS13) or writes it as `llmrel.yaml` text, gives the recorder address and the telemetry settings to copy,
 and checks which layers really deliver (answer, model calls, telemetry spans, tool calls, sources)
 with a question of the user's choice.
-D2 stays: the page never sends an address or key to the server.
 
 **Live telemetry (done).** `telemetry_wait` on `http` and `python` targets and
 `/telemetry/<target id>/v1/traces` on the same server (and in `llmrel run`), OTLP/HTTP as protobuf
@@ -701,6 +700,22 @@ What it showed, and what changed (`grading_rules` 5, `step_rules` 2):
 Known limits: an address with a query string (`?api-version=`) is refused, and a conversation that has to be
 opened by an extra request needs a `python` target.
 
+### WS13: Connections saved in the app (done)
+
+Decided on 2026-12-26: everything is local for now, so saving has no lock; limits for other people belong
+to the last stage. The key is kept in the app's database.
+
+- The Connect page saves what it used to write as text: table `connections`, one target per row, checked by the
+  same loader as `llmrel.yaml`. It works at once, without a restart. Saved systems can be changed and deleted;
+  finished jobs keep their results.
+- The key has its own column. It is never returned, printed, exported or stored with a job, and
+  `[redacted]` replaces it in stored replies. Leaving the field empty keeps it, but only for the same server.
+- Built-in models stay available beside saved connections. With a config file a job must name a target, and the
+  file wins over a saved connection with the same name.
+- The text for `llmrel.yaml` stays on the page: that is the export, for CI and git.
+- Ceilings: the key is plain text in the database file; a definition written by hand through the API can hold
+  fields the form does not show, and saving the form drops them; fields such as `extra_body` or a CA file need the config file.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -724,8 +739,8 @@ opened by an extra request needs a `python` target.
 | Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
 | Done | WS11 groundwork: storage for several people, settings, test sets (c0539e7, d2c1c34, 589cea3) | |
 | Done | WS12 trials on nine other services, and fixes for what they showed | WS11 |
-| Next | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml`; limit which server files a dataset path may read | WS12, open question 8 |
-| Last | Sign-in with roles; only then one server for a whole team | all of the above |
+| Done | WS13 connections saved in the app | WS12, open question 8 |
+| Last | Deployment for a team: sign-in with roles, who may save a connection, protection of the saved keys, which server files a dataset path may read; only then one server for a whole team | all of the above |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |
 
@@ -733,7 +748,6 @@ opened by an extra request needs a `python` target.
 
 - isolation between several client companies on one server, Cloudflare
 - hosting or serving models; recommending models the client has not configured
-- in-app editing of targets or secrets while D2 holds (D14)
 - executing user-supplied code strings in the server (the Python target runs a module the
   client's own config names, in the client's own process)
 - LLM-judge scoring, red-team generation, logprob metrics
@@ -767,8 +781,5 @@ opened by an extra request needs a `python` target.
    beside its text rule (`oracles/steps.py`). Steps a target does not report fail as
    `steps_not_recorded`. Ceiling: one prompt per case, and one call can satisfy several
    required entries. Upgrade path: cases with several turns.
-8. **Should the connection screen get a Save button?** Copy and paste for now (decided on
-   2026-12-22); open for later. Saving would be easier for the user, but the server would write
-   its own config file on a browser's request, so anyone who can open the page could redirect
-   test questions and the keys sent with them. D14 answers yes. Sign-in now comes last (2026-12-24), so before this is
-   built, decide what may be saved without it.
+8. **Should the connection screen get a Save button?** Decided on 2026-12-26 and built (WS13): yes, without
+   a lock while everything is local, with the key in the app's database.

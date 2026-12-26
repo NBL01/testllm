@@ -12,7 +12,7 @@ on one frozen dataset and adds a recommendation computed on read (`analytics/rec
 
 | Process | Owns | Must not do |
 | --- | --- | --- |
-| Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Test Sets, Compare, Advisor, Connect, New Job), test set editor (`/tests`), config text for a new target (`/connect`, copied by hand), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
+| Next.js | Client forms, navigation (`/` opens `/connect` until a target or a demo run exists, then `/jobs`; menu links Jobs, Test Sets, Compare, Advisor, Connect, New Job), test set editor (`/tests`), saved connections and the same settings as `llmrel.yaml` text (`/connect`), status, review, comparison (`/compare`), downloads | Execute models/oracles or open DuckDB |
 | FastAPI, one worker | Job transitions, async queue scheduling, model calls, storage, comparison endpoints, exports | Share operational DB ownership with another process |
 | Queue CLI | HTTP queue-processing and stats requests (passes `wait=true`) | Open DuckDB or execute evaluation code locally |
 
@@ -34,6 +34,7 @@ the recorder and the telemetry receiver. CORS is a browser compatibility setting
 | Entity | Meaning |
 | --- | --- |
 | `test_sets` | Test cases kept in the app, one row per name and version with its cases as JSON; rows are only added |
+| `connections` | Targets saved on `/connect`: the definition as in `llmrel.yaml`, and the key in its own column, in plain text. No route returns a key |
 | `evaluation_jobs` | Requested configuration with the full `settings` it used, state, dataset snapshot/hash, source-job linkage, nullable `study_id` and execution timestamps |
 | `test_runs` | Execution artifact, status, provider/model/settings and metadata |
 | `test_results` | Attempt-level input/output, scoring, error and latency evidence, with the original expected answer, oracle configuration and `created_at`; `target_result_json` holds an `http` target's raw body, contexts and tool calls |
@@ -125,8 +126,10 @@ on the same basis.
 For `openai_compatible`, the base URL is configured via `LLM_RELIABILITY_OPENAI_BASE_URL`
 (default `http://127.0.0.1:11434/v1`), and an optional key is read from
 `LLM_RELIABILITY_OPENAI_API_KEY` sent as a Bearer token. Both are read only from the API
-server environment or, with a config loaded, from the target's `base_url` / `api_key_env`,
-never from requests or the browser; the key is not echoed in errors.
+server environment. A target has its own `base_url` and key (`api_key_env`, or the key saved with the
+connection). Jobs name a target by id and cannot carry an address or a key; the key is not echoed in errors.
+`loaded_config()` in `ingestion/config_loader.py` is the one place targets come from: the config file first,
+then the saved connections. Without a file the built-in providers stay available beside them.
 Paid endpoints are opt-in by setting these variables. Model names are free text in the create form.
 
 ## API Surfaces
@@ -138,6 +141,7 @@ The live OpenAPI schema at `/openapi.json` is the exact route/parameter referenc
 | --- | --- |
 | Discovery | `/health`, `/models`, `/evaluation-jobs/options` |
 | Product lifecycle | `/evaluation-jobs`, `/{job_id}` and run/queue/cancel/retry/duplicate actions |
+| Connections | `/connections`, `/connections/{id}`, `/targets/{target_id}/check` |
 | Test sets | `/test-sets`, `/test-sets/{name}` |
 | Studies and guide | `/studies`, `/studies/{study_id}`, `/studies/{study_id}/start`, `/guide` |
 | Queue operations | `/evaluation-jobs/process-queue`, `/evaluation-jobs/queue/stats` |

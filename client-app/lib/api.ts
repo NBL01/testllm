@@ -1,4 +1,5 @@
 import type {
+  Connection,
   JobClientReportPayload,
   EvaluationJob,
   EvaluationJobListResponse,
@@ -23,6 +24,19 @@ import type {
 } from "./types";
 import { requestDownload, requestJson } from "./apiClient";
 import { validateJobOptions } from "./jobForm";
+
+export function listConnections(): Promise<Connection[]> {
+  return requestJson<Connection[]>("/connections");
+}
+
+/** `config` is llmrel.yaml text with one target; an empty key keeps the saved one. */
+export function saveConnection(config: string, key: string): Promise<Connection> {
+  return requestJson<Connection>("/connections", { method: "POST", body: { config, key } });
+}
+
+export function deleteConnection(id: string): Promise<void> {
+  return requestJson<void>(`/connections/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
 
 export function getJobFailedCasesCsv(jobId: string): Promise<Blob> {
   return requestDownload(`/evaluation-jobs/${encodeURIComponent(jobId)}/failed-cases.csv`);

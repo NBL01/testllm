@@ -92,12 +92,14 @@ export default function NewJobPage() {
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [apiError, setApiError] = useState<UiError | null>(null);
   const [successJobId, setSuccessJobId] = useState<string>("");
-  const [targetId, setTargetId] = useState("");
+  // "" means a built-in model; null until the options arrive.
+  const [chosenTarget, setTargetId] = useState<string | null>(null);
+  const targetId = chosenTarget ?? "";
   const [settingEdits, setSettingEdits] = useState<SettingValues>({});
   const [targetCheck, setTargetCheck] = useState<TargetCheck | null>(null);
   const checkSequence = useRef(0);
   const targets = options?.targets ?? [];
-  const configMode = targets.length > 0;
+  const configMode = !!targetId;
   const settings = { ...(configMode ? targets.find(target => target.id === targetId)?.settings : options?.settings_by_provider?.[state.provider]), ...settingEdits };
   const selectedDataset = options?.datasets.find(dataset => dataset.id === datasetPreset);
   const effectiveDataset = datasetSource === "preset" ? selectedDataset : {
@@ -150,7 +152,7 @@ export default function NewJobPage() {
         if (!active) return;
         setOptions(loaded);
         const first = loaded.targets?.[0];
-        setTargetId(previous => loaded.targets?.some(item => item.id === previous) ? previous : first?.id ?? "");
+        setTargetId(previous => (previous === "" && !loaded.target_required) || loaded.targets?.some(item => item.id === previous) ? previous : first?.id ?? "");
         if (first && loaded.defaults) {
           const defaults = loaded.defaults;
           const keys = ["temperature", "max_output_tokens", "repeat_count", "timeout_seconds"] as const;
@@ -362,19 +364,21 @@ export default function NewJobPage() {
           <h2>{t("newJob.section.target")}</h2>
           <div className="grid">
           <div className="form-grid">
-            {configMode ? <div>
+            {targets.length > 0 && <div>
               <label>
                 {t("newJob.target")}
                 <select value={targetId} onChange={event => selectTarget(event.target.value)}>
                   {targets.map(target => (
                     <option key={target.id} value={target.id}>{formatTarget(target)}</option>
                   ))}
+                  {!options?.target_required && <option value="">{t("newJob.builtIn")}</option>}
                 </select>
               </label>
-              <div className="btn-row">
+              {configMode && <div className="btn-row">
                 <button className="btn btn-secondary" type="button" disabled={checking} onClick={() => void testConnection()}>{t("newJob.testConnection")}</button>
-              </div>
-            </div> : <><label>
+              </div>}
+            </div>}
+            {!configMode && <><label>
               {t("newJob.provider")}
               <select
                 value={state.provider}

@@ -111,11 +111,13 @@ All fields and grading rules: [Dataset format and graders](#dataset-format-and-g
 
 ## Connect your own system
 
-The first start opens the **Connect** page (also in the menu). Describe your system, choose what the tester may see, and copy the settings it writes; the last step checks what really arrives: the answer, model calls, tool calls and sources. The page never sends or saves what you type, so the settings reach the server only through your file.
+The first start opens the **Connect** page (also in the menu). Describe your system, choose what the tester may see and save it; no file and no restart is needed. The last step checks what really arrives: the answer, model calls, tool calls and sources. New Job, Advisor and the test runs then offer the saved system beside the built-in models.
 
-![Connect page: how the system is reached, the request it expects, and where the answer and the sources are in its reply](docs/images/connect.png)
+![Connect page: the saved connections, how a system is reached, the request it expects, and where the answer and the sources are in its reply](docs/images/connect.png)
 
-That file is `llmrel.yaml`. A longer example, and how to start the server with it:
+**Where the key goes.** A key you type is kept in the tester's database file and sent only to the address you saved it with. The page never shows it again, and asks for it again when the address changes to another server. In the file it is plain text, so treat the file and its backups like the key itself.
+
+**In a file instead**, for CI or to keep the settings in git: the page also writes the text of an `llmrel.yaml`, where a key is only the name of an environment variable. A longer example, and how to start the server with it:
 
 ```yaml
 version: 1
@@ -147,11 +149,11 @@ datasets:                                # only for `llmrel run`; test sets kept
 env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve --config llmrel.yaml
 ```
 
-New Job then offers your targets, and **Test connection** sends one prompt and shows the raw reply. Endpoints and keys come only from this file and the environment: a browser request can never set them, and keys are never stored or shown. A failing provider fails the job; it never falls back to a mock.
+With a file, every job uses one of its targets or a saved connection, and an entry of the file wins over a saved one with the same name. **Test connection** sends one prompt and shows the raw reply. A failing provider fails the job; it never falls back to a mock.
 
 - **If your system remembers a conversation, send `{{session_id}}`** in its session field: every attempt then starts a new one. With a fixed value (in many systems also with none) earlier test questions influence later answers, and results look unstable or wrong. If your system accepts only its own ids, leave the field out when that starts a new conversation, or turn its memory off for the test.
 - `{{seed}}`, `{{temperature}}` and `{{max_tokens}}` send the values of the job. Without a slot your system uses its own, and New Job says so.
-- **Settings** are what you want to vary: a system prompt, `top_k`, a switch. The file gives the names and defaults, New Job shows a field for each, and the job saves the full set it used. Model servers always take a system prompt. Everyone who can open the page can read settings, so never put a key there.
+- **Settings** are what you want to vary: a system prompt, `top_k`, a switch. The connection gives the names and defaults, New Job shows a field for each, and the job saves the full set it used. Model servers always take a system prompt. Everyone who can open the page can read settings, so never put a key there.
 - `python` targets run your code inside the tester, with its permissions. They get the settings in `options["settings"]` and a new conversation id in `options["session_id"]`.
 - A chat application with an OpenAI-style address can be connected as `openai_compatible`; fields it needs besides the usual ones go in `extra_body`. If it adds its own documents, connect it as `http` instead, so the tester can read the sources.
 - A request is sent again, up to twice, when the server is overloaded or drops the connection (`http`, `ollama` and `openai_compatible`), so point agents with side effects at a test environment. The waiting counts as latency for `http` and `openai_compatible`.

@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from llm_reliability_analytics.analytics.comparison import changed_cases
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
-from llm_reliability_analytics.ingestion.config_loader import loaded_config
+from llm_reliability_analytics.ingestion.config_loader import config_file, loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
 from llm_reliability_analytics.ingestion.loader import IngestionSummary, load_test_cases, resolve_input_path
 from llm_reliability_analytics.models.config import Provider, RunConfig, Settings, TargetConfig, accepted_settings, resolve_settings
@@ -215,12 +215,12 @@ class EmptyDatasetError(ValueError):
 
 
 def _resolve_target(target_id: str | None) -> tuple[RunConfig | None, TargetConfig | None]:
-    """The one mode rule: built-in mode takes no target; with a config loaded every job names one."""
+    """The one mode rule: with a config file every job names a target; without one it may also use a built-in model."""
+    if target_id is None and not config_file():
+        return None, None
     config = loaded_config()
     if config is None:
-        if target_id is not None:
-            raise ValueError("target_id needs a config file; set LLM_RELIABILITY_CONFIG or start with `llmrel serve --config`.")
-        return None, None
+        raise ValueError("target_id needs a config file or a connection saved on the Connect page; start with `llmrel serve --config` to use a file.")
     ids = ", ".join(item.id for item in config.targets)
     if target_id is None:
         raise ValueError(f"target_id is required when a config is loaded; available: {ids}")

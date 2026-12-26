@@ -10,6 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 from llm_reliability_analytics.models.config import RunConfig
+from llm_reliability_analytics.storage.connection_repository import saved_targets
 
 
 CONFIG_ENV = "LLM_RELIABILITY_CONFIG"
@@ -61,6 +62,11 @@ def load_config(path: str | Path) -> RunConfig:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"cannot read config {path}: {exc}") from exc
+    return parse_config(text, str(path), path.resolve().parent)
+
+
+def parse_config(text: str, path: str, base: Path) -> RunConfig:
+    """`path` is only named in errors; relative paths in the text start at `base`."""
     try:
         root = yaml.compose(text)
         data = yaml.safe_load(text)
@@ -79,14 +85,23 @@ def load_config(path: str | Path) -> RunConfig:
         raise ConfigError("\n".join(
             f"{path}:{_line_of(root, error['loc'])}: {'.'.join(map(str, error['loc'])) or '(root)'}: {error['msg']}"
             for error in exc.errors())) from exc
-    base = path.resolve().parent
     return config.model_copy(update={
         "datasets": [dataset.model_copy(update={"path": str(base / dataset.path)}) for dataset in config.datasets],
         "targets": [target.model_copy(update={"python": target.python.model_copy(update={"path": str((base / target.python.path).resolve())})})
                     if target.python else target for target in config.targets]})
 
 
+def config_file() -> str:
+    """The path in LLM_RELIABILITY_CONFIG; empty when the server runs without a file."""
+    return os.getenv(CONFIG_ENV, "").strip()
+
+
 def loaded_config() -> RunConfig | None:
-    """The config named by LLM_RELIABILITY_CONFIG, read fresh each call; None when unset."""
-    path = os.getenv(CONFIG_ENV, "").strip()
-    return load_config(path) if path else None
+    """The config file and the connections saved in the app, read fresh each call; an entry of the file wins. None without either."""
+    config = load_config(config_file()) if config_file() else None
+    targets = list(config.targets) if config else []
+    listed = {target.id for target in targets}
+    targets += [target for target in saved_targets() if target.id not in listed]
+    if config is None:
+        return RunConfig(version=1, targets=targets) if targets else None
+    return config.model_copy(update={"targets": targets})

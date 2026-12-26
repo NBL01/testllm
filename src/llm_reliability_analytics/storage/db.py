@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
     "test_sets": ["name", "version", "cases", "note", "created_at"],
+    "connections": ["id", "definition", "key", "updated_at"],
     "test_runs": [
         "id",
         "name",
@@ -85,6 +86,7 @@ EXPECTED_TABLE_COLUMNS: dict[str, list[str]] = {
 
 MIGRATION_COLUMN_SQL_TYPES: dict[str, dict[str, str]] = {
     "test_sets": {},
+    "connections": {},
     "test_runs": {
         "id": "TEXT",
         "name": "TEXT",
@@ -160,6 +162,14 @@ CREATE_TABLE_SQL: dict[str, str] = {
             note TEXT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL,
             PRIMARY KEY (name, version)
+        );
+    """,
+    "connections": """
+        CREATE TABLE IF NOT EXISTS connections (
+            id TEXT PRIMARY KEY,
+            definition JSON NOT NULL,
+            key TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL
         );
     """,
     "test_runs": """

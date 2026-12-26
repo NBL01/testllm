@@ -114,7 +114,7 @@ function JobDetail({ jobId, openCase }: { jobId: string; openCase: string }) {
   const [altProvider, setAltProvider] = useState<string>();
   const [altModel, setAltModel] = useState<string>();
   const [altVersion, setAltVersion] = useState("");
-  const [altTarget, setAltTarget] = useState("");
+  const [altTarget, setAltTarget] = useState<string>();
   const [failedFilter, setFailedFilter] = useState<{ kind: "errorType" | "category"; value: string } | null>(null);
   const [tracesOffset, setTracesOffset] = useState(0);
   const [traceCaseInput, setTraceCaseInput] = useState(openCase);
@@ -136,13 +136,14 @@ function JobDetail({ jobId, openCase }: { jobId: string; openCase: string }) {
   const optionsResource = useRemoteResource("job-options", getJobOptions, refresh);
   const targets = optionsResource.data?.targets ?? [];
   const ownTarget = targets.find(target => target.id === job?.target_id);
-  const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
-    : (ownTarget ?? targets[0])?.id ?? "";  // the change is often inside the system itself
+  const builtInAllowed = !optionsResource.data?.target_required;
+  // The change is often inside the system itself; "" means a built-in model.
+  const altTargetId = altTarget ?? (ownTarget ?? (builtInAllowed && !job?.target_id ? undefined : targets[0]))?.id ?? "";
   const providers = optionsResource.data?.providers ?? [];
   const againProvider = altProvider ?? (job && providers.includes(job.provider) ? job.provider : "ollama");
   const againModel = altModel ?? (againProvider === job?.provider ? job.model_name : "");
-  const accepted = targets.length ? targets.find(target => target.id === altTargetId)?.settings : optionsResource.data?.settings_by_provider?.[againProvider];
-  const keepsSettings = targets.length ? altTargetId === job?.target_id : true;
+  const accepted = altTargetId ? targets.find(target => target.id === altTargetId)?.settings : optionsResource.data?.settings_by_provider?.[againProvider];
+  const keepsSettings = altTargetId === (job?.target_id ?? "");
   const againSettings = Object.fromEntries(Object.entries(accepted ?? {}).map(([name, value]) =>
     [name, altSettings[name] ?? (keepsSettings ? job?.settings?.[name] : undefined) ?? value]));
   const againFields = <SettingsFields values={againSettings} onChange={(name, value) => setAltSettings(edits => ({ ...edits, [name]: value }))} />;
@@ -370,23 +371,14 @@ function JobDetail({ jobId, openCase }: { jobId: string; openCase: string }) {
           <PanelError label={t("detail.panelLabel.targets")} error={optionsResource.error} />
           <details className="notes">
             <summary>{t("detail.againSummary")}</summary>
-            {targets.length ? <div className="form-grid">
-              <label>{t("detail.altTarget")}
+            <div className="form-grid">
+              {targets.length > 0 && <label>{t("detail.altTarget")}
                 <select value={altTargetId} onChange={event => { setAltTarget(event.target.value); setAltSettings({}); }}>
                   {targets.map(target => <option key={target.id} value={target.id}>{formatTarget(target)}</option>)}
+                  {builtInAllowed && <option value="">{t("newJob.builtIn")}</option>}
                 </select>
-              </label>
-              <label>{t("newJob.modelVersion")}
-                <input className="input" value={altVersion} placeholder="0.01"
-                  onChange={event => setAltVersion(event.target.value)} />
-              </label>
-              {againFields}
-              <button className="btn btn-secondary" type="button" disabled={busy || !altTargetId}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { target_id: altTargetId, model_version: altVersion.trim(), settings: againSettings }), true)}>
-                {t("detail.createComparableDraft")}
-              </button>
-            </div> : <div className="form-grid">
-              <label>{t("detail.altProvider")}
+              </label>}
+              {!altTargetId && <><label>{t("detail.altProvider")}
                 <select value={againProvider} onChange={event => { setAltProvider(event.target.value); setAltSettings({}); }}>
                   {providers.map(provider => <option key={provider} value={provider}>{provider}</option>)}
                 </select>
@@ -394,16 +386,17 @@ function JobDetail({ jobId, openCase }: { jobId: string; openCase: string }) {
               <label>{t("detail.altModel")}
                 <input className="input" value={againModel} placeholder={againProvider === "mock" ? t("detail.altModelPlaceholderMock") : t("detail.altModelPlaceholderOther")}
                   onChange={event => setAltModel(event.target.value)} />
-              </label>
+              </label></>}
               <label>{t("newJob.modelVersion")}
                 <input className="input" value={altVersion} placeholder="0.01" onChange={event => setAltVersion(event.target.value)} />
               </label>
               {againFields}
-              <button className="btn btn-secondary" type="button" disabled={busy || !againModel.trim()}
-                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { provider: againProvider, model_name: againModel.trim(), model_version: altVersion.trim(), settings: againSettings }), true)}>
+              <button className="btn btn-secondary" type="button" disabled={busy || !(altTargetId || againModel.trim())}
+                onClick={() => void performAction("duplicating", () => duplicateJob(jobId, { ...(altTargetId ? { target_id: altTargetId } : { provider: againProvider, model_name: againModel.trim() }),
+                  model_version: altVersion.trim(), settings: againSettings }), true)}>
                 {t("detail.createComparableDraft")}
               </button>
-            </div>}
+            </div>
             <p className="meta">{t("detail.againHint")}</p>
           </details>
         </aside>
