@@ -99,10 +99,10 @@ export default function ConnectPage() {
           : field("url", setup.kind === "api" ? "http://127.0.0.1:9000/ask" : "http://127.0.0.1:8001/v1")}
         {setup.kind === "model" && field("model", "llama-3.1-8b-instruct")}
         {setup.kind === "api" && <>
-          <label>{t("connect.field.body")}
+          <label className="wide">{t("connect.field.body")}
             <textarea rows={3} spellCheck={false} value={setup.body} onChange={event => set({ body: event.target.value })} />
             <span className="meta">{t("connect.field.body.hint", { slot: "{{prompt}}", session: "{{session_id}}", setting: "{{top_k}}" })}</span></label>
-          {settingSlots(setup).map(name => <label key={name}>{t("connect.field.default", { name })}
+          {settingSlots(setup).map(name => <label key={name} className={name === "system_prompt" ? "wide" : undefined}>{t("connect.field.default", { name })}
             <textarea rows={1} value={setup.defaults[name] ?? ""} spellCheck={false}
               onChange={event => set({ defaults: { ...setup.defaults, [name]: event.target.value } })} />
             <span className="meta">{t("connect.field.default.hint")}</span></label>)}

@@ -113,6 +113,8 @@ All fields and grading rules: [Dataset format and graders](#dataset-format-and-g
 
 The first start opens the **Connect** page (also in the menu). Describe your system, choose what the tester may see, and copy the settings it writes; the last step checks what really arrives: the answer, model calls, tool calls and sources. The page never sends or saves what you type, so the settings reach the server only through your file.
 
+![Connect page: how the system is reached, the request it expects, and where the answer and the sources are in its reply](docs/images/connect.png)
+
 That file is `llmrel.yaml`. A longer example, and how to start the server with it:
 
 ```yaml
