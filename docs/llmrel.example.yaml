@@ -12,7 +12,9 @@ targets:
   #   base_url: http://gpu-box:8000/v1
   #   api_key_env: VLLM_API_KEY
   #   settings: {system_prompt: "You are a support assistant. Answer briefly."}   # the default; a job can use another one
-  # A system behind your own HTTP API. Quote the slots ("{{prompt}}", "{{seed}}"); a lone "{{seed}}" is sent as a number, and no slot means no seed.
+  #   extra_body: {chat_template_kwargs: {enable_thinking: false}}                # optional: more request fields this server needs
+  # A system behind your own HTTP API. Quote the slots; a lone slot keeps the type of its value. Built in: {{prompt}}, {{seed}},
+  # {{session_id}} (new for every attempt; use it when the system remembers a conversation), {{temperature}} and {{max_tokens}}.
   # Every other slot is a setting with a default: a job can change it, its value is saved with the job, and Compare shows the change.
   # Secrets are env-var NAMES. For an internal host that a proxy cannot reach, set NO_PROXY. A failed 429/502/503/504 or dropped connection is re-sent twice.
   # - id: support-rag
@@ -24,8 +26,8 @@ targets:
   #     url: https://rag.internal.example/api/v1/ask
   #     method: POST              # POST (default), PUT or PATCH
   #     headers: {X-Tenant: support}
-  #     body: {question: "{{prompt}}", top_k: "{{top_k}}", rerank: "{{rerank}}", seed: "{{seed}}"}
-  #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional
+  #     body: {question: "{{prompt}}", top_k: "{{top_k}}", rerank: "{{rerank}}", seed: "{{seed}}", session: "{{session_id}}"}
+  #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional; [*] takes every item: messages[*].text
   #     auth: {type: bearer, token_env: RAG_API_TOKEN}    # or {type: api_key, header: X-API-Key, token_env: ...} or {type: basic, username_env: ..., password_env: ...}
   #     ca_bundle: /etc/llmrel/corp-root-ca.pem           # replaces the default trust store for this target
   #     # client_cert: /etc/llmrel/client.pem             # absolute paths; client_key needs client_cert
@@ -44,7 +46,7 @@ defaults:
   repeat_count: 3
   seed: 42
   # top_p: 0.9
-datasets:
+datasets:                      # for `llmrel run`; test sets kept in the app need no entry
   - id: curated
     path: ../data/raw/curated_realistic_v2.jsonl
     # quarantine: [case-017]      # still run and reported, but not counted in the `llmrel run` gates

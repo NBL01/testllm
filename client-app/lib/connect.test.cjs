@@ -8,7 +8,7 @@ const loaded = { exports: {} };
 new Function('exports', ts.transpileModule(fs.readFileSync(path.join(__dirname, 'connect.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText)(loaded.exports);
-const { EMPTY_SETUP, configText, setupProblems, telemetryEnv } = loaded.exports;
+const { EMPTY_SETUP, configText, settingSlots, setupProblems, telemetryEnv } = loaded.exports;
 const api = { ...EMPTY_SETUP, url: 'http://127.0.0.1:9000/ask' };
 
 test('the connection form names what is missing for each kind of system', () => {
@@ -16,23 +16,38 @@ test('the connection form names what is missing for each kind of system', () => 
   assert.deepEqual(setupProblems(api), []);
   assert.deepEqual(setupProblems({ ...api, body: '{"question": "hi"}' }), ['connect.problem.body']);
   assert.deepEqual(setupProblems({ ...api, id: 'my assistant' }), ['connect.problem.id']);
-  assert.deepEqual(setupProblems({ ...api, upstream: '' }), ['connect.problem.upstream']);
-  assert.deepEqual(setupProblems({ ...api, upstream: '', recorder: false }), []);
+  assert.deepEqual(setupProblems({ ...api, upstream: '', recorder: true }), ['connect.problem.upstream']);
+  assert.deepEqual(setupProblems({ ...api, upstream: '' }), []);
   assert.deepEqual(setupProblems({ ...api, kind: 'model', upstream: '' }), ['connect.problem.model']);
   assert.deepEqual(setupProblems({ ...EMPTY_SETUP, kind: 'python', callable: 'adapter' }), ['connect.problem.callable']);
 });
 
 test('a pasted key never reaches the settings text', () => {
   assert.deepEqual(setupProblems({ ...api, keyEnv: 'sk-live-123' }), ['connect.problem.keyEnv']);
+  assert.deepEqual(setupProblems({ ...api, keyEnv: 'MY_KEY', keyHeader: 'X-Key: secret' }), ['connect.problem.keyHeader']);
   assert.deepEqual(setupProblems({ ...api, url: 'http://user:secret@host/ask' }), ['connect.problem.url']);
   assert.deepEqual(setupProblems({ ...api, url: 'http://host/ask?key=secret' }), ['connect.problem.url']);
 });
 
 test('the recorder is written only when chosen and never for a bare model', () => {
-  assert.match(configText(api, false), /recorder_upstream: "http:\/\/127\.0\.0\.1:11434"/);
-  assert.doesNotMatch(configText({ ...api, recorder: false }, false), /recorder_upstream/);
-  assert.doesNotMatch(configText({ ...api, kind: 'model', model: 'm' }, false), /recorder_upstream/);
+  assert.match(configText({ ...api, recorder: true }, false), /recorder_upstream: "http:\/\/127\.0\.0\.1:11434"/);
+  assert.doesNotMatch(configText(api, false), /recorder_upstream/);
+  assert.doesNotMatch(configText({ ...api, recorder: true, kind: 'model', model: 'm' }, false), /recorder_upstream/);
   assert.doesNotMatch(configText(api, false), /^(version|targets|datasets)/m);
+});
+
+test('a slot the tester does not fill itself becomes a setting with the typed default', () => {
+  const setup = { ...api, body: '{"q": "{{prompt}}", "k": "{{top_k}}", "s": "{{session_id}}", "t": "{{temperature}}", "note": "{{style}} {{top_k}}"}',
+    defaults: { top_k: '5', style: 'short: yes', gone: 'x' } };
+  assert.deepEqual(settingSlots(setup), ['top_k', 'style']);
+  assert.match(configText(setup, false), /^    settings: \{top_k: 5, style: "short: yes"\}$/m);
+  assert.doesNotMatch(configText(api, false), /settings:/);
+  assert.deepEqual(settingSlots({ ...setup, kind: 'python' }), []);
+});
+
+test('a key travels as a bearer token unless a header is named', () => {
+  assert.match(configText({ ...api, keyEnv: 'MY_KEY' }, false), /type: bearer\n        token_env: "MY_KEY"/);
+  assert.match(configText({ ...api, keyEnv: 'MY_KEY', keyHeader: 'X-API-Key' }, false), /type: api_key\n        header: "X-API-Key"\n        token_env: "MY_KEY"/);
 });
 
 test('telemetry is off until chosen, never for a bare model, and its settings touch only traces', () => {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { checkTarget, getJobOptions } from "@/lib/api";
 import { API_BASE_URL } from "@/lib/apiClient";
-import { configText, EMPTY_SETUP, setupProblems, telemetryEnv, usesRecorder, usesTelemetry, type Setup, type SystemKind } from "@/lib/connect";
+import { configText, EMPTY_SETUP, settingSlots, setupProblems, telemetryEnv, usesRecorder, usesTelemetry, type Setup, type SystemKind } from "@/lib/connect";
 import { formatTarget } from "@/lib/format";
 import type { TranslationKey } from "@/lib/i18n";
 import { useRemoteResource } from "@/lib/useRemoteResource";
@@ -62,11 +62,11 @@ export default function ConnectPage() {
   const saved = targets.some(target => target.id === setup.id);
   const problems = setupProblems(setup);
   const set = (change: Partial<Setup>) => setSetup(previous => ({ ...previous, ...change }));
-  const field = (key: "id" | "url" | "answer" | "sources" | "model" | "callable" | "keyEnv" | "upstream", placeholder?: string) => <label>
+  const field = (key: "id" | "url" | "answer" | "sources" | "model" | "callable" | "keyEnv" | "keyHeader" | "upstream", placeholder?: string) => <label>
     {t(`connect.field.${key}`)}
     <input className="input" value={setup[key]} placeholder={placeholder} spellCheck={false} autoComplete="off"
       onChange={event => set({ [key]: event.target.value })} />
-    <span className="meta">{t(`connect.field.${key}.hint`)}</span>
+    <span className="meta">{t(key === "url" && setup.kind === "model" ? "connect.field.url.modelHint" : `connect.field.${key}.hint`)}</span>
   </label>;
   const checking = !!check && !check.result && !check.error;
 
@@ -92,6 +92,7 @@ export default function ConnectPage() {
           <input type="radio" name="kind" checked={setup.kind === kind} onChange={() => set({ kind })} />{t(label)}
         </label>)}
       </fieldset>
+      {setup.kind === "model" && <p className="meta">{t("connect.kind.model.hint")}</p>}
       <div className="form-grid">
         {field("id")}
         {setup.kind === "python" ? field("callable", "my_adapter:answer")
@@ -100,11 +101,16 @@ export default function ConnectPage() {
         {setup.kind === "api" && <>
           <label>{t("connect.field.body")}
             <textarea rows={3} spellCheck={false} value={setup.body} onChange={event => set({ body: event.target.value })} />
-            <span className="meta">{t("connect.field.body.hint", { slot: "{{prompt}}" })}</span></label>
+            <span className="meta">{t("connect.field.body.hint", { slot: "{{prompt}}", session: "{{session_id}}", setting: "{{top_k}}" })}</span></label>
+          {settingSlots(setup).map(name => <label key={name}>{t("connect.field.default", { name })}
+            <input className="input" value={setup.defaults[name] ?? ""} spellCheck={false} autoComplete="off"
+              onChange={event => set({ defaults: { ...setup.defaults, [name]: event.target.value } })} />
+            <span className="meta">{t("connect.field.default.hint")}</span></label>)}
           {field("answer")}
           {field("sources", "sources")}
         </>}
         {setup.kind !== "python" && field("keyEnv", "MY_ASSISTANT_KEY")}
+        {setup.kind === "api" && setup.keyEnv && field("keyHeader", "X-API-Key")}
       </div>
     </section>
 

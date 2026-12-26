@@ -8,13 +8,24 @@ export type Setup = {
   id: string; kind: SystemKind;
   url: string; body: string; answer: string; sources: string;
   model: string; callable: string; keyEnv: string;
+  keyHeader: string;
+  /** Default values of the settings, as typed; the names come from the slots in the request. */
+  defaults: Record<string, string>;
   recorder: boolean; upstream: string; telemetry: boolean;
 };
 
 export const EMPTY_SETUP: Setup = {
   id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "",
-  model: "", callable: "", keyEnv: "", recorder: true, upstream: "http://127.0.0.1:11434", telemetry: false
+  model: "", callable: "", keyEnv: "", keyHeader: "", defaults: {}, recorder: false, upstream: "http://127.0.0.1:11434", telemetry: false
 };
+
+/** Slots the tester fills itself; every other slot is a setting and needs a default. */
+const BUILT_IN = ["prompt", "seed", "session_id", "temperature", "max_tokens"];
+export const settingSlots = (setup: Setup) => setup.kind !== "api" ? [] :
+  [...new Set([...setup.body.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]))].filter(name => !BUILT_IN.includes(name));
+
+/** 5 and true keep their kind; everything else is text. */
+const typed = (value: string) => /^(true|false|-?\d+(\.\d+)?)$/.test(value.trim()) ? value.trim() : JSON.stringify(value);
 
 const isAddress = (value: string) => /^https?:\/\/[^\s?#@]+$/.test(value.trim());
 
@@ -31,6 +42,7 @@ export function setupProblems(setup: Setup): TranslationKey[] {
       problems.push("connect.problem.body");
     }
   }
+  if (setup.kind === "api" && setup.keyHeader && !/^[A-Za-z0-9-]+$/.test(setup.keyHeader.trim())) problems.push("connect.problem.keyHeader");
   if (setup.kind === "model" && !setup.model.trim()) problems.push("connect.problem.model");
   if (setup.kind === "python" && !/^[A-Za-z_][\w.]*:[A-Za-z_]\w*$/.test(setup.callable.trim())) problems.push("connect.problem.callable");
   if (setup.kind !== "python" && setup.keyEnv && !/^[A-Z_][A-Z0-9_]*$/.test(setup.keyEnv)) problems.push("connect.problem.keyEnv");
@@ -63,14 +75,17 @@ export function configText(setup: Setup, wholeFile: boolean): string {
     lines.push(`    provider: ${setup.kind === "api" ? "http" : "python"}`, `    model: ${text(setup.id)}`);
     if (usesRecorder(setup)) lines.push(`    recorder_upstream: ${text(setup.upstream)}`);
     if (usesTelemetry(setup)) lines.push("    telemetry_wait: 10");
+    const slots = settingSlots(setup);
+    if (slots.length) lines.push(`    settings: {${slots.map(name => `${name}: ${typed(setup.defaults[name] ?? "")}`).join(", ")}}`);
   }
   if (setup.kind === "python") lines.push("    python:", `      callable: ${text(setup.callable)}`);
   if (setup.kind === "api") {
     lines.push("    http:", `      url: ${text(setup.url)}`, `      body: ${JSON.stringify(JSON.parse(setup.body))}`,
       "      response:", `        output: ${text(setup.answer)}`);
     if (setup.sources.trim()) lines.push(`        contexts: ${text(setup.sources)}`);
-    if (setup.keyEnv) lines.push("      auth:", "        type: bearer", `        token_env: ${text(setup.keyEnv)}`);
+    if (setup.keyEnv) lines.push("      auth:", ...(setup.keyHeader.trim() ? ["        type: api_key", `        header: ${text(setup.keyHeader)}`] : ["        type: bearer"]),
+      `        token_env: ${text(setup.keyEnv)}`);
   }
   const target = `${lines.join("\n")}\n`;
-  return wholeFile ? `version: 1\ntargets:\n${target}datasets:\n  - id: my-tests\n    path: cases.jsonl\n` : target;
+  return wholeFile ? `version: 1\ntargets:\n${target}` : target;
 }

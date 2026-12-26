@@ -11,7 +11,7 @@ import { formatTarget, jobHref } from "@/lib/format";
 import { useLocale } from "@/app/LocaleProvider";
 import { CheckOutcome, toUiError, type TargetCheck, type UiError } from "@/app/TargetCheck";
 import { Notice, PageHeader } from "@/app/ui";
-import { SettingsFields } from "@/app/Settings";
+import { NotSent, SettingsFields } from "@/app/Settings";
 
 type Provider = "mock" | "ollama" | "local" | "openai_compatible";
 type EvaluationMode = "regression" | "exploratory" | "adversarial" | "trace_replay";
@@ -578,6 +578,7 @@ export default function NewJobPage() {
               />
             </label>
           </div>
+          <NotSent target={targets.find(target => target.id === targetId)} />
           <p className="meta">
             <code>pass^k</code> {t("newJob.passKHintBefore")} <code>temperature = 0</code>{t("newJob.passKHintMiddle")} <code>0.2–0.7</code>{t("newJob.passKHintEnd")}
           </p>

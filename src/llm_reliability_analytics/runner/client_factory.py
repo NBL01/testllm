@@ -36,7 +36,7 @@ def build_llm_client(
     if provider == "http":
         if target is None or target.http is None:
             raise ValueError("provider http needs its configured target.")
-        return _recorded(build_http_client(target, timeout_seconds, settings), target, timeout_seconds)
+        return _recorded(build_http_client(target, timeout_seconds, settings, temperature, max_output_tokens), target, timeout_seconds)
 
     if provider == "python":
         if target is None:
@@ -57,7 +57,7 @@ def build_llm_client(
             timeout_seconds=timeout_seconds,
             top_p=top_p,
             system_prompt=str(settings.get(SYSTEM_PROMPT, "")),
-            **(resolve_endpoint(target) if target is not None else {}),
+            **({**resolve_endpoint(target), "extra_body": target.extra_body or {}} if target is not None else {}),
         )
 
     if execution_mode == "real_local":

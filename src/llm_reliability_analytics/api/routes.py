@@ -373,10 +373,10 @@ def process_evaluation_jobs_queue_endpoint(
 @router.post("/evaluation-jobs/{job_id}/cancel", response_model=EvaluationJob)
 def cancel_evaluation_job_endpoint(
     job_id: str,
-    request: EvaluationJobCancelRequest,
+    request: EvaluationJobCancelRequest | None = None,
 ) -> EvaluationJob:
     try:
-        return cancel_job(job_id=job_id, reason=request.reason)
+        return cancel_job(job_id=job_id, reason=request.reason if request else "")
     except EvaluationJobNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except EvaluationJobConflictError as exc:
@@ -455,9 +455,9 @@ def evaluation_job_traces_endpoint(
     job_id: str,
     limit: int = Query(default=200, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
-    only_failed: bool = Query(default=True),
+    only_failed: bool = Query(default=True, description="Send false for every attempt; by default only failed ones are listed."),
     test_case_id: str | None = Query(default=None),
-    include_target_result: bool = Query(default=False),
+    include_target_result: bool = Query(default=False, description="Adds the stored reply of the target, its sources and its tool calls."),
 ) -> EvaluationJobTracesResponse:
     try:
         result: EvaluationJobTracesResult = get_job_traces(

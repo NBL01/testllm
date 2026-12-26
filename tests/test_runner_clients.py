@@ -296,7 +296,7 @@ def test_openai_compatible_client_credential_and_missing_model_errors(
     assert "sk-secret" not in error_message
 
     status_holder["code"] = 404
-    with pytest.raises(LLMModelNotFoundError):
+    with pytest.raises(LLMModelNotFoundError, match=r"HTTP 404 from .*/chat/completions: wrong address, or no model 'demo' there: Not Found"):
         client.generate("Hello")
 
 

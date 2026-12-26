@@ -54,6 +54,7 @@ class TargetOption(BaseModel):
     model: str
     model_version: str
     settings: Settings = Field(description="What a job on this target may change, with the defaults.")
+    not_sent: list[str] = Field(description="Generation settings of a job that this target never receives.")
 
 
 class EvaluationJobOptionsResponse(BaseModel):
@@ -139,8 +140,8 @@ def get_evaluation_job_options(locale: str = DEFAULT_LOCALE) -> EvaluationJobOpt
         oracle_profiles=["default"],  # Oracle choice lives on each dataset row, not a profile.
         evaluation_modes=evaluation_modes,
         openai_compatible_base_url=configured_base_url(),
-        targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version, settings=t.accepted_settings())
-                 for t in config.targets] if config else [],
+        targets=[TargetOption(id=t.id, provider=t.provider, model=t.model, model_version=t.model_version, settings=t.accepted_settings(),
+                              not_sent=t.not_sent()) for t in config.targets] if config else [],
         defaults=config.defaults.job_fields() if config else None,
         locale=active_locale,
         supported_locales=list(SUPPORTED_LOCALES),

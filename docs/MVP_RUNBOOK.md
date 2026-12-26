@@ -350,7 +350,8 @@ llmrel run --config llmrel.yaml --out run.json [--target ID] [--dataset ID] \
   --min-pass-rate 0.8 [--min-effect 0.10] [--fail-on-inconclusive] [--db PATH]
 ```
 
-Minimal `llmrel.yaml` (relative dataset paths resolve against the config file):
+Minimal `llmrel.yaml` (relative dataset paths resolve against the config file; a file only for the app
+needs no `datasets`):
 
 ```yaml
 version: 1
@@ -365,6 +366,8 @@ Targets and defaults:
 - An `openai_compatible` target may set `base_url`: a literal `http(s)` URL with no embedded
   credentials, query, fragment or whitespace. Omitted, the target uses
   `LLM_RELIABILITY_OPENAI_BASE_URL`, then local Ollama.
+  The client adds `/chat/completions`. `extra_body` holds further request fields the server needs, for
+  example `{chat_template_kwargs: {enable_thinking: false}}`; it cannot replace a field the tester sends itself.
 - `api_key_env` is the NAME of the environment variable that holds the key, in upper snake case
   such as `VLLM_KEY`; never the key itself. A target with a `base_url` and no `api_key_env` sends
   no key. The global `LLM_RELIABILITY_OPENAI_API_KEY` is sent only to a target without a `base_url`.
@@ -408,8 +411,8 @@ so send the `settings` you want to keep.
 
 - `ollama`, `local` and `openai_compatible` always accept `system_prompt` (empty by default: no system
   message is sent, but a prompt built into the model may still apply). They accept nothing else.
-- An `http` target puts settings into its body: every slot other than `{{prompt}}` and `{{seed}}` is a
-  setting, and slots and `settings` must name the same things. A lone slot keeps the type of the value.
+- An `http` target puts settings into its body: every slot that is not
+  [built in](#http-targets-your-own-api) is a setting and needs a default, and every setting needs a slot. A lone slot keeps the type of the value.
 - A `python` target receives them in `options["settings"]`. `mock` accepts none.
 - Different settings never block a comparison. `/compare`, `run.json` (`differences`) and the CI summary
   list what changed. `target_sha256` does not include them.
@@ -438,13 +441,19 @@ example in `docs/llmrel.example.yaml`.
 
 - `url` is literal; `method` is POST (default), PUT or PATCH; `headers` are literal and must
   not carry credentials (names like `Authorization`, `Cookie`, `*token*`, `*api-key*` are refused).
-- `body` is a JSON template. Quoted `"{{prompt}}"` and `"{{seed}}"` slots are filled per attempt, every
-  other slot from the [settings](#settings-of-a-target) of the job;
-  a lone `"{{seed}}"` is sent as a number, and no `{{seed}}` slot means no seed is sent.
-  Temperature, max tokens and `top_p` are recorded on the job but not sent.
-- `response` paths use dotted keys and `[n]` indices (`data.items[0].text`, `$` for the whole
-  body): `output` is required, `contexts` and `tool_calls` are optional arrays. A missing key or a
-  null output is a per-attempt error that names what was expected and quotes the start of the body.
+- `body` is a JSON template with quoted slots. Built in are `"{{prompt}}"`, `"{{seed}}"`,
+  `"{{session_id}}"` (a new UUID for every attempt), `"{{temperature}}"` and `"{{max_tokens}}"`; every
+  other slot comes from the [settings](#settings-of-a-target) of the job, and a setting with the name of
+  one of the last three replaces it. A lone slot keeps the type of its value. What has no slot is not
+  sent: New Job and the job page name a temperature or length limit that never reaches the system.
+- Send `{{session_id}}` to any system that remembers a conversation. Otherwise the test questions share
+  one, and each answer depends on the questions before it.
+- `response` paths use dotted keys, `[n]` indices and `[*]` for every item (`data.items[0].text`,
+  `messages[*].text`, `$` for the whole body). Several texts are joined with line breaks; items
+  without the key are skipped as long as one has it. `output` is required, `contexts` and `tool_calls`
+  are optional arrays. A missing key or a null output is a per-attempt error that names what was
+  expected and quotes the start of the body. A missing `contexts` or `tool_calls` path is no error,
+  since many systems leave the field out when there is nothing to report; "Test connection" names it.
 - `auth` names env vars, never values: `{type: bearer, token_env: X}`,
   `{type: api_key, header: X-API-Key, token_env: X}` or
   `{type: basic, username_env: U, password_env: P}`. The secret is read at job creation and at
@@ -464,8 +473,9 @@ example in `docs/llmrel.example.yaml`.
   (README, "Grade the steps") read both. An object names a source when one of its fields equals the
   name or is a path ending in it; a text entry only has to mention the name.
 - Each attempt stores the response body (cut at 65,536 characters), contexts and tool calls in
-  `test_results.target_result_json`. The traces API returns them only with
-  `?include_target_result=true`; `run.json` never contains them. The bodies hold whatever your
+  `test_results.target_result_json`. An opened attempt on the job page shows
+  them. The traces API lists only failed attempts unless `only_failed=false`, and returns the reply only
+  with `include_target_result=true`; `run.json` never contains it. The bodies hold whatever your
   API returned, including retrieved documents, so treat the database file accordingly.
 
 ### The recorder (tool calls without an adapter)
@@ -514,6 +524,8 @@ Without the two `none` settings the SDK also wants a metrics and a logs exporter
 
 - Tools are ordered by their start time. Arguments that are not a JSON object become
   `{"input": "<text>"}`, so write the rule the way the job page shows the recorded call.
+- Some systems export a tool span without its arguments. With the recorder also on, they are taken
+  from the model's request for that tool; otherwise a rule can name the tool but not its arguments.
 - Spans arrived but none is a tool span: no tool ran. A tool the framework does not instrument is
   therefore not seen, and `tools_forbidden` can pass wrongly for it.
 - Spans arrived but none is a retriever span: the sources stay unknown, and source rules fail as

@@ -13,7 +13,8 @@ import { formatConfidenceInterval, formatDate, formatModel, formatMs, formatPerc
 import { translate, type Locale, type TranslationKey } from "@/lib/i18n";
 import { useLocale } from "@/app/LocaleProvider";
 import { Interval, IntervalAxis, JobStatus, Meter, Outcome, PageHeader, Pager } from "@/app/ui";
-import { SettingsFields, SettingText, useSettingLabel } from "@/app/Settings";
+import { NotSent, SettingsFields, SettingText, useSettingLabel } from "@/app/Settings";
+import { Reported } from "@/app/TargetCheck";
 import { RuleEditor } from "@/app/jobs/detail/RuleEditor";
 import { SaveAsTestSet } from "@/app/jobs/detail/SaveAsTestSet";
 import type { SettingValues, TraceRecord } from "@/lib/types";
@@ -58,10 +59,14 @@ function PanelError({ label, error }: { label: string; error: string }) {
   return error ? <p className="error" role="alert">{t("detail.panelError", { label, error })}</p> : null;
 }
 
-function Evidence({ trace, children }: { trace: TraceRecord; children?: ReactNode }) {
+function Evidence({ trace, jobId, opened, children }: { trace: TraceRecord; jobId: string; opened: boolean; children?: ReactNode }) {
   const { locale, t } = useLocale();
+  const [open, setOpen] = useState(opened);
+  // The stored replies are large, so one is loaded when its attempt is opened.
+  const replies = useRemoteResource(open ? trace.trace_id : null, () => getJobTraces(jobId, { limit: 100, onlyFailed: false, testCaseId: trace.test_case_id, withReply: true }));
+  const reply = replies.data?.items.find(item => item.trace_id === trace.trace_id)?.target_result;
   return (
-    <details className="evidence">
+    <details className="evidence" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>
         <strong>{trace.test_case_id}</strong><span className="meta">{t("detail.evidence.attempt", { index: trace.attempt_index })}</span>
         <Outcome passed={trace.is_correct} />
@@ -73,6 +78,7 @@ function Evidence({ trace, children }: { trace: TraceRecord; children?: ReactNod
         <div><strong>{t("detail.expectedAnswer")}</strong><pre>{trace.expected_answer ?? t("detail.evidence.expectedUnavailable")}</pre></div>
         <div><strong>{t("detail.evidence.actualRaw")}</strong><pre>{trace.raw_output ?? t("detail.noOutputRecorded")}</pre></div>
       </div>
+      {reply && <Reported reply={reply} />}
       <strong>{t("detail.evidence.normalizedOutput")}</strong><pre>{trace.normalized_output ?? t("common.notRecorded")}</pre>
       <strong>{t("detail.evidence.prompt")}</strong><pre>{trace.prompt ?? t("common.notRecorded")}</pre>
       <p><strong>{t("detail.evidence.oracle")}</strong> {trace.oracle_type ?? t("common.notRecorded")} | <strong>{t("detail.evidence.scoreLabel")}</strong> {asNumber(trace.score, locale)}</p>
@@ -92,12 +98,13 @@ export default function JobDetailPage() {
 }
 
 function JobDetailRoute() {
-  const jobId = useSearchParams().get("id") ?? "";
+  const params = useSearchParams();
+  const jobId = params.get("id") ?? "";
   // A route change owns fresh action locks, filters, and async lifetimes.
-  return jobId ? <JobDetail key={jobId} jobId={jobId} /> : null;
+  return jobId ? <JobDetail key={jobId} jobId={jobId} openCase={params.get("case") ?? ""} /> : null;
 }
 
-function JobDetail({ jobId }: { jobId: string }) {
+function JobDetail({ jobId, openCase }: { jobId: string; openCase: string }) {
   const { locale, t } = useLocale();
   const router = useRouter();
   const [refresh, setRefresh] = useState(0);
@@ -110,9 +117,9 @@ function JobDetail({ jobId }: { jobId: string }) {
   const [altTarget, setAltTarget] = useState("");
   const [failedFilter, setFailedFilter] = useState<{ kind: "errorType" | "category"; value: string } | null>(null);
   const [tracesOffset, setTracesOffset] = useState(0);
-  const [traceCaseInput, setTraceCaseInput] = useState("");
-  const [traceCaseFilter, setTraceCaseFilter] = useState("");
-  const [onlyFailedTraces, setOnlyFailedTraces] = useState(true);
+  const [traceCaseInput, setTraceCaseInput] = useState(openCase);
+  const [traceCaseFilter, setTraceCaseFilter] = useState(openCase);
+  const [onlyFailedTraces, setOnlyFailedTraces] = useState(!openCase);
   const [action, setAction] = useState<ActionKey>("");
   const [actionError, setActionError] = useState("");
   const [exportError, setExportError] = useState("");
@@ -130,8 +137,7 @@ function JobDetail({ jobId }: { jobId: string }) {
   const targets = optionsResource.data?.targets ?? [];
   const ownTarget = targets.find(target => target.id === job?.target_id);
   const altTargetId = targets.some(target => target.id === altTarget) ? altTarget
-    : ownTarget && Object.keys(ownTarget.settings).length ? ownTarget.id  // it can be tried again with other settings
-    : (targets.find(target => target !== ownTarget) ?? targets[0])?.id ?? "";
+    : (ownTarget ?? targets[0])?.id ?? "";  // the change is often inside the system itself
   const providers = optionsResource.data?.providers ?? [];
   const againProvider = altProvider ?? (job && providers.includes(job.provider) ? job.provider : "ollama");
   const againModel = altModel ?? (againProvider === job?.provider ? job.model_name : "");
@@ -167,6 +173,8 @@ function JobDetail({ jobId }: { jobId: string }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  const caseLoaded = !!openCase && !!traces.length;
+  useEffect(() => { if (caseLoaded) document.getElementById("oracle-traces")?.scrollIntoView(); }, [caseLoaded]);
   useEffect(() => { setPoll(!!job && ["queued", "running"].includes(job.status)); }, [job?.status]);
 
   function refreshAll() { setRefresh(value => value + 1); }
@@ -331,7 +339,7 @@ function JobDetail({ jobId }: { jobId: string }) {
               temp: job.temperature,
               tokens: job.max_output_tokens,
               limit: job.limit ? t("detail.runSettingsLimit", { limit: job.limit }) : ""
-            })}</div></div>
+            })}</div><NotSent target={ownTarget} /></div>
             {Object.entries(job.settings ?? {}).filter(([, value]) => value !== "").map(([name, value]) =>
               <div key={name}><strong>{settingLabel(name)}</strong><div><SettingText value={value} /></div></div>)}
             <div><strong>{t("detail.timing")}</strong><div className="meta">
@@ -456,7 +464,7 @@ function JobDetail({ jobId }: { jobId: string }) {
           <PanelError label={t("detail.panelLabel.traces")} error={tracesResource.error} />
           {traceCaseFilter && <p className="meta">{t("detail.activeCaseBefore")} <code>{traceCaseFilter}</code>{t("detail.activeCaseAfter")}</p>}
           {!traces.length ? !tracesResource.error && <p className="meta">{tracesResource.loading ? t("detail.loadingTraces") : tracesResource.data && job.status === "completed" ? t("detail.noTracesMatch") : emptyEvidence}</p> :
-            <div className="evidence-list">{traces.map(trace => <Evidence key={trace.trace_id} trace={trace}>{ruleEditor(trace.test_case_id)}</Evidence>)}</div>}
+            <div className="evidence-list">{traces.map(trace => <Evidence key={trace.trace_id} trace={trace} jobId={jobId} opened={!!openCase && trace.test_case_id === openCase}>{ruleEditor(trace.test_case_id)}</Evidence>)}</div>}
           <Pager offset={tracesOffset} count={traces.length} total={tracesTotal} pageSize={pageSize} loading={tracesResource.loading} onPage={setTracesOffset} />
         </section>
 

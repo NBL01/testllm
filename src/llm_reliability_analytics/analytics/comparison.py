@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from bisect import bisect_left
 from collections import defaultdict
 from statistics import mean, stdev
@@ -46,6 +47,30 @@ def run_differences(baseline: dict, candidate: dict) -> list[dict[str, Any]]:
         pairs |= {name: (servers[0][name], servers[1][name])
                   for name in ("server_version", "quantization", "digest", "response_model", "target_sha256") if name in servers[0] and name in servers[1]}
     return [{"name": name, "baseline": old, "candidate": new} for name, (old, new) in pairs.items() if old != new]
+
+
+_PASSING_FIELD = re.compile(r"(?i:id|score|distance|date|time|_at|published)s?$|At$")
+
+
+def _source_texts(node: Any) -> set[str]:
+    if isinstance(node, dict):
+        return {text for key, value in node.items() if not _PASSING_FIELD.search(key) for text in _source_texts(value)}
+    if isinstance(node, list):
+        return {text for value in node for text in _source_texts(value)}
+    return {node.strip()} if isinstance(node, str) else set()
+
+
+def sources_changed(baseline: list[tuple[str, Any]], candidate: list[tuple[str, Any]]) -> dict[str, int] | None:
+    """In how many cases the replies name other sources or other source text; ids, scores and dates do not count."""
+    seen: list[dict[str, set[str]]] = []
+    for attempts in (baseline, candidate):
+        cases: dict[str, set[str]] = {}
+        for case, sources in attempts:
+            if sources is not None:
+                cases.setdefault(case, set()).update(_source_texts(sources))
+        seen.append(cases)
+    both = seen[0].keys() & seen[1].keys()
+    return {"cases": sum(seen[0][case] != seen[1][case] for case in both), "of": len(both)} if both else None
 
 
 def eligibility(runs: dict[str, dict], results: dict[str, list[TestResult]]) -> dict[str, Any]:
@@ -188,6 +213,7 @@ def paired_difference(baseline: list[TestResult], candidate: list[TestResult], m
         "mde": min(1.0, max(scale / math.sqrt(n), MIN_DISCORDANT / n)),
         "min_effect": min_effect,
         "cases_needed": needed,
+        "bound_only": changed < MIN_DISCORDANT,
     }
 
 

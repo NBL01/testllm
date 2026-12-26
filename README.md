@@ -129,15 +129,15 @@ targets:
     settings: {top_k: 5}                 # defaults; a job can use other values
     http:
       url: https://rag.internal.example/api/v1/ask
-      body: {question: "{{prompt}}", top_k: "{{top_k}}"}
-      response: {output: answer, contexts: chunks}
+      body: {question: "{{prompt}}", session: "{{session_id}}", top_k: "{{top_k}}"}
+      response: {output: answer, contexts: chunks}   # for a list of messages: "messages[*].text"
       auth: {type: bearer, token_env: RAG_API_TOKEN}
   - id: support-agent                    # no API: a Python function in my_adapter.py next to this file
     provider: python
     model: support-agent
     python: {callable: "my_adapter:answer"}
 defaults: {repeat_count: 3, temperature: 0.2}
-datasets:
+datasets:                                # only for `llmrel run`; test sets kept in the app need no entry
   - {id: support, path: support_cases.jsonl}
 ```
 
@@ -147,8 +147,11 @@ env LLM_RELIABILITY_UI_DIR=client-app/out .venv/bin/llmrel serve --config llmrel
 
 New Job then offers your targets, and **Test connection** sends one prompt and shows the raw reply. Endpoints and keys come only from this file and the environment: a browser request can never set them, and keys are never stored or shown. A failing provider fails the job; it never falls back to a mock.
 
+- **If your system remembers a conversation, send `{{session_id}}`** in its session field: every attempt then starts a new one. With a fixed value (in many systems also with none) earlier test questions influence later answers, and results look unstable or wrong.
+- `{{seed}}`, `{{temperature}}` and `{{max_tokens}}` send the values of the job. Without a slot your system uses its own, and New Job says so.
 - **Settings** are what you want to vary: a system prompt, `top_k`, a switch. The file gives the names and defaults, New Job shows a field for each, and the job saves the full set it used. Model servers always take a system prompt. Everyone who can open the page can read settings, so never put a key there.
-- `python` targets run your code inside the tester, with its permissions. They get the settings in `options["settings"]`.
+- `python` targets run your code inside the tester, with its permissions. They get the settings in `options["settings"]` and a new conversation id in `options["session_id"]`.
+- A chat application with an OpenAI-style address can be connected as `openai_compatible`; fields it needs besides the usual ones go in `extra_body`. If it adds its own documents, connect it as `http` instead, so the tester can read the sources.
 - A request is sent again, up to twice, when the server is overloaded or drops the connection (`http`, `ollama` and `openai_compatible`), so point agents with side effects at a test environment. The waiting counts as latency for `http` and `openai_compatible`.
 
 Every option: [annotated example](docs/llmrel.example.yaml), [JSON Schema](docs/llmrel.schema.json) for editor completion, and the runbook on [`http`](docs/MVP_RUNBOOK.md#http-targets-your-own-api) and [`python`](docs/MVP_RUNBOOK.md#python-targets-no-http-api) targets.
@@ -278,8 +281,8 @@ Example JSONL row:
 | `oracle_type` | How it grades | Common `metadata` options |
 | --- | --- | --- |
 | `exact_match` | Ignores whitespace, casing and punctuation in any alphabet, then the whole answer must equal the expected one; numbers are compared as numbers (`$1,234` is `1234`). An answer inside a sentence fails as `format_violation` unless `allow_substring_match` is set. Symbols are ignored, so `C++` equals `C`: use `regex_match` when they matter. | `allow_substring_match`, `valid_answers`, `number_tolerance`, `partial_threshold`, `partial_as_correct` |
-| `keyword_match` | Checks whether normalized keywords appear in the normalized output, from the start of a word (`refund` finds "refunded", `ip` does not match "description") (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
-| `numeric_tolerance` | Reads the output as a number, or takes the last number in it (`1,234.5` is one number), and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `decimal_comma` (`true` reads `1 234,5` and `1.234,5`), `strict_output`, `valid_answers` |
+| `keyword_match` | Checks whether normalized keywords appear in the normalized output, from the start of a word (`refund` finds "refunded", `ip` does not match "description"; `7900` also finds "7,900" and "7 900") (reads `metadata.keywords`, or comma/`\|\|`-separated `expected_answer`). | `keywords` (list), `mode` (`"all"` default or `"any"`), `threshold` |
+| `numeric_tolerance` | Reads the output as a number, or takes the last number in it (`1,234.5` is one number; source marks such as `[1]` are skipped), and passes when `\|actual - expected\| <= tolerance`. | `tolerance` (default `0.0`), `decimal_comma` (`true` reads `1 234,5` and `1.234,5`), `strict_output`, `valid_answers` |
 | `json_schema` | Parses the output as JSON (also when it is only one Markdown code block, unless `strict_output` is set) and validates against a JSON Schema from `metadata.schema` (or JSON in `expected_answer`). | `schema` (JSON Schema object or JSON string) |
 | `regex_match` | Searches the answer for patterns from `metadata.valid_patterns` or `\|\|`-separated `expected_answer`, in Python syntax plus classes like `\p{L}` (a letter of any alphabet). A pattern that runs longer than 1 second is stopped and fails as `invalid_regex_pattern`. | `valid_patterns` (list), `mode` (`"any"` default or `"all"`), `ignore_case` (default `true`), `strict_patterns` (default `true`) |
 | `word_overlap` | Jaccard token-overlap score against expected answer(s). Replaces `semantic_similarity` (`semantic_similarity` and `semantic_match` remain accepted as backward-compatible aliases). | `similarity_threshold` (default `0.6`), `valid_answers` |
@@ -294,6 +297,8 @@ Example JSONL row:
 - **`keywords`**: Explicit list of required keywords for `keyword_match`.
 - **`schema`**: JSON Schema object (or JSON string) for `json_schema`.
 - **`valid_patterns`**: Explicit list of regex strings for `regex_match`.
+
+**Ask for a form you can check.** A number rule reads the last number, so "7900 tenge, valid for 30 days" is read as 30. End the question with "Answer with the number only", or use `keyword_match` with `7900` when the system answers in sentences. The job page shows which number was read.
 
 ### Grade the steps, not only the answer
 

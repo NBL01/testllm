@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import os
+from typing import Any
 
 import httpx
 
@@ -58,6 +59,7 @@ class OpenAICompatibleClient(BaseLLMClient):
     base_url: str = field(default_factory=configured_base_url)
     api_key: str = field(default_factory=lambda: os.getenv(API_KEY_ENV, "").strip(), repr=False)
     key_source: str = API_KEY_ENV
+    extra_body: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.base_url = self.base_url.strip().rstrip("/")
@@ -68,6 +70,7 @@ class OpenAICompatibleClient(BaseLLMClient):
 
     def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         request_payload = {
+            **self.extra_body,
             "model": self.model_name,
             "messages": [*([{"role": "system", "content": self.system_prompt}] if self.system_prompt else []),
                          {"role": "user", "content": prompt}],
@@ -109,11 +112,11 @@ class OpenAICompatibleClient(BaseLLMClient):
             )
         if response.status_code == 404:
             raise LLMModelNotFoundError(
-                f"Model '{self.model_name}' was not found at {self.base_url}."
+                f"HTTP 404 from {self.base_url}/chat/completions: wrong address, or no model '{self.model_name}' there: {response_text[:500]}"
             )
         if response.status_code >= 400:
             raise LLMRequestError(
-                f"OpenAI-compatible endpoint returned HTTP {response.status_code}: {response_text[:500]}"
+                f"{self.base_url}/chat/completions returned HTTP {response.status_code}: {response_text[:500]}"
             )
 
         try:

@@ -92,8 +92,8 @@ def read_steps(document: Any) -> tuple[int, list[tuple[int, dict[str, Any]]], li
         kind, operation = attributes.get("openinference.span.kind"), attributes.get("gen_ai.operation.name")
         if kind == "TOOL" or operation == "execute_tool":
             name = attributes.get("tool.name") or attributes.get("gen_ai.tool.name") or span.get("name")
-            arguments = _arguments(attributes.get("gen_ai.tool.call.arguments", attributes.get("input.value")))
-            tools.append((int(span.get("startTimeUnixNano") or 0), {"name": str(name), "args": arguments}))
+            recorded = attributes.get("gen_ai.tool.call.arguments", attributes.get("input.value"))
+            tools.append((int(span.get("startTimeUnixNano") or 0), {"name": str(name), **({} if recorded is None else {"args": _arguments(recorded)})}))
         elif kind == "RETRIEVER" or operation == "vector_db_retrieve":
             sources = (sources or []) + _retrieved(attributes)
     return count, tools, sources

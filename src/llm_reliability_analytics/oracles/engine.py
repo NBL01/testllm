@@ -271,8 +271,7 @@ class KeywordMatchOracle(BaseOracle):
                 },
             )
 
-        actual_normalized = normalize_answer(actual_answer)
-        found_keywords = [keyword for keyword in keywords if _starts_a_word(keyword, actual_normalized)]
+        found_keywords = [keyword for keyword in keywords if _has_keyword(keyword, actual_answer)]
         missing_keywords = [keyword for keyword in keywords if keyword not in found_keywords]
         coverage = len(found_keywords) / len(keywords)
         mode = str(metadata.get("mode", "all")).lower()
@@ -367,7 +366,9 @@ class NumericToleranceOracle(BaseOracle):
             is_correct=is_correct,
             score=score,
             error_type=None if is_correct else "wrong_answer",
-            explanation=f"Absolute difference={difference:.6f} (tolerance={tolerance:.6f}).",
+            explanation=f"Read {actual_value:g}, expected {closest_expected:g} (difference {difference:g}, tolerance {tolerance:g})." + (
+                "" if is_correct or not any(abs(number - closest_expected) <= tolerance for number in _numbers(actual_answer or "", decimal_comma))
+                else " The expected number is elsewhere in the answer: see whether the last number is the right one to read."),
             details={
                 "expected_value": closest_expected,
                 "all_expected_values": expected_values,
@@ -528,7 +529,6 @@ class CompositeRuleOracle(BaseOracle):
     ) -> OracleEvaluation:
         metadata = metadata or {}
         actual_text = actual_answer or ""
-        actual_normalized = normalize_answer(actual_text)
 
         must_contain = [normalize_answer(value) for value in metadata.get("must_contain", []) if value.strip()]
         forbidden_keywords = [normalize_answer(value) for value in metadata.get("forbidden_keywords", []) if value.strip()]
@@ -546,9 +546,9 @@ class CompositeRuleOracle(BaseOracle):
                 details={"must_contain": must_contain, "forbidden_keywords": forbidden_keywords},
             )
 
-        must_hits = [keyword for keyword in must_contain if _starts_a_word(keyword, actual_normalized)]
+        must_hits = [keyword for keyword in must_contain if _has_keyword(keyword, actual_text)]
         must_misses = [keyword for keyword in must_contain if keyword not in must_hits]
-        forbidden_hits = [keyword for keyword in forbidden_keywords if _starts_a_word(keyword, actual_normalized)]
+        forbidden_hits = [keyword for keyword in forbidden_keywords if _has_keyword(keyword, actual_text)]
 
         matches, invalid_patterns = _search_patterns(regex_constraints, actual_text, metadata)
         regex_hits = len(matches)
@@ -635,6 +635,10 @@ _NUMBER = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:,\d{3})+(?![\d,])|\d+)(?:\.\d+)
 _NUMBER_DECIMAL_COMMA = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?")
 
 
+# Marks such as [1], [1#4], [1, 2], [^3^], [doc1] and 【1†source】 name a source, not a result.
+_CITATION = re.compile(r"\[(?:\^?\d+(?:[#:, ]+\d+)*\^?|doc\d+)\]|\u3010[^\u3011]*\u3011")
+
+
 def _parse_bare_number(value: str, decimal_comma: bool = False) -> float | None:
     if decimal_comma:
         return _numbers(value, True)[0] if _NUMBER_DECIMAL_COMMA.fullmatch(value.strip().replace("\u2212", "-")) else None
@@ -647,7 +651,8 @@ def _parse_bare_number(value: str, decimal_comma: bool = False) -> float | None:
 def _parse_number(value: str, decimal_comma: bool = False) -> float | None:
     """The whole text as a number, else the last number in it: models show their work first."""
     bare = _parse_bare_number(value, decimal_comma)
-    return bare if bare is not None else next(reversed(_numbers(value, decimal_comma)), None)
+    numbers = _numbers(_CITATION.sub(" ", value), decimal_comma) or _numbers(value, decimal_comma)
+    return bare if bare is not None else next(reversed(numbers), None)
 
 
 def _numbers(text: str, decimal_comma: bool = False) -> list[float]:
@@ -683,9 +688,13 @@ def _token_overlap_score(expected: str, actual: str) -> float:
     return len(expected_tokens.intersection(actual_tokens)) / len(expected_tokens.union(actual_tokens))
 
 
-def _starts_a_word(keyword: str, normalized_text: str) -> bool:
-    """Endings may follow ("refus" finds "refused"), but "ip" is not found in "description"."""
-    return f" {keyword}" in f" {normalized_text}"
+_DIGIT_GROUP = re.compile(r"(?<=\d)[, \u00a0\u202f](?=\d{3}(?!\d))")
+
+
+def _has_keyword(keyword: str, answer: str | None) -> bool:
+    """Endings may follow ("refus" finds "refused"), but "ip" is not found in "description"; 7900, "7,900" and "7 900" are the same."""
+    joined = normalize_answer(_DIGIT_GROUP.sub("", answer or ""))
+    return f" {keyword}" in f" {normalize_answer(answer)}" or f" {_DIGIT_GROUP.sub('', keyword)}" in f" {joined}"
 
 
 def _contains_normalized_phrase(text: str, phrase: str) -> bool:

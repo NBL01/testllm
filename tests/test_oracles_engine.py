@@ -268,7 +268,7 @@ def test_strict_numeric_scoring_records_the_effective_config() -> None:
                     is_correct=False, score=0.0, latency_ms=1.0)
     score_results_with_oracles(test_cases=[case], results=[result])
     assert result.error_type == "format_violation"
-    assert json.loads(result.oracle_details_json)["input_config"] == {**case.metadata, "grading_rules": 3}
+    assert json.loads(result.oracle_details_json)["input_config"] == {**case.metadata, "grading_rules": 4}
     assert "grading_rules" not in case.metadata  # the frozen case itself is untouched
 
 

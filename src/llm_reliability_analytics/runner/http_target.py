@@ -9,10 +9,11 @@ import re
 import ssl
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
-from llm_reliability_analytics.models.config import HttpTarget, Settings, TargetConfig
+from llm_reliability_analytics.models.config import RUN_SLOTS, HttpTarget, Settings, TargetConfig
 from llm_reliability_analytics.runner.llm_client import (
     BaseLLMClient,
     LLMAuthenticationError,
@@ -28,7 +29,7 @@ from llm_reliability_analytics.runner.resend import BUSY_STATUS, RESENDS, send
 SNIPPET = 300
 MAX_BODY_BYTES = 1_048_576
 _SLOT = re.compile(r"\{\{(\w+)\}\}")
-_STEP = re.compile(r"\[(\d+)\]|([^.\[\]$\s]+)")
+_STEP = re.compile(r"\[(\d+|\*)\]|([^.\[\]$\s]+)")
 
 
 class _Mismatch(Exception):
@@ -65,13 +66,14 @@ def _ssl_context(target_id: str, http: HttpTarget) -> ssl.SSLContext | bool:
     return context
 
 
-def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0, settings: Settings | None = None) -> HttpTargetClient:
+def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0, settings: Settings | None = None,
+                      temperature: float = 0.0, max_tokens: int = 128) -> HttpTargetClient:
     """Reads the env-var secrets and TLS files now, so a missing one fails before any request."""
     http = target.http
     if http is None:
         raise ValueError(f"targets.{target.id}.http: required for provider http")
     settings = target.settings if settings is None else settings
-    if settings.keys() != http.setting_slots():
+    if settings.keys() - http.setting_slots() or http.setting_slots() - settings.keys() - RUN_SLOTS:
         raise ValueError(f"targets.{target.id}.http.body has the slots {sorted(http.setting_slots())}, but the job has the settings "
                          f"{sorted(settings)}; the target changed, so create a new job.")
     auth, headers, secrets = http.auth, {}, []
@@ -91,7 +93,8 @@ def build_http_client(target: TargetConfig, timeout_seconds: float = 30.0, setti
         key_source = f"{auth.token_env} ({key_source}.token_env)"
     return HttpTargetClient(
         target_id=target.id, model_name=target.model, http=http, timeout_seconds=timeout_seconds, key_source=key_source,
-        settings=settings, auth_headers=headers, secrets=sorted(secrets, key=len, reverse=True), verify=_ssl_context(target.id, http))
+        values={"temperature": temperature, "max_tokens": max_tokens, **settings},
+        auth_headers=headers, secrets=sorted(secrets, key=len, reverse=True), verify=_ssl_context(target.id, http))
 
 
 def _render(node: Any, values: dict[str, Any]) -> Any:
@@ -120,17 +123,28 @@ def _describe(value: Any) -> str:
 
 
 def _walk(body: Any, path: str) -> tuple[Any, str]:
-    node, here = body, "$"
+    """The value at the path and where it was found; with [*] the list of everything the path reaches."""
+    nodes = [(body, "$")]
     for index, key in _STEP.findall(path):
-        if index:
-            if not isinstance(node, list) or int(index) >= len(node):
-                raise _Mismatch(f"expected an array with index {index} at {here}, received {_describe(node)}")
-            node, here = node[int(index)], f"{here}[{index}]"
-        else:
-            if not isinstance(node, dict) or key not in node:
-                raise _Mismatch(f"expected an object with key '{key}' at {here}, received {_describe(node)}")
-            node, here = node[key], f"{here}.{key}"
-    return node, here
+        found, problem = [], None
+        for node, here in nodes:
+            if index == "*" and isinstance(node, list):
+                found += [(item, f"{here}[{number}]") for number, item in enumerate(node)]
+            elif index not in ("", "*") and isinstance(node, list) and int(index) < len(node):
+                found.append((node[int(index)], f"{here}[{index}]"))
+            elif key and isinstance(node, dict) and key in node:
+                found.append((node[key], f"{here}.{key}"))
+            else:
+                wanted = f"an object with key '{key}'" if key else "an array" if index == "*" else f"an array with index {index}"
+                problem = problem or f"expected {wanted} at {here}, received {_describe(node)}"
+        if problem and not found:
+            raise _Mismatch(problem)
+        nodes = found  # items of a [*] list without the next key are skipped, as long as one has it
+    return ([node for node, _ in nodes], path) if "[*]" in path else nodes[0]
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _output(body: Any, path: str) -> str:
@@ -140,15 +154,17 @@ def _output(body: Any, path: str) -> str:
             raise _Mismatch(f"expected a value at {here}, received null")
     except _Mismatch as exc:
         raise _Mismatch(f"response.output path '{path}': {exc}") from None
-    return value.strip() if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return "\n".join(_text(item) for item in value if item is not None) if "[*]" in path else _text(value)
 
 
-def _array(body: Any, path: str | None, label: str) -> list[Any] | None:
+def _array(body: Any, path: str | None, label: str, missing: dict[str, str] | None = None) -> list[Any] | None:
     if path is None:
         return None
     try:
         value, here = _walk(body, path)
-    except _Mismatch:
+    except _Mismatch as exc:
+        if missing is not None:
+            missing[label] = f"response.{label} path '{path}': {exc}"
         return None
     if value is not None and not isinstance(value, list):
         raise _Mismatch(f"response.{label} path '{path}': expected an array at {here}, received {_describe(value)}")
@@ -172,7 +188,7 @@ class HttpTargetClient(BaseLLMClient):
     http: HttpTarget
     timeout_seconds: float
     key_source: str
-    settings: Settings
+    values: dict[str, Any]
     auth_headers: dict[str, str] = field(repr=False)
     secrets: list[str] = field(repr=False)
     verify: ssl.SSLContext | bool = field(repr=False)
@@ -197,7 +213,7 @@ class HttpTargetClient(BaseLLMClient):
 
     def generate_with_metadata(self, prompt: str, seed: int | None = None) -> LLMGeneration:
         url, timeout = self.http.url, self.timeout_seconds
-        body = _render(self.http.body, {**self.settings, "prompt": prompt, "seed": seed})
+        body = _render(self.http.body, {"session_id": str(uuid4()), **self.values, "prompt": prompt, "seed": seed})
         headers = {**self.http.headers, **self.auth_headers}
         try:
             with httpx.Client(timeout=timeout, verify=self.verify) as client:
@@ -239,10 +255,10 @@ class HttpTargetClient(BaseLLMClient):
             content_type = self._scrub(response.headers.get("content-type", "none"))[:100]
             raise fail(LLMRequestError, f"expected a JSON body, received Content-Type {content_type}") from None
         try:
-            answer = _output(document, self.http.response.output)
-            contexts = _array(document, self.http.response.contexts, "contexts")
-            tool_calls = _array(document, self.http.response.tool_calls, "tool_calls")
+            answer, missing = _output(document, self.http.response.output), {}
+            contexts = _array(document, self.http.response.contexts, "contexts", missing)
+            tool_calls = _array(document, self.http.response.tool_calls, "tool_calls", missing)
         except _Mismatch as exc:
             raise fail(LLMRequestError, str(exc)) from None
-        return LLMGeneration(text=answer, metadata={"status_code": status, "tries": tries},
+        return LLMGeneration(text=answer, metadata={"status_code": status, "tries": tries, **({"missing": missing} if missing else {})},
                              raw=text, contexts=contexts, tool_calls=tool_calls)

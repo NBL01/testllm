@@ -157,6 +157,16 @@ def attach_target_results(results: list[TestResult]) -> None:
         result.target_result_json = stored[result.test_case_id, result.attempt_index]
 
 
+def fetch_sources(run_id: str) -> list[tuple[str, Any]]:
+    """Case id and the sources in the reply of every attempt; None when the reply listed none."""
+    conn = get_connection()
+    try:
+        rows = conn.execute("SELECT test_case_id, json_extract(target_result_json, '$.contexts') FROM test_results WHERE run_id = ?", [run_id]).fetchall()
+    finally:
+        conn.close()
+    return [(case_id, json.loads(sources) if sources else None) for case_id, sources in rows]
+
+
 def insert_batch_results(results: list[TestResult], *, finalize: bool = True) -> int:
     if not results:
         return 0

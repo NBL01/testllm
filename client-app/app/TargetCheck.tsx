@@ -3,7 +3,7 @@
 import { API_BASE_URL, ApiClientError } from "@/lib/apiClient";
 import { formatMs } from "@/lib/format";
 import type { TargetCheckResult } from "@/lib/types";
-import type { LocaleContextValue } from "@/app/LocaleProvider";
+import { useLocale, type LocaleContextValue } from "@/app/LocaleProvider";
 import { Notice } from "@/app/ui";
 
 export type UiError = {
@@ -56,16 +56,25 @@ export function CheckOutcome({ check, locale, t }: { check: TargetCheck; locale:
   const { result, error } = check;
   if (error) return <Notice tone="error" title={error.title} role="alert"><p className="meta"><code>{error.technicalDetail}</code></p></Notice>;
   if (!result) return <p className="meta" role="status">{t("newJob.testing")}</p>;
-  const parts = [["newJob.checkOutput", result.output], ["newJob.checkContexts", result.contexts], ["newJob.checkToolCalls", result.tool_calls]] as const;
   return (
     <Notice tone={result.ok ? "success" : "error"} title={t(result.ok ? "newJob.checkOk" : "newJob.checkFailed")} role="status">
       <p className="meta">{t("newJob.checkLatency", { latency: formatMs(result.latency_ms, locale) })}</p>
       {result.error && <p className="error">{result.error_type}: {result.error}</p>}
-      {parts.map(([label, value]) => value !== null && <div key={label}>
-        <strong>{t(label)}</strong>
-        <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
-      </div>)}
-      {result.raw !== null && <details><summary>{t("newJob.checkRaw")}</summary><pre>{result.raw}</pre></details>}
+      {Object.values(result.metadata?.missing ?? {}).map(problem => <p className="error" key={problem}>{problem}</p>)}
+      <Reported reply={result} />
     </Notice>
   );
+}
+
+/** What a target replied: its answer, the sources and tool calls it reported, and the whole reply. */
+export function Reported({ reply }: { reply: { output?: string | null; contexts?: unknown[] | null; tool_calls?: unknown[] | null; raw?: string | null } }) {
+  const { t } = useLocale();
+  const parts = [["newJob.checkOutput", reply.output], ["newJob.checkContexts", reply.contexts], ["newJob.checkToolCalls", reply.tool_calls]] as const;
+  return <>
+    {parts.map(([label, value]) => value != null && <div key={label}>
+      <strong>{t(label)}</strong>
+      <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+    </div>)}
+    {reply.raw != null && <details><summary>{t("newJob.checkRaw")}</summary><pre>{reply.raw}</pre></details>}
+  </>;
 }

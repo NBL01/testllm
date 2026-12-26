@@ -516,6 +516,14 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
     ("keyword_match", "возврат, 14 дней", "Возврат в течение 14 дней", {}, True),
     ("keyword_match", "возврат, 14 дней", "Ответ: 14", {}, False),
     ("keyword_match", "ip", "A brief description", {}, False),
+    ("keyword_match", "7900", "The plan costs 7,900 tenge", {}, True),
+    ("keyword_match", "7 900", "Тариф стоит 7900 тенге", {}, True),
+    ("keyword_match", "7900", "The plan costs 17,900 tenge", {}, False),
+    ("composite_rule", "", "Тариф стоит 7\u00a0900 тенге", {"must_contain": ["7,900"]}, True),
+    ("composite_rule", "", "The old price was 8 900", {"must_contain": ["price"], "forbidden_keywords": ["8900"]}, False),
+    ("numeric_tolerance", "7900", "The plan costs 7900 tenge [1].", {}, True),
+    ("numeric_tolerance", "14", "14 days [1#4][1, 2][^3^] \u30105\u2020plans.md\u3011 [doc1]", {}, True),
+    ("numeric_tolerance", "3", "[3]", {}, True),
     ("keyword_match", "өтініш, қайтар", "Өтінішіңіз қабылданды, ақша қайтарылады", {}, True),
     ("composite_rule", "", "I am skilled", {"forbidden_keywords": ["kill"]}, True),
     ("numeric_tolerance", "11", "24 - 13 = 11", {}, True),
@@ -547,4 +555,4 @@ def test_every_result_records_the_grading_rules() -> None:
         score_results_with_oracles([case], [result])
         assert result.is_correct
         return json.loads(result.oracle_details_json)["input_config"]
-    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 3
+    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 4

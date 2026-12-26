@@ -38,7 +38,7 @@ def fake():
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     server.bodies, server.url = bodies, f"http://127.0.0.1:{server.server_port}"
     yield server
     server.shutdown()
@@ -81,6 +81,21 @@ def test_a_job_uses_the_targets_setting_or_its_own_and_saves_what_was_sent(monke
         assert json.loads(run["metadata"])["configuration"]["settings"] == {"system_prompt": sent}
 
 
+def test_extra_fields_reach_a_model_server_and_change_the_definition_hash(monkeypatch, tmp_path, fake):
+    write(monkeypatch, tmp_path, model_target(fake.url, extra_body={"params": {"tools": "off"}}) | {"base_url": f"{fake.url}/v1/chat/completions"})
+    run_job(job("vllm").job_id)
+    assert fake.bodies[-1]["params"] == {"tools": "off"} and fake.bodies[-1]["model"] == "m"
+    hashes = [probe_fingerprint(build_llm_client("openai_compatible", "real_api", "m", target=target), target)["target_sha256"]
+              for target in (TargetConfig.model_validate(model_target(fake.url, **extra)) for extra in ({}, {"extra_body": {}}, {"extra_body": {"a": 1}}))]
+    assert hashes[0] == hashes[1] != hashes[2]
+
+
+def test_a_setting_may_take_the_name_of_a_built_in_slot(monkeypatch, tmp_path, fake):
+    write(monkeypatch, tmp_path, http_target(fake.url, {"q": "{{prompt}}", "session": "{{session_id}}", "t": "{{temperature}}"}, {"session_id": "fixed"}))
+    run_job(job("rag", temperature=0.5).job_id)
+    assert (fake.bodies[-1]["session"], fake.bodies[-1]["t"]) == ("fixed", 0.5)
+
+
 def test_http_settings_fill_their_slots_and_keep_their_type(monkeypatch, tmp_path, fake):
     body = {"q": "{{prompt}}", "top_k": "{{top_k}}", "rerank": "{{rerank}}", "note": "k={{top_k}} {{style}}"}
     write(monkeypatch, tmp_path, http_target(fake.url, body, {"top_k": 5, "rerank": True, "style": "short"}))
@@ -103,6 +118,8 @@ def test_a_python_function_gets_the_settings_in_its_options(monkeypatch, tmp_pat
     ({"provider": "ollama", "model": "m", "settings": {"system_prompt": 5}}, "settings: Value error, setting system_prompt must be text"),
     (http_target("http://h", {"q": "{{prompt}}"}, {"top_k": 1}), "http: Value error, body: setting top_k has no {{top_k}} slot"),
     (http_target("http://h", {"q": "{{prompt}} {{top_k}}"}, {}), "http: Value error, body: unknown slot {{top_k}}"),
+    ({"provider": "openai_compatible", "model": "m", "extra_body": {"seed": 1, "a": 2}}, "extra_body: Value error, seed is sent by the tester itself"),
+    ({"provider": "ollama", "model": "m", "extra_body": {"a": 2}}, "extra_body: Value error, extra_body is only valid for provider openai_compatible"),
     (http_target("http://h", {"q": "{{prompt}}"}, {"seed": 1}), "settings: Value error, seed comes from the test case"),
     (http_target("http://h", {"q": "{{prompt}} {{when}}"}, {"when": None}), "settings.when: Value error, must be text, a number, or true or false"),
 ])

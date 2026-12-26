@@ -67,10 +67,10 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
   return <>
     <VerdictBanner tone={verdict?.tone ?? "neutral"} title={t(failedDecide ? "compare.verdict.failedCalls" : verdict?.key ?? "compare.results")}>
       {paired && <p>
-        {t("compare.pairedDifference", {
+        {t(paired.bound_only ? "compare.pairedBound" : "compare.pairedDifference", {
           diff: signedPercent(paired.mean, locale),
           low: signedPercent(paired.ci_low, locale),
-          high: signedPercent(paired.ci_high, locale)
+          high: paired.bound_only ? formatPercent(paired.ci_high, 1, locale) : signedPercent(paired.ci_high, locale)
         })}{" "}
         {test?.verdict === "within_noise" && t("compare.ruledOut", { effect: formatPercent(paired.min_effect, 0, locale) })}
         {test?.verdict === "inconclusive" && !failedDecide && paired.cases_needed > paired.cases && t("compare.casesNeeded", {
@@ -112,7 +112,7 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
   </>;
 }
 
-function Changed({ differences }: { differences: RunComparison["differences"] }) {
+function Changed({ differences, sources }: { differences: RunComparison["differences"]; sources: RunComparison["sources_changed"] }) {
   const { t } = useLocale();
   const settingLabel = useSettingLabel();
   return <div>
@@ -126,7 +126,8 @@ function Changed({ differences }: { differences: RunComparison["differences"] })
           <td><SettingText value={cut(baseline)} /></td><td><SettingText value={cut(candidate)} /></td>
         </tr>;
       })}</tbody>
-    </table></div> : <p className="meta">{t("compare.changedNothing")}</p>}
+    </table></div> : !sources?.cases && <p className="meta">{t("compare.changedNothing")}</p>}
+    {!!sources?.cases && <p>{t("compare.changedSources", { cases: sources.cases, of: sources.of })}</p>}
   </div>;
 }
 
@@ -168,14 +169,18 @@ async function loadComparison(baseline: EvaluationJob, candidate: EvaluationJob)
   }
 }
 
-function CaseList({ title, items, empty }: { title: string; items: CaseChange[]; empty: string }) {
+function CaseList({ title, items, empty, runs }: { title: string; items: CaseChange[]; empty: string; runs: [EvaluationJob, EvaluationJob] }) {
+  const { t } = useLocale();
+  const answers = (job: EvaluationJob, item: CaseChange, passed: number, label: string) =>
+    <Link href={`${jobHref(job.job_id)}&case=${encodeURIComponent(item.test_case_id)}`} title={t("compare.openAnswers", { run: label })}
+      aria-label={`${passed}/${item.attempts}. ${t("compare.openAnswers", { run: label })}`}>{passed}/{item.attempts}</Link>;
   return (
     <div>
       <h3 className="section-title">{title} ({items.length})</h3>
       {items.length ? <ul className="case-list">{items.map(item => (
         <li key={item.test_case_id}>
           <strong>{item.test_case_id}</strong> <span className="meta">{item.category}</span>
-          <span className="case-move">{item.baseline_passed}/{item.attempts} → {item.candidate_passed}/{item.attempts}</span>
+          <span className="case-move">{answers(runs[0], item, item.baseline_passed, t("compare.baseline"))} → {answers(runs[1], item, item.candidate_passed, t("compare.candidate"))}</span>
         </li>
       ))}</ul> : <p className="meta">{empty}</p>}
     </div>
@@ -327,7 +332,7 @@ function Compare() {
         </div>}
         {result && <>
           <Answer result={result} baseline={baseline!} candidate={candidate!} />
-          <Changed differences={result.differences} />
+          <Changed differences={result.differences} sources={result.sources_changed} />
           <div>
           <h3 className="section-title">{t("compare.allMetrics")} <span className="meta">{t("compare.comparable")}</span></h3>
           <div className="table-wrap">
@@ -379,8 +384,8 @@ function Compare() {
           </div>}
 
           <div className="split">
-            <CaseList title={t("compare.regressions")} items={result.case_changes.regressions} empty={t("compare.regressionsEmpty")} />
-            <CaseList title={t("compare.improvements")} items={result.case_changes.improvements} empty={t("compare.improvementsEmpty")} />
+            <CaseList title={t("compare.regressions")} items={result.case_changes.regressions} runs={[baseline!, candidate!]} empty={t("compare.regressionsEmpty")} />
+            <CaseList title={t("compare.improvements")} items={result.case_changes.improvements} runs={[baseline!, candidate!]} empty={t("compare.improvementsEmpty")} />
           </div>
         </>}
       </section>}

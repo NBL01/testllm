@@ -12,7 +12,7 @@ from llm_reliability_analytics.analytics.comparison import compare_runs, eligibi
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport, compute_reliability_report
 from llm_reliability_analytics.models.domain import TestResult
 from llm_reliability_analytics.storage.db import get_db_path
-from llm_reliability_analytics.workflow.evaluation_jobs import EvaluationJobNotFoundError, get_run_evidence
+from llm_reliability_analytics.workflow.evaluation_jobs import EvaluationJobNotFoundError, compare_run_sources, get_run_evidence
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
@@ -59,4 +59,5 @@ def metrics_compare(request: MetricsRequest) -> dict[str, Any]:
     reports = [_report_for(run_id, runs, results) for run_id in request.run_ids]
     comparison = compare_runs(results[request.run_ids[0]], results[request.run_ids[1]], request.min_effect)
     return {"eligibility": verdict, "baseline_report": reports[0], "candidate_report": reports[1],
-            "differences": run_differences(runs[request.run_ids[0]], runs[request.run_ids[1]]), **comparison}
+            "differences": run_differences(runs[request.run_ids[0]], runs[request.run_ids[1]]),
+            "sources_changed": compare_run_sources(*request.run_ids), **comparison}

@@ -17,6 +17,7 @@ from typing import Any, Literal, cast
 import duckdb
 from pydantic import BaseModel
 
+from llm_reliability_analytics.analytics.comparison import sources_changed
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
@@ -33,7 +34,7 @@ from llm_reliability_analytics.runner.test_runner import cut_raw
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.reporting.markdown import append_job_context, render_markdown_report
 from llm_reliability_analytics.reporting.csv_export import export_failed_cases_csv
-from llm_reliability_analytics.storage.duckdb_store import create_test_run, fetch_results_for_run, fetch_run_row
+from llm_reliability_analytics.storage.duckdb_store import create_test_run, fetch_results_for_run, fetch_run_row, fetch_sources
 from llm_reliability_analytics.storage.evaluation_job_repository import (
     EvaluationJob,
     EvaluationJobCreate,
@@ -590,6 +591,10 @@ def get_run_evidence(run_id: str) -> tuple[dict[str, Any], list[TestResult]]:
     if run is None:
         raise EvaluationJobNotFoundError(f"Run not found: {run_id}")
     return run, fetch_results_for_run(run_id)
+
+
+def compare_run_sources(baseline_run_id: str, candidate_run_id: str) -> dict[str, int] | None:
+    return sources_changed(fetch_sources(baseline_run_id), fetch_sources(candidate_run_id))
 
 
 def _execution_target(provider: str) -> tuple[str, Literal["mock", "real_local", "real_api"]]:

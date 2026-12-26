@@ -77,7 +77,8 @@ def test_a_job_runs_the_function_and_stores_what_it_returned(config):
     assert (rows[0].actual_answer, stored["contexts"], stored["tool_calls"]) == ("4", ["doc"], [{"name": "search"}])
     calls = sys.modules[config.module].calls
     assert [call["seed"] for call in calls] == [7, 8, 7, 8]
-    assert calls[0].keys() == {"model", "temperature", "max_tokens", "top_p", "timeout", "seed", "settings"}
+    assert calls[0].keys() == {"model", "temperature", "max_tokens", "top_p", "timeout", "seed", "settings", "session_id"}
+    assert len({call["session_id"] for call in calls}) == 4
 
 
 def test_plain_text_and_falsy_outputs_are_kept(config):

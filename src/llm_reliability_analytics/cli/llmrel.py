@@ -77,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _select(items: list[Any], wanted: str | None, kind: str) -> Any:
+    if not items:
+        raise _Exit(EXIT_USAGE, f"the config lists no {kind}s; add one under {kind}s:")
     if wanted is None and len(items) == 1:
         return items[0]
     for item in items:
@@ -125,7 +127,9 @@ def _baseline_gate(comparison: dict[str, Any], fail_on_inconclusive: bool) -> di
         verdict = "regressed"  # a server that stops answering must not pass the gate
     text = f"{verdict}: {sig['regressed_cases']} cases worse, {sig['improved_cases']} better, sign test p={sig['p_value']}"
     if paired:
-        text += f", mean difference {paired['mean']:+.3f} (95% CI {paired['ci_low']:+.3f} to {paired['ci_high']:+.3f})"
+        interval = (f"at most {paired['ci_high']:.3f} in either direction, 95%" if paired["bound_only"]
+                    else f"95% CI {paired['ci_low']:+.3f} to {paired['ci_high']:+.3f}")
+        text += f", mean difference {paired['mean']:+.3f} ({interval})"
     if failed:
         text += (f"; {failed['cases']} cases had failed calls (baseline {failed['baseline']}, candidate {failed['candidate']}): "
                  f"{failed['verdict_counted']} with these cases, {failed['verdict_left_out']} without them")

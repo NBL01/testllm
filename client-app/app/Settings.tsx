@@ -1,6 +1,6 @@
 "use client";
 
-import type { SettingValue, SettingValues } from "@/lib/types";
+import type { JobTarget, SettingValue, SettingValues } from "@/lib/types";
 import { useLocale } from "@/app/LocaleProvider";
 
 export function useSettingLabel() {
@@ -34,4 +34,12 @@ export function SettingText({ value }: { value: unknown }) {
   const text = String(value);
   if (text.length <= 60 && !text.includes("\n")) return <code>{text}</code>;
   return <details className="notes"><summary>{text.slice(0, 60).split("\n")[0]} …</summary><pre>{text}</pre></details>;
+}
+
+/** Names the generation settings of a job that this target never receives. */
+export function NotSent({ target }: { target?: JobTarget }) {
+  const { t } = useLocale();
+  const names = [target?.not_sent?.includes("temperature") && t("newJob.temperature"),
+    target?.not_sent?.includes("max_output_tokens") && t("newJob.maxOutputTokens")].filter(Boolean);
+  return names.length ? <p className="meta">{t("newJob.notSent", { names: names.join(", ") })}</p> : null;
 }

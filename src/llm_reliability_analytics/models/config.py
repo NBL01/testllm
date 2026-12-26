@@ -35,11 +35,13 @@ Settings = dict[Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")],
 SYSTEM_PROMPT = "system_prompt"
 MODEL_SERVERS = {"ollama", "local", "openai_compatible"}
 CASE_SLOTS = {"prompt", "seed"}
+RUN_SLOTS = {"session_id", "temperature", "max_tokens"}  # filled by the tester unless a setting has the same name
+CHAT_FIELDS = {"model", "messages", "temperature", "max_tokens", "stream", "seed", "top_p"}
 
 DEFAULT_MAX_TOKENS = 512
 DEFAULT_TIMEOUT_SECONDS = 120.0
 
-_PATH = re.compile(r"^\$$|^(?:\$\.)?(?:[^.\[\]$\s]+|\[\d+\])(?:\.[^.\[\]$\s]+|\[\d+\])*$")
+_PATH = re.compile(r"^\$$|^(?:\$\.)?(?:[^.\[\]$\s]+|\[(?:\d+|\*)\])(?:\.[^.\[\]$\s]+|\[(?:\d+|\*)\])*$")
 _CREDENTIAL_HEADER = re.compile(r"authorization|cookie|api[-_]?key|token|secret|password", re.IGNORECASE)
 _SLOT = re.compile(r"\{\{(.*?)\}\}")
 
@@ -51,6 +53,8 @@ class _Section(BaseModel):
 def _plain_http_url(value: str | None) -> str | None:
     if not isinstance(value, str):
         return value
+    if "{{" in value:
+        raise ValueError("must be a fixed address; slots work only in http.body")
     if any(ch in "?#" or ch <= " " or ch == "\x7f" for ch in value):
         raise ValueError("must be a plain URL without query, fragment or whitespace")
     try:
@@ -90,8 +94,16 @@ class HttpResponse(_Section):
     @classmethod
     def _path(cls, value: str | None) -> str | None:
         if value is not None and not _PATH.match(value):
-            raise ValueError("must be a path of dotted keys and [index] steps, for example data.items[0].text")
+            raise ValueError("must be a path of dotted keys, [index] and [*] for every item, for example data.items[0].text or messages[*].text")
         return value
+
+
+def _json_only(value: dict[str, Any]) -> dict[str, Any]:
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError):
+        raise ValueError("must hold only JSON values (quote dates and special numbers)") from None
+    return value
 
 
 def _strings(node: Any) -> list[str]:
@@ -138,10 +150,7 @@ class HttpTarget(_Section):
     @field_validator("body")
     @classmethod
     def _body(cls, value: dict[str, Any]) -> dict[str, Any]:
-        try:
-            json.dumps(value, allow_nan=False)
-        except (TypeError, ValueError):
-            raise ValueError("must hold only JSON values (quote dates and special numbers)") from None
+        _json_only(value)
         if "prompt" not in _slots(value):
             raise ValueError("must contain a {{prompt}} slot in a string value")
         return value
@@ -177,6 +186,8 @@ class TargetConfig(_Section):
     model_version: str = ""
     base_url: str | None = None
     api_key_env: EnvName | None = None
+    extra_body: dict[str, Any] | None = Field(
+        default=None, description="More fields for the request to an openai_compatible server, for example chat_template_kwargs or params.")
     settings: Settings = Field(
         default_factory=dict, description="Values a job may change, with their defaults. They are saved with every job, so never put a key here. "
         "Model servers take system_prompt; http fills {{name}} slots in the body; a python function gets options['settings'].")
@@ -188,12 +199,24 @@ class TargetConfig(_Section):
         default=None, gt=0, le=60,
         description="Seconds to wait after each answer for your system's OpenTelemetry export, sent to <tester>/telemetry/<target id>/v1/traces.")
 
-    @field_validator("base_url", "api_key_env")
+    @field_validator("base_url", "api_key_env", "extra_body")
     @classmethod
-    def _endpoint_only_for_openai_compatible(cls, value: str | None, info: ValidationInfo) -> str | None:
+    def _endpoint_only_for_openai_compatible(cls, value: Any, info: ValidationInfo) -> Any:
         if value is not None and info.data.get("provider", "openai_compatible") != "openai_compatible":
             raise ValueError(f"{info.field_name} is only valid for provider openai_compatible")
         return value
+
+    @field_validator("extra_body")
+    @classmethod
+    def _extra_fields(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if taken := CHAT_FIELDS & (value or {}).keys():
+            raise ValueError(f"{', '.join(sorted(taken))} is sent by the tester itself")
+        return value and _json_only(value)
+
+    @field_validator("base_url")
+    @classmethod
+    def _base_only(cls, value: str | None) -> str | None:
+        return value and re.sub(r"/chat/completions/?$", "", value)  # the client adds it
 
     @field_validator("settings")
     @classmethod
@@ -229,14 +252,22 @@ class TargetConfig(_Section):
             raise ValueError(f"{block} is only valid for provider {block}")
         if isinstance(value, HttpTarget) and "settings" in info.data:
             slots, declared = value.setting_slots(), info.data["settings"].keys()
-            if unknown := slots - declared:
-                raise ValueError(f"body: unknown slot {{{{{min(unknown)}}}}}; besides {{{{prompt}}}} and {{{{seed}}}} a slot needs a default under settings")
+            if unknown := slots - declared - RUN_SLOTS:
+                raise ValueError(f"body: unknown slot {{{{{min(unknown)}}}}}; it needs a default under settings. Built in: "
+                                 + ", ".join(f"{{{{{name}}}}}" for name in sorted(CASE_SLOTS | RUN_SLOTS)))
             if unused := declared - slots:
                 raise ValueError(f"body: setting {min(unused)} has no {{{{{min(unused)}}}}} slot, so it would change nothing")
         return value
 
     def accepted_settings(self) -> Settings:
         return accepted_settings(self.provider, self.settings)
+
+    def not_sent(self) -> list[str]:
+        """Generation settings of a job that never reach this target."""
+        if self.http is None:
+            return []
+        filled = self.http.setting_slots() - self.settings.keys()
+        return [name for name, slot in (("temperature", "temperature"), ("max_output_tokens", "max_tokens")) if slot not in filled]
 
 
 def accepted_settings(provider: str, declared: Settings | None = None) -> Settings:
@@ -284,7 +315,7 @@ class RunConfig(_Section):
     version: Literal[1]
     targets: list[TargetConfig] = Field(min_length=1)
     defaults: Defaults = Field(default_factory=Defaults)
-    datasets: list[DatasetConfig] = Field(min_length=1)
+    datasets: list[DatasetConfig] = Field(default_factory=list, description="Files for `llmrel run`; test sets kept in the app need no entry.")
 
     @field_validator("targets", "datasets")
     @classmethod

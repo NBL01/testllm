@@ -68,9 +68,20 @@ class Recording:
         if problem:
             return
         if generation.tool_calls is None:
-            generation.tool_calls = [call for _, call in sorted(self.executed, key=lambda step: step[0])]
+            asked = [] if self.problem else list(self.tool_calls)
+            generation.tool_calls = [_with_arguments(call, asked) for _, call in sorted(self.executed, key=lambda step: step[0])]
         if generation.contexts is None:
             generation.contexts = self.sources
+
+
+def _with_arguments(call: dict[str, Any], asked: list[dict[str, Any]]) -> dict[str, Any]:
+    """Some telemetry names the tool that ran without its arguments; the model's request for it has them."""
+    if "args" in call:
+        return call
+    request = next((item for item in asked if item["name"] == call["name"]), None)
+    if request is not None:
+        asked.remove(request)
+    return {**call, "args": request["args"] if request else {}}
 
 
 class Recorder:

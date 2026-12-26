@@ -118,7 +118,7 @@ def answer(prompt, options):
 def system(tmp_path, monkeypatch):
     """A client's agent whose only change is the address of its model."""
     model = ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
-    threading.Thread(target=model.serve_forever, daemon=True).start()
+    threading.Thread(target=model.serve_forever, args=(0.02,), daemon=True).start()
     monkeypatch.setattr(FakeModel, "seen", [])
     monkeypatch.setattr(recorder_module, "_recorders", {})
     with ThreadingHTTPServer(("127.0.0.1", 0), FakeModel) as unused:

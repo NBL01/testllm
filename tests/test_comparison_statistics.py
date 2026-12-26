@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report, wilson_interval
-from llm_reliability_analytics.analytics.comparison import compare_runs, sign_test_exact
+from llm_reliability_analytics.analytics.comparison import compare_runs, sign_test_exact, sources_changed
 from llm_reliability_analytics.api.internal import router
 from llm_reliability_analytics.models.domain import TestResult as Result
 from llm_reliability_analytics.storage.duckdb_store import create_test_run, insert_batch_results
@@ -113,7 +113,7 @@ def compare_client(monkeypatch, tmp_path):
         yield client
 
 
-def _persist_run(run_id: str, outcomes: list[bool], model: str) -> None:
+def _persist_run(run_id: str, outcomes: list[bool], model: str, reply: dict | None = None) -> None:
     metadata = {
         "dataset_sha256": "a" * 64,
         "configuration": {"oracle_profile": "default", "timeout_seconds": 30, "seed": 42},
@@ -144,6 +144,7 @@ def _persist_run(run_id: str, outcomes: list[bool], model: str) -> None:
             latency_source="mock_simulated",
             error_type=None if ok else "wrong_answer",
             oracle_details_json=json.dumps({"input_config": {}}),
+            target_result_json=json.dumps(reply) if reply else None,
         )
         for idx, ok in enumerate(outcomes)
     ]
@@ -255,6 +256,7 @@ def test_few_changed_cases_use_the_exact_bound() -> None:
     assert (unchanged["ci_low"], unchanged["ci_high"], unchanged["mde"], unchanged["cases_needed"]) == (-0.096, 0.096, 0.2, 29)
     changed = _paired([1] * 30, [0] + [1] * 29, 1)["paired_difference"]
     assert (changed["ci_high"], changed["cases_needed"]) == (0.149, 46)
+    assert unchanged["bound_only"] and not _paired([1] * 40 + [0] * 20, [1] * 60, 1)["paired_difference"]["bound_only"]
 
 
 @pytest.mark.parametrize(
@@ -294,6 +296,22 @@ def test_failed_calls_that_do_not_decide_leave_the_verdict() -> None:
     assert outcome["statistical_significance"]["verdict"] == "regressed"
     assert outcome["failed_calls"]["verdict_left_out"] == "regressed"
     assert compare_runs(_repeats([1] * 60, 1), _repeats([1] * 60, 1))["failed_calls"] is None
+
+
+def test_other_sources_are_counted_per_case_and_ids_scores_and_dates_are_not_a_change(compare_client) -> None:
+    def source(text: str, score: float, **extra) -> dict:
+        return {"id": f"chunk-{score}", "score": score, "title": "plans.md", "text": text, "publishedAt": f"day {score}", **extra}
+    before = [("a", [source("7 900 tenge", 0.7)]), ("b", [source("Refunds: 14 days", 0.5)]), ("c", None), ("d", [])]
+    after = [("a", [source("8 900 tenge", 0.7)]), ("b", [source("Refunds: 14 days", 0.4)]), ("c", [source("new", 1)]), ("d", [])]
+    assert sources_changed(before, after) == {"cases": 1, "of": 3}
+    assert sources_changed(before, [("c", None)]) is None
+
+    for run_id, text in (("old-docs", "7 900"), ("same-docs", "7 900"), ("new-docs", "8 900")):
+        _persist_run(run_id, [True, True], "m", {"contexts": [{"text": text}]})
+    _persist_run("no-docs", [True, True], "m")
+    def changed(other: str):
+        return compare_client.post("/internal/metrics/compare", json={"run_ids": ["old-docs", other]}).json()["sources_changed"]
+    assert (changed("new-docs"), changed("same-docs"), changed("no-docs")) == ({"cases": 2, "of": 2}, {"cases": 0, "of": 2}, None)
 
 
 def test_compare_api_rejects_invalid_min_effect(compare_client) -> None:

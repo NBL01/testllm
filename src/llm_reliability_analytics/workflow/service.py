@@ -262,7 +262,7 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             metadata.setdefault("forbidden_keywords", [])
             metadata.setdefault("regex_constraints", [])
         # Provenance: raise when a grader changes what passes, so runs graded differently never compare as equal.
-        metadata["grading_rules"] = 3
+        metadata["grading_rules"] = 4
         if metadata.keys() & set(STEP_RULES):
             metadata["step_rules"] = 1
 

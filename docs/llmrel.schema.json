@@ -405,6 +405,20 @@
           "default": null,
           "title": "Api Key Env"
         },
+        "extra_body": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "More fields for the request to an openai_compatible server, for example chat_template_kwargs or params.",
+          "title": "Extra Body"
+        },
         "settings": {
           "description": "Values a job may change, with their defaults. They are saved with every job, so never put a key here. Model servers take system_prompt; http fills {{name}} slots in the body; a python function gets options['settings'].",
           "patternProperties": {
@@ -508,18 +522,17 @@
       "$ref": "#/$defs/Defaults"
     },
     "datasets": {
+      "description": "Files for `llmrel run`; test sets kept in the app need no entry.",
       "items": {
         "$ref": "#/$defs/DatasetConfig"
       },
-      "minItems": 1,
       "title": "Datasets",
       "type": "array"
     }
   },
   "required": [
     "version",
-    "targets",
-    "datasets"
+    "targets"
   ],
   "title": "RunConfig",
   "type": "object"

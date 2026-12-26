@@ -179,7 +179,7 @@ C: `http` target and the normalized result (done, b64156d). D: fingerprint and E
 - `provider: http` with a nested `http:` block (url, method, headers, JSON `body` template,
   `response` paths, `auth`, `ca_bundle`/`client_cert`/`client_key`, `validate_status`). Run mode
   is `real_api`, so it compares with other real runs. Every slot other than
-  `{{prompt}}` and `{{seed}}` is a setting with a default value (WS11); temperature, max tokens and `top_p` are recorded but not sent.
+  the built-in ones is a setting with a default value (WS11). Built in: `{{prompt}}`, `{{seed}}`, `{{session_id}}`, `{{temperature}}`, `{{max_tokens}}` (WS12).
 - `LLMGeneration` gains `raw`, `contexts`, `tool_calls`; a failing call attaches its generation
   to the error. No `models/target.py`. One nullable column, `test_results.target_result_json`
   (raw cut at 65,536 characters, contexts, tool calls, status code, tries), returned by the traces
@@ -660,6 +660,23 @@ several self-hosted services of different kinds, chosen because people use them 
   through promptfoo. Compared are what it takes to connect, and whether the verdicts match answers read by hand.
 - Every service also gets one deliberate change for the worse, which Compare has to find.
 - What fails is fixed at its cause. The fixes are then tried on services that were not part of the first round.
+
+**Round 1 (2026-12-25).** All three were connected through `llmrel.yaml` alone, without code.
+
+| Service | Verdicts that differ from a reading by hand | The change for the worse |
+| --- | --- | --- |
+| AnythingLLM 1.21 (documents) | 2 of 98 here, 2 of 98 in promptfoo | Wrong prices in the documents: found with 17 price questions, inconclusive with 16 mixed ones |
+| Open WebUI 0.14 (chat with documents) | 30 of 252 here (false failures, mostly source marks read as numbers), 19 of 252 in promptfoo (false passes) | Inconclusive with 18 mixed questions |
+| n8n 3.7 (agent with tools) | None of 76 differ between the two tools | Wrong prices: found with 16 price questions |
+
+What it showed, and what changed (`grading_rules` 4):
+
+- A system that remembers the conversation answered later questions from earlier ones: `{{session_id}}` is new for every attempt.
+- `[1]` after an answer was read as its number: source marks are skipped, and `7900` finds "7,900" and "7 900".
+- Compare said nothing had changed when the documents had: it now counts the cases whose replies show other sources, and otherwise says that it only sees the target, model and settings.
+- The temperature of a job never reached most systems, and nothing said so: `{{temperature}}` and `{{max_tokens}}` exist, and the page names what is not sent.
+- Smaller: `[*]` in response paths, `extra_body` for model servers, a header for the key and defaults for settings on the Connect page, links from Compare to the answers, sources and the raw reply on the job page, no `datasets` needed for the app.
+- A mixed set of 16 to 18 questions is too small to show a change that touches a few of them. The app says "inconclusive" and how many it needs; it does not guess.
 
 ## 4. Order of work
 

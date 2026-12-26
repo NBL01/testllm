@@ -84,6 +84,16 @@ def test_telemetry_fills_only_what_is_unknown_and_nothing_when_it_did_not_arrive
     assert applied(unreadable)[:2] == ([], None)  # the recorder still answers for the tools
 
 
+def test_a_tool_span_without_arguments_takes_them_from_the_recorded_request():
+    bare = {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "convert"}
+    assert steps(bare) == (1, [{"name": "convert"}], None)
+    first, second = {"name": "convert", "args": {"amount": 1}}, {"name": "convert", "args": {"amount": 2}}
+    for asked, expected in (([first, second], [first, second]), ([], [{"name": "convert", "args": {}}] * 2)):
+        recording, generation = Recording(tool_calls=list(asked), spans=2, executed=[(1, {"name": "convert"}), (2, {"name": "convert"})]), LLMGeneration(text="x")
+        recording.apply_telemetry(generation)
+        assert generation.tool_calls == expected and recording.tool_calls == asked
+
+
 def test_the_wait_ends_with_a_batch_sent_after_the_answer_and_is_not_counted_as_latency():
     recorder = Recorder()
     with recorder.attempt(1) as recording:

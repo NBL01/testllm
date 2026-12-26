@@ -52,7 +52,7 @@ class FakeOpenAI:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
 
 @pytest.fixture
@@ -158,8 +158,8 @@ def test_config_mode_requires_a_known_target_and_options_list_only_safe_fields(m
 
     options = client.get("/evaluation-jobs/options")
     assert options.json()["targets"] == [
-        {"id": "vllm", "provider": "openai_compatible", "model": "m", "model_version": "0.01", "settings": {"system_prompt": ""}},
-        {"id": "mock", "provider": "mock", "model": "mock-baseline", "model_version": "", "settings": {}}]
+        {"id": "vllm", "provider": "openai_compatible", "model": "m", "model_version": "0.01", "settings": {"system_prompt": ""}, "not_sent": []},
+        {"id": "mock", "provider": "mock", "model": "mock-baseline", "model_version": "", "settings": {}, "not_sent": []}]
     assert fake.url not in options.text and "VLLM_KEY" not in options.text and KEY not in options.text
 
 

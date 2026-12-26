@@ -85,7 +85,7 @@ class FakeTarget:
         if tls is not None:
             self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
         self.url = f"{'https' if tls else 'http'}://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def close(self) -> None:
         self.server.shutdown()
@@ -205,6 +205,21 @@ def test_the_prompt_arrives_verbatim_and_the_seed_only_where_the_template_has_a_
     assert fake.requests[1]["body"] == {"question": "p", "tag": "s=7"}
     assert fake.requests[2]["body"] == {"question": "p"}
     assert fake.requests[3]["body"] == {"question": "p", "seed": None}
+
+
+def test_every_attempt_gets_its_own_conversation_and_a_resend_keeps_it(monkeypatch, tmp_path, fake, sleeps):
+    setup(monkeypatch, tmp_path, fake.url, body={"question": "{{prompt}}", "session": "test-{{session_id}}"})
+    fake.replies = [(503, {})]
+    run_job(new_job().job_id)
+    sessions = [request["body"]["session"] for request in fake.requests]
+    assert sessions[0] == sessions[1] and len(set(sessions)) == 4  # 2 cases x 2 repeats, the first one sent twice
+
+
+def test_the_jobs_temperature_and_length_reach_only_a_body_that_asks_for_them(monkeypatch, tmp_path, fake):
+    setup(monkeypatch, tmp_path, fake.url, body={"question": "{{prompt}}", "options": {"temperature": "{{temperature}}", "max": "{{max_tokens}}"}})
+    assert TestClient(app).get("/evaluation-jobs/options").json()["targets"][0]["not_sent"] == []
+    run_job(new_job(limit=1, temperature=0.3, max_output_tokens=77).job_id)
+    assert fake.requests[0]["body"]["options"] == {"temperature": 0.3, "max": 77}
 
 
 def test_a_shape_mismatch_is_a_per_attempt_error_that_stores_the_body_and_completes_the_job(monkeypatch, tmp_path, fake):
@@ -360,7 +375,8 @@ def test_the_payload_cannot_redirect_the_call_and_provider_http_needs_a_config(m
 def test_options_list_the_target_by_safe_fields_only(monkeypatch, tmp_path, fake):
     setup(monkeypatch, tmp_path, fake.url)
     options = TestClient(app).get("/evaluation-jobs/options")
-    assert options.json()["targets"][0] == {"id": "rag", "provider": "http", "model": "support-rag", "model_version": "0.01", "settings": {}}
+    assert options.json()["targets"][0] == {"id": "rag", "provider": "http", "model": "support-rag", "model_version": "0.01", "settings": {},
+                                            "not_sent": ["temperature", "max_output_tokens"]}
     assert "http" not in options.json()["providers"]
     for hidden in (fake.url, "RAG_TOKEN", TOKEN, "X-Tenant", "/ask"):
         assert hidden not in options.text
@@ -425,7 +441,9 @@ def test_a_success_body_is_scrubbed_before_extraction(fake):
     ({"headers": {"X-Api-Key": "KEYVALUE"}}, "targets.0.http.headers", "looks like a credential", "KEYVALUE"),
     ({"headers": {"X-Note": "café"}}, "targets.0.http.headers", "printable ASCII", None),
     ({"body": {"question": "no slot"}}, "targets.0.http.body", "must contain a {{prompt}} slot", None),
-    ({"body": {"question": "{{prompt}} {{user}}"}}, "targets.0.http", "body: unknown slot {{user}}", None),
+    ({"body": {"question": "{{prompt}} {{user}}"}}, "targets.0.http", "body: unknown slot {{user}}; it needs a default under settings. "
+     "Built in: {{max_tokens}}, {{prompt}}, {{seed}}, {{session_id}}, {{temperature}}", None),
+    ({"url": "http://host/{{session_id}}/ask"}, "targets.0.http.url", "must be a fixed address; slots work only in http.body", None),
     ({"ca_bundle": "certs/ca.pem"}, "targets.0.http.ca_bundle", "must be an absolute path", None),
     ({"client_key": "/etc/client.key"}, "targets.0.http", "client_key needs client_cert", None),
     ({"auth": {"type": "bearer", "token_env": "T", "header": "X-A"}}, "targets.0.http.auth", "type bearer takes exactly: token_env", None),
@@ -480,6 +498,9 @@ def test_a_date_in_the_body_is_rejected_and_a_numeric_header_must_be_quoted(tmp_
     ("choices[0].message.content", {"choices": [{"message": {"content": "c"}}]}, "c"),
     ("[0].text", [{"text": "t"}], "t"),
     ("$", {"a": 1}, '{"a":1}'),
+    ("[*].text", [{"text": "Hello."}, {"image": "x.png"}, {"text": "Bye."}], "Hello.\nBye."),
+    ("messages[*].content[0]", {"messages": [{"content": ["a"]}, {"content": ["b"]}]}, "a\nb"),
+    ("[*].text", [], ""),
 ])
 def test_response_paths_resolve(fake, path, body, text):
     fake.default = (200, body)
@@ -493,6 +514,8 @@ def test_response_paths_resolve(fake, path, body, text):
     ("answer", {"answer": None}, "response.output path 'answer': expected a value at $.answer, received null"),
     ("a[0]", {"a": {"k": 1}}, "expected an array with index 0 at $.a, received an object with keys k"),
     ("answer", [], "expected an object with key 'answer' at $, received an array of 0 items"),
+    ("[*].text", [{"image": "x"}], "response.output path '[*].text': expected an object with key 'text' at $[0], received an object with keys image"),
+    ("a[*]", {"a": "x"}, "expected an array at $.a, received a string"),
 ])
 def test_response_path_mismatches_name_expected_and_received(fake, path, body, message):
     fake.default = (200, body)
@@ -511,8 +534,14 @@ def test_optional_paths_are_skipped_when_absent_and_a_non_array_is_a_mismatch(mo
     fake.default = (200, {"answer": "x"})
     generation = client_for(fake.url, response={"output": "answer", "contexts": "chunks", "tool_calls": "a.b"}).generate_with_metadata("p")
     assert (generation.contexts, generation.tool_calls) == (None, None)
+    assert generation.metadata["missing"] == {
+        "contexts": "response.contexts path 'chunks': expected an object with key 'chunks' at $, received an object with keys answer",
+        "tool_calls": "response.tool_calls path 'a.b': expected an object with key 'a' at $, received an object with keys answer"}
     fake.default = (200, {"answer": "x", "chunks": None})
-    assert client_for(fake.url).generate_with_metadata("p").contexts is None
+    generation = client_for(fake.url).generate_with_metadata("p")
+    assert generation.contexts is None and "missing" not in generation.metadata
+    fake.default = (200, {"answer": "x", "steps": [{"docs": ["a"]}, {}, {"docs": ["b"]}]})
+    assert client_for(fake.url, response={"output": "answer", "contexts": "steps[*].docs[*]"}).generate_with_metadata("p").contexts == ["a", "b"]
     fake.default = (200, {"answer": "x", "chunks": "text"})
     with pytest.raises(LLMRequestError, match=r"response.contexts path 'chunks': expected an array at \$.chunks, received a string"):
         client_for(fake.url).generate_with_metadata("p")

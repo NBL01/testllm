@@ -35,6 +35,7 @@ test('configured targets drive the form, the job page and a comparable second ru
   await expect(page.getByText('mock / mock-baseline · target baseline')).toBeVisible();
 
   await page.getByText('Run it again with a change', { exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Target', exact: true })).toHaveValue('baseline');
   await page.getByRole('combobox', { name: 'Target', exact: true }).selectOption('noisy');
   await page.getByRole('button', { name: 'Create Comparable Draft' }).click();
   await expect(page).not.toHaveURL(new RegExp(`id=${firstId}$`));

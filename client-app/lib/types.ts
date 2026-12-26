@@ -21,7 +21,7 @@ export type TargetCheckResult = {
   contexts: unknown[] | null;
   tool_calls: unknown[] | null;
   raw: string | null;
-  metadata?: { recorder?: { model_calls: number; problem?: string }; telemetry?: { spans: number; problem?: string } };
+  metadata?: { recorder?: { model_calls: number; problem?: string }; telemetry?: { spans: number; problem?: string }; missing?: Record<string, string> };
 };
 
 export type Guide = {
@@ -226,6 +226,8 @@ export type TraceRecord = {
   error_type: string | null;
   explanation: string | null;
   created_at: string | null;
+  /** Only when asked for: what the target replied besides the answer. */
+  target_result?: { raw?: string; contexts?: unknown[]; tool_calls?: unknown[] } | null;
 };
 
 export type TracesResponse = {
@@ -267,6 +269,8 @@ export type JobTarget = {
   model_version: string;
   /** What a job on this target may change, with the defaults. */
   settings: SettingValues;
+  /** Generation settings of a job that this target never receives. */
+  not_sent?: string[];
 };
 
 export type JobOptionsResponse = {
@@ -324,6 +328,8 @@ export type PairedDifference = {
   mde: number;
   min_effect: number;
   cases_needed: number;
+  /** Too few cases changed for an interval; ci_high is the most the difference can be, either way. */
+  bound_only?: boolean;
 };
 
 export type RunComparison = {
@@ -332,6 +338,8 @@ export type RunComparison = {
   candidate_report: MetricsReport;
   /** What is recorded as different between the two tested systems. */
   differences: { name: string; baseline: unknown; candidate: unknown }[];
+  /** Cases whose replies list other sources or other source text; null when the replies list none. */
+  sources_changed?: { cases: number; of: number } | null;
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
   statistical_significance?: StatisticalSignificance;
   paired_difference?: PairedDifference | null;

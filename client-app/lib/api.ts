@@ -174,7 +174,7 @@ export function getJobFailedCases(
 
 export function getJobTraces(
   jobId: string,
-  options?: { limit?: number; offset?: number; onlyFailed?: boolean; testCaseId?: string }
+  options?: { limit?: number; offset?: number; onlyFailed?: boolean; testCaseId?: string; withReply?: boolean }
 ): Promise<TracesResponse> {
   const query = new URLSearchParams();
   query.set("limit", String(options?.limit ?? 50));
@@ -184,6 +184,7 @@ export function getJobTraces(
   if (normalizedTestCaseId) {
     query.set("test_case_id", normalizedTestCaseId);
   }
+  if (options?.withReply) query.set("include_target_result", "true");
   return requestJson<TracesResponse>(`/evaluation-jobs/${jobId}/traces?${query.toString()}`);
 }
 

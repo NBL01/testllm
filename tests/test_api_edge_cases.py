@@ -546,7 +546,7 @@ def test_job_cancel_lifecycle_edge_cases(monkeypatch, tmp_path) -> None:
     assert cancel1.json()["status"] == "canceled"
 
     # Second cancel is idempotent
-    cancel2 = client.post(f"/evaluation-jobs/{draft_id}/cancel", json={"reason": "second cancel"})
+    cancel2 = client.post(f"/evaluation-jobs/{draft_id}/cancel")  # the reason is optional
     assert cancel2.status_code == 200
     assert cancel2.json()["status"] == "canceled"
 

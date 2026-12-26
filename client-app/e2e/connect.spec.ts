@@ -12,7 +12,6 @@ function loadTargets(yaml: string) {
   const directory = mkdtempSync(path.join(tmpdir(), 'connect-e2e-'));
   try {
     writeFileSync(path.join(directory, 'llmrel.yaml'), yaml);
-    writeFileSync(path.join(directory, 'cases.jsonl'), '');
     writeFileSync(path.join(directory, 'my_adapter.py'), 'def answer(prompt):\n    return prompt\n');
     return JSON.parse(execFileSync(path.join(root, '.venv/bin/python'), ['-c',
       'import json,sys\nfrom llm_reliability_analytics.ingestion.config_loader import load_config\nprint(json.dumps([t.model_dump(mode="json") for t in load_config(sys.argv[1]).targets]))',
@@ -27,12 +26,16 @@ test('the connection page writes settings the server accepts for every kind of s
   const yaml = page.getByLabel('llmrel.yaml', { exact: true });
   await expect(yaml).toHaveCount(0);
   await page.getByLabel(/^Address/).fill('http://127.0.0.1:9000/ask');
-  await page.getByLabel(/^Request/).fill('{"q": "{{prompt}}", "note": "it\'s: #1"}');
+  await page.getByLabel(/^Request/).fill('{"q": "{{prompt}}", "note": "it\'s: #1", "session": "{{session_id}}", "top_k": "{{top_k}}"}');
+  await page.getByLabel(/^Default for top_k/).fill('5');
   await page.getByLabel(/^Sources field/).fill('data.sources');
   await page.getByLabel(/^Name of the key variable/).fill('MY_KEY');
-  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ id: 'my-assistant', provider: 'http',
-    recorder_upstream: 'http://127.0.0.1:11434', http: { url: 'http://127.0.0.1:9000/ask',
-      body: { q: '{{prompt}}', note: "it's: #1" }, response: { output: 'answer', contexts: 'data.sources' } } });
+  await page.getByLabel(/^Header that carries the key/).fill('X-API-Key');
+  await expect(page.getByLabel('Recorder address', { exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Recorder' }).check();
+  expect(loadTargets(await yaml.innerText())[0]).toMatchObject({ id: 'my-assistant', provider: 'http', settings: { top_k: 5 },
+    recorder_upstream: 'http://127.0.0.1:11434', http: { url: 'http://127.0.0.1:9000/ask', auth: { type: 'api_key', header: 'X-API-Key', token_env: 'MY_KEY' },
+      body: { q: '{{prompt}}', note: "it's: #1", session: '{{session_id}}', top_k: '{{top_k}}' }, response: { output: 'answer', contexts: 'data.sources' } } });
   await expect(page.getByLabel('Recorder address', { exact: true })).toHaveText('http://127.0.0.1:18000/recorder/my-assistant');
 
   await page.getByRole('checkbox', { name: 'Recorder' }).uncheck();

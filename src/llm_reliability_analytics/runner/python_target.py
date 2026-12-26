@@ -10,6 +10,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 from llm_reliability_analytics.models.config import TargetConfig
 from llm_reliability_analytics.runner.http_target import _array, _Mismatch, _output
@@ -66,7 +67,7 @@ class PythonTargetClient(BaseLLMClient):
 
         def work() -> None:
             try:
-                outcome["value"] = self.function(prompt, {**copy.deepcopy(self.options), "seed": seed})
+                outcome["value"] = self.function(prompt, {**copy.deepcopy(self.options), "seed": seed, "session_id": str(uuid4())})
             except (Exception, SystemExit) as exc:  # noqa: BLE001 - reported to the caller below
                 outcome["error"] = exc
 

@@ -29,7 +29,8 @@ def evaluate_steps(metadata: dict[str, Any], tool_calls: list[Any] | None, conte
     calls, contexts = calls or [], contexts or []
 
     required, forbidden = ([_wanted(rule) for rule in rules.get(name, [])] for name in TOOL_RULES)
-    problems = [f"tool {_label(rule)} was not called" for rule in required if not any(_matches(rule, call) for call in calls)]
+    problems = [f"tool {_label(rule)} was not called" + (" with these arguments" if any(rule[0].strip() == call[0].strip() for call in calls) else "")
+                for rule in required if not any(_matches(rule, call) for call in calls)]
     problems += [f"forbidden tool {_label(rule)} was called" for rule in forbidden if any(_matches(rule, call) for call in calls)]
     if rules.get("tools_in_order") and not problems:
         remaining = iter(calls)

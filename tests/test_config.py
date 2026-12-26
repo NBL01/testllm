@@ -53,7 +53,7 @@ def test_invalid_value_names_dotted_key_and_line(tmp_path):
 
 def test_unknown_version_and_missing_section(tmp_path):
     assert "llmrel.yaml:1: version: Input should be 1" in error_of(tmp_path, VALID.replace("version: 1", "version: 2"))
-    assert "datasets: Field required" in error_of(tmp_path, VALID.split("datasets:")[0])
+    assert "targets: Field required" in error_of(tmp_path, "version: 1\n")
 
 
 def test_duplicate_yaml_key_names_the_line(tmp_path):

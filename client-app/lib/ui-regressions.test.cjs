@@ -470,18 +470,19 @@ const configOptions = {
   providers: ['mock'], evaluation_modes: ['regression'], oracle_profiles: ['default'],
   models_by_provider: { mock: ['mock-baseline'] }, settings_by_provider: { mock: {} },
   datasets: [{ id: 'curated', label: 'Curated', input_path: 'data/raw/curated_realistic_v1.jsonl', dataset_version: 'v1', evaluation_mode: 'regression' }],
-  targets: [{ id: 'baseline', provider: 'mock', model: 'mock-baseline', model_version: '', settings: {} },
+  targets: [{ id: 'baseline', provider: 'mock', model: 'mock-baseline', model_version: '', settings: {}, not_sent: ['temperature', 'max_output_tokens'] },
     { id: 'vllm', provider: 'openai_compatible', model: 'qwen', model_version: '0.02', settings: { system_prompt: '' } }],
   defaults: { temperature: 0.3, max_output_tokens: 64, repeat_count: 2, timeout_seconds: 45, seed: 42, top_p: null }
 };
 
-test('detail with configured targets shows the job target and offers another target, not provider/model', () => {
+test('detail with configured targets starts the next run on the same target and names what it is not sent', () => {
   const html = renderDetail(report, {}, { target_id: 'baseline' }, configOptions);
   assert.match(html, /mock \/ <code>mock-baseline<\/code> · target <code>baseline<\/code>/);
   assert.match(html, /Run it again with a change/);
-  assert.match(html, /<option value="vllm" selected="">vllm — openai_compatible \/ qwen · 0\.02<\/option>/);
+  assert.match(html, /<option value="baseline" selected="">/);
+  assert.match(html, /Not sent to this system: Temperature, Max output tokens/);
   assert.match(html, /Model version \(optional\)<input class="input" placeholder="0\.01"/);
-  assert.match(html, /System prompt<textarea/);
+  assert.match(renderDetail(report, {}, { target_id: 'vllm' }, configOptions), /<option value="vllm" selected="">vllm — openai_compatible \/ qwen · 0\.02<\/option>[^]*System prompt<textarea/);
   assert.doesNotMatch(html, /e\.g\. llama3/);
   const builtIn = renderDetail(report);
   assert.match(builtIn, /Run it again with a change/);

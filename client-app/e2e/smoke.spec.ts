@@ -176,6 +176,11 @@ test('compare shows per-case movement for comparable runs and explains refusals'
   await expect(page.getByRole('row', { name: /Pass rate/ })).toContainText('pts');
   // Only the tested metric may carry a verdict colour.
   await expect(page.locator('tr[class*="tone-"]')).toHaveCount(1);
+  await page.getByRole('link', { name: /Open the answers of this case: Baseline/ }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/detail/\\?id=${failing}&case=`));
+  const traces = page.locator('#oracle-traces');
+  await expect(traces.locator('details.evidence[open]').first()).toContainText(new URL(page.url()).searchParams.get('case')!);
+  await expect(traces).toBeInViewport();
 
   const adversarial = await run('mock-baseline', 'data/adversarial/mvp_adversarial_v1.jsonl');
   await page.goto(`/compare/?baseline=${baseline}&candidate=${adversarial}`);
