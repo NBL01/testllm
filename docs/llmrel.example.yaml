@@ -27,7 +27,8 @@ targets:
   #     method: POST              # POST (default), PUT or PATCH
   #     headers: {X-Tenant: support}
   #     body: {question: "{{prompt}}", top_k: "{{top_k}}", rerank: "{{rerank}}", seed: "{{seed}}", session: "{{session_id}}"}
-  #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional; [*] takes every item: messages[*].text
+  #     response: {output: answer, contexts: chunks, tool_calls: trace.tool_calls}   # contexts and tool_calls are optional; [*] takes every item: messages[*].text, or [*].text for a streamed reply
+  #     # response: {..., missing_is_empty: true}        # optional: a reply without contexts or tool_calls means none were used, not unknown
   #     auth: {type: bearer, token_env: RAG_API_TOKEN}    # or {type: api_key, header: X-API-Key, token_env: ...} or {type: basic, username_env: ..., password_env: ...}
   #     ca_bundle: /etc/llmrel/corp-root-ca.pem           # replaces the default trust store for this target
   #     # client_cert: /etc/llmrel/client.pem             # absolute paths; client_key needs client_cert

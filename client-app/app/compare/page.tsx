@@ -112,7 +112,14 @@ function Answer({ result, baseline, candidate }: { result: RunComparison; baseli
   </>;
 }
 
-function Changed({ differences, sources }: { differences: RunComparison["differences"]; sources: RunComparison["sources_changed"] }) {
+/** The lines and sentences of a long text that the other text does not have; two long prompts often start the same. */
+function onlyHere(value: unknown, other: unknown) {
+  if (typeof value !== "string" || typeof other !== "string" || Math.max(value.length, other.length) <= 60) return value;
+  const parts = (text: string) => text.split(/\n+|(?<=[.!?]) +/), theirs = new Set(parts(other));
+  return parts(value).filter(part => !theirs.has(part)).join("\n") || "—";
+}
+
+function Changed({ result: { differences, sources_changed: sources, answers_changed: answers } }: { result: RunComparison }) {
   const { t } = useLocale();
   const settingLabel = useSettingLabel();
   return <div>
@@ -120,13 +127,16 @@ function Changed({ differences, sources }: { differences: RunComparison["differe
     {differences.length ? <div className="table-wrap"><table>
       <thead><tr><th /><th>{t("compare.baseline")}</th><th>{t("compare.candidate")}</th></tr></thead>
       <tbody>{differences.map(({ name, baseline, candidate }) => {
-        const cut = (value: unknown) => name === "digest" || name === "target_sha256" ? String(value).slice(0, 12) : value;
+        const cut = (value: unknown, other: unknown) => name === "digest" || name === "target_sha256" ? String(value).slice(0, 12) : onlyHere(value, other);
         return <tr key={name}>
           <td>{name.startsWith("settings.") ? settingLabel(name.slice("settings.".length)) : t(`compare.changed.${name}` as TranslationKey)}</td>
-          <td><SettingText value={cut(baseline)} /></td><td><SettingText value={cut(candidate)} /></td>
+          <td><SettingText value={cut(baseline, candidate)} /></td><td><SettingText value={cut(candidate, baseline)} /></td>
         </tr>;
       })}</tbody>
-    </table></div> : !sources?.cases && <p className="meta">{t("compare.changedNothing")}</p>}
+    </table>
+      {differences.some(({ baseline, candidate }) => onlyHere(baseline, candidate) !== baseline) && <p className="meta">{t("compare.changedPart")}</p>}
+    </div> : !sources?.cases && <p className="meta">{t("compare.changedNothing")}</p>}
+    {answers?.cases === 0 && <p>{t("compare.sameAnswers")}</p>}
     {!!sources?.cases && <p>{t("compare.changedSources", { cases: sources.cases, of: sources.of })}</p>}
   </div>;
 }
@@ -332,7 +342,7 @@ function Compare() {
         </div>}
         {result && <>
           <Answer result={result} baseline={baseline!} candidate={candidate!} />
-          <Changed differences={result.differences} sources={result.sources_changed} />
+          <Changed result={result} />
           <div>
           <h3 className="section-title">{t("compare.allMetrics")} <span className="meta">{t("compare.comparable")}</span></h3>
           <div className="table-wrap">

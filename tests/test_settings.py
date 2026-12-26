@@ -88,6 +88,10 @@ def test_extra_fields_reach_a_model_server_and_change_the_definition_hash(monkey
     hashes = [probe_fingerprint(build_llm_client("openai_compatible", "real_api", "m", target=target), target)["target_sha256"]
               for target in (TargetConfig.model_validate(model_target(fake.url, **extra)) for extra in ({}, {"extra_body": {}}, {"extra_body": {"a": 1}}))]
     assert hashes[0] == hashes[1] != hashes[2]
+    hashes = [probe_fingerprint(build_llm_client("http", "real_api", "rag", target=target), target)["target_sha256"] for target in
+              (TargetConfig.model_validate(http_target(fake.url, {"q": "{{prompt}}"}, {}) | {"http": {"url": f"{fake.url}/ask", "body": {"q": "{{prompt}}"},
+               "response": {"output": "answer", **extra}}}) for extra in ({}, {"missing_is_empty": False}, {"missing_is_empty": True}))]
+    assert hashes[0] == hashes[1] != hashes[2]
 
 
 def test_a_setting_may_take_the_name_of_a_built_in_slot(monkeypatch, tmp_path, fake):

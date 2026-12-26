@@ -62,7 +62,7 @@ export default function ConnectPage() {
   const saved = targets.some(target => target.id === setup.id);
   const problems = setupProblems(setup);
   const set = (change: Partial<Setup>) => setSetup(previous => ({ ...previous, ...change }));
-  const field = (key: "id" | "url" | "answer" | "sources" | "model" | "callable" | "keyEnv" | "keyHeader" | "upstream", placeholder?: string) => <label>
+  const field = (key: "id" | "url" | "answer" | "sources" | "tools" | "model" | "callable" | "keyEnv" | "keyHeader" | "upstream", placeholder?: string) => <label>
     {t(`connect.field.${key}`)}
     <input className="input" value={setup[key]} placeholder={placeholder} spellCheck={false} autoComplete="off"
       onChange={event => set({ [key]: event.target.value })} />
@@ -103,11 +103,15 @@ export default function ConnectPage() {
             <textarea rows={3} spellCheck={false} value={setup.body} onChange={event => set({ body: event.target.value })} />
             <span className="meta">{t("connect.field.body.hint", { slot: "{{prompt}}", session: "{{session_id}}", setting: "{{top_k}}" })}</span></label>
           {settingSlots(setup).map(name => <label key={name}>{t("connect.field.default", { name })}
-            <input className="input" value={setup.defaults[name] ?? ""} spellCheck={false} autoComplete="off"
+            <textarea rows={1} value={setup.defaults[name] ?? ""} spellCheck={false}
               onChange={event => set({ defaults: { ...setup.defaults, [name]: event.target.value } })} />
             <span className="meta">{t("connect.field.default.hint")}</span></label>)}
           {field("answer")}
           {field("sources", "sources")}
+          {field("tools", "tool_calls")}
+          {(setup.sources || setup.tools) && <label className="checkbox-label wide">
+            <input type="checkbox" checked={setup.missingIsEmpty} onChange={event => set({ missingIsEmpty: event.target.checked })} />{t("connect.field.missingIsEmpty")}
+          </label>}
         </>}
         {setup.kind !== "python" && field("keyEnv", "MY_ASSISTANT_KEY")}
         {setup.kind === "api" && setup.keyEnv && field("keyHeader", "X-API-Key")}
@@ -175,7 +179,7 @@ function Seen({ result }: { result: NonNullable<TargetCheck["result"]> }) {
   const { t } = useLocale();
   const { recorder, telemetry } = result.metadata ?? {};
   const rows: [TranslationKey, boolean, string][] = [
-    ["connect.seen.answer", result.ok, t(result.ok ? "connect.seen.yes" : "connect.seen.no")],
+    ["connect.seen.answer", !!result.output, t(!result.ok ? "connect.seen.no" : result.output ? "connect.seen.yes" : "connect.seen.empty")],
     ["connect.seen.modelCalls", !!recorder?.model_calls && !recorder.problem,
       !recorder ? t("connect.seen.recorderOff") : recorder.problem ?? (recorder.model_calls ? String(recorder.model_calls) : t("connect.seen.noModelCalls"))],
     ["connect.seen.telemetry", !!telemetry?.spans && !telemetry.problem,

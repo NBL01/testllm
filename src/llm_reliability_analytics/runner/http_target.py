@@ -23,6 +23,7 @@ from llm_reliability_analytics.runner.llm_client import (
     LLMModelNotFoundError,
     LLMRequestError,
     LLMServiceUnavailableError,
+    streamed_documents,
 )
 from llm_reliability_analytics.runner.resend import BUSY_STATUS, RESENDS, send
 
@@ -147,28 +148,41 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _output(body: Any, path: str) -> str:
+def _document(text: str) -> tuple[Any, bool]:
+    """The reply, and whether it is the list of events of a stream."""
+    try:
+        return json.loads(text), False
+    except json.JSONDecodeError:
+        if not (events := streamed_documents(text)):
+            raise
+        return events, True
+
+
+def _output(body: Any, path: str, streamed: bool = False) -> str:
     try:
         value, here = _walk(body, path)
         if value is None:
             raise _Mismatch(f"expected a value at {here}, received null")
     except _Mismatch as exc:
         raise _Mismatch(f"response.output path '{path}': {exc}") from None
-    return "\n".join(_text(item) for item in value if item is not None) if "[*]" in path else _text(value)
+    if "[*]" not in path:
+        return _text(value)
+    items = [item for item in value if item is not None]
+    return "".join(item if isinstance(item, str) else _text(item) for item in items).strip() if streamed else "\n".join(map(_text, items))
 
 
-def _array(body: Any, path: str | None, label: str, missing: dict[str, str] | None = None) -> list[Any] | None:
+def _array(body: Any, path: str | None, label: str, missing: dict[str, str] | None = None, empty: bool = False) -> list[Any] | None:
     if path is None:
         return None
     try:
         value, here = _walk(body, path)
     except _Mismatch as exc:
         if missing is not None:
-            missing[label] = f"response.{label} path '{path}': {exc}"
-        return None
+            missing[label] = f"response.{label} path '{path}': {exc}" + (" (counted as none used)" if empty else "")
+        return [] if empty else None
     if value is not None and not isinstance(value, list):
         raise _Mismatch(f"response.{label} path '{path}': expected an array at {here}, received {_describe(value)}")
-    return value
+    return [item for item in value if item not in (None, "")] if "[*]" in path else value
 
 
 def _tls_failure(exc: BaseException | None) -> bool:
@@ -250,15 +264,16 @@ class HttpTargetClient(BaseLLMClient):
         if len(response.content) > MAX_BODY_BYTES:
             raise fail(LLMRequestError, f"expected a body of at most {MAX_BODY_BYTES} bytes, received {len(response.content)}")
         try:
-            document = json.loads(text)
+            document, streamed = _document(text)
         except (ValueError, RecursionError):
             content_type = self._scrub(response.headers.get("content-type", "none"))[:100]
             raise fail(LLMRequestError, f"expected a JSON body, received Content-Type {content_type}") from None
         try:
-            answer, missing = _output(document, self.http.response.output), {}
-            contexts = _array(document, self.http.response.contexts, "contexts", missing)
-            tool_calls = _array(document, self.http.response.tool_calls, "tool_calls", missing)
+            answer, missing = _output(document, self.http.response.output, streamed), {}
+            contexts = _array(document, self.http.response.contexts, "contexts", missing, self.http.response.missing_is_empty)
+            tool_calls = _array(document, self.http.response.tool_calls, "tool_calls", missing, self.http.response.missing_is_empty)
         except _Mismatch as exc:
-            raise fail(LLMRequestError, str(exc)) from None
+            hint = f"; the reply is a stream of {len(document)} events, so paths start with [*]" if streamed else ""
+            raise fail(LLMRequestError, f"{exc}{hint}") from None
         return LLMGeneration(text=answer, metadata={"status_code": status, "tries": tries, **({"missing": missing} if missing else {})},
                              raw=text, contexts=contexts, tool_calls=tool_calls)

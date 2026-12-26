@@ -810,6 +810,10 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 
+.case-move a {
+  text-decoration: underline;
+}
+
 /* Grid gap owns vertical rhythm; default margins would double it. */
 .grid > h2,
 .grid > p,

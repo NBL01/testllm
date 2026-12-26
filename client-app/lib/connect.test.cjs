@@ -45,6 +45,13 @@ test('a slot the tester does not fill itself becomes a setting with the typed de
   assert.deepEqual(settingSlots({ ...setup, kind: 'python' }), []);
 });
 
+test('sources and tool calls are read, and a missing list means none only when the user says so', () => {
+  const setup = { ...api, sources: 'docs', tools: 'usedTools' };
+  assert.match(configText(setup, false), /contexts: "docs"\n        tool_calls: "usedTools"\n$/);
+  assert.match(configText({ ...setup, missingIsEmpty: true }, false), /missing_is_empty: true/);
+  assert.doesNotMatch(configText({ ...api, missingIsEmpty: true }, false), /missing_is_empty/);
+});
+
 test('a key travels as a bearer token unless a header is named', () => {
   assert.match(configText({ ...api, keyEnv: 'MY_KEY' }, false), /type: bearer\n        token_env: "MY_KEY"/);
   assert.match(configText({ ...api, keyEnv: 'MY_KEY', keyHeader: 'X-API-Key' }, false), /type: api_key\n        header: "X-API-Key"\n        token_env: "MY_KEY"/);

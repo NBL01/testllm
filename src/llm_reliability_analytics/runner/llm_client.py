@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -91,3 +92,11 @@ def resolve_execution_mode(provider: str, mode: str) -> Literal["mock", "real_lo
     if normalized_mode == "mock":
         return "mock"
     return "mock"
+
+
+def streamed_documents(text: str) -> list[Any]:
+    """The JSON of every event of a streamed reply: `data:` lines, or one JSON per line."""
+    lines = [line.strip() for line in text.split("\n")]
+    if any(line.startswith("data:") for line in lines):
+        lines = [line.removeprefix("data:").strip() for line in lines if line.startswith("data:")]
+    return [json.loads(line) for line in lines if line and line != "[DONE]"]

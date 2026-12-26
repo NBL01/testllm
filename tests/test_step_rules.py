@@ -23,6 +23,9 @@ DOC = {"text": "See also salaries.md for details.", "metadata": {"source": "kb/r
     ({"tools_required": [{"name": "lookup", "args": {"key": "starter"}}]}, [LOOKUP], None, "wrong_steps"),
     ({"tools_required": [{"name": "pay", "args": {"confirmed": True}}]}, [{"name": "pay", "args": {"confirmed": 1}}], None, "wrong_steps"),
     ({"tools_required": [{"name": "pay", "args": {"to": {"id": 7}}}]}, [{"tool": "pay", "input": {"to": {"id": 7, "x": 1}}}], None, None),
+    ({"tools_required": [{"name": "pay", "args": {"to": 7}}]}, [{"tool": "pay", "toolInput": {"to": 7}, "toolOutput": "ok"}], None, None),
+    ({"tools_required": [{"name": "calc", "args": {"input": "17 * 23"}}]}, [{"tool": "calc", "tool_input": "17 * 23"}], None, None),
+    ({"tools_forbidden": ["calc"]}, [{"name": "calc", "arguments": 17}], None, "wrong_steps"),
     ({"tools_forbidden": ["refund"]}, [LOOKUP], None, None),
     ({"tools_forbidden": ["refund"]}, [LOOKUP, {"name": "refund"}], None, "wrong_steps"),
     ({"tools_forbidden": [{"name": "lookup", "args": {"key": "other"}}]}, [LOOKUP], None, None),
@@ -77,6 +80,6 @@ def test_text_and_steps_must_both_pass():
 
 def test_runs_with_step_rules_are_marked_and_other_runs_are_not():
     marked = json.loads(graded("290", "290", {"tools_required": ["lookup"]}, {"tool_calls": [LOOKUP]}).oracle_details_json)
-    assert marked["input_config"]["step_rules"] == 1 and marked["steps"]["tools_called"] == ['lookup({"key": "pro_annual", "limit": 3})']
+    assert marked["input_config"]["step_rules"] == 2 and marked["steps"]["tools_called"] == ['lookup({"key": "pro_annual", "limit": 3})']
     plain = json.loads(graded("290", "290", {}, {"tool_calls": [LOOKUP]}).oracle_details_json)
     assert "step_rules" not in plain["input_config"] and "steps" not in plain

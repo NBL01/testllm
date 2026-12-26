@@ -524,6 +524,19 @@ def test_response_path_mismatches_name_expected_and_received(fake, path, body, m
     assert message in str(caught.value) and caught.value.generation.raw == json.dumps(body)
 
 
+def test_a_streamed_reply_is_read_as_a_list_of_events(fake):
+    events = [{"event": "thought", "tool": ""}, {"event": "message", "answer": "Home 300"}, {"event": "thought", "tool": "prices"},
+              {"event": "message", "answer": " costs\u2028"}, {"event": "message", "answer": "7 900.\n"}, {"event": "end", "docs": [{"name": "plans.md"}]}]
+    paths = {"output": "[*].answer", "contexts": "[*].docs[*]", "tool_calls": "[*].tool"}
+    lines = [json.dumps(event, ensure_ascii=False) for event in events]
+    for body in ("event: ping\n\n" + "".join(f"data: {line}\r\n\r\n" for line in lines) + "data: [DONE]\n\n", "\n".join(lines)):
+        fake.default = (200, body)
+        generation = client_for(fake.url, response=paths).generate_with_metadata("p")
+        assert (generation.text, generation.contexts, generation.tool_calls) == ("Home 300 costs\u20287 900.", [{"name": "plans.md"}], ["prices"])
+    with pytest.raises(LLMRequestError, match=r"received an array of 6 items; the reply is a stream of 6 events, so paths start with \[\*\]"):
+        client_for(fake.url).generate_with_metadata("p")
+
+
 def test_a_body_that_is_not_json_names_the_content_type(fake):
     fake.default = (200, "plain words")
     with pytest.raises(LLMRequestError, match="expected a JSON body, received Content-Type text/plain; body: plain words"):
@@ -540,6 +553,8 @@ def test_optional_paths_are_skipped_when_absent_and_a_non_array_is_a_mismatch(mo
     fake.default = (200, {"answer": "x", "chunks": None})
     generation = client_for(fake.url).generate_with_metadata("p")
     assert generation.contexts is None and "missing" not in generation.metadata
+    empty = client_for(fake.url, response={"output": "answer", "contexts": "docs", "tool_calls": "used", "missing_is_empty": True}).generate_with_metadata("p")
+    assert (empty.contexts, empty.tool_calls) == ([], []) and empty.metadata["missing"]["tool_calls"].endswith("(counted as none used)")
     fake.default = (200, {"answer": "x", "steps": [{"docs": ["a"]}, {}, {"docs": ["b"]}]})
     assert client_for(fake.url, response={"output": "answer", "contexts": "steps[*].docs[*]"}).generate_with_metadata("p").contexts == ["a", "b"]
     fake.default = (200, {"answer": "x", "chunks": "text"})

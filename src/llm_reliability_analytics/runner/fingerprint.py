@@ -126,7 +126,10 @@ def probe_fingerprint(client: BaseLLMClient, target: TargetConfig | None) -> dic
     native = {name: value for name, value in native.items() if value is not None}
     facts = {**listed, **native, "model_as_sent": model, "weak": not native}
     if target is not None:
-        left_out = {"id", "model_version", "settings", "recorder_upstream", "telemetry_wait"} | (set() if target.extra_body else {"extra_body"})
+        left_out = dict.fromkeys(("id", "model_version", "settings", "recorder_upstream", "telemetry_wait"), True)
+        # Options added later count only when set, so the hash of an older definition stays the same.
+        left_out |= {} if target.extra_body else {"extra_body": True}
+        left_out |= {} if target.http is None or target.http.response.missing_is_empty else {"http": {"response": {"missing_is_empty": True}}}
         definition = json.dumps(target.model_dump(mode="json", exclude=left_out), sort_keys=True, separators=(",", ":"))
         facts["target_sha256"] = hashlib.sha256(definition.encode()).hexdigest()
     if probe.errors:

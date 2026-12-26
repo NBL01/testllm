@@ -447,13 +447,20 @@ example in `docs/llmrel.example.yaml`.
   one of the last three replaces it. A lone slot keeps the type of its value. What has no slot is not
   sent: New Job and the job page name a temperature or length limit that never reaches the system.
 - Send `{{session_id}}` to any system that remembers a conversation. Otherwise the test questions share
-  one, and each answer depends on the questions before it.
+  one, and each answer depends on the questions before it. Some systems accept only ids they gave out
+  themselves: Dify starts a new conversation when `conversation_id` is left out, a Letta agent forgets
+  when `message_buffer_autoclear` is on. Otherwise use a `python` target that opens a conversation first.
 - `response` paths use dotted keys, `[n]` indices and `[*]` for every item (`data.items[0].text`,
   `messages[*].text`, `$` for the whole body). Several texts are joined with line breaks; items
   without the key are skipped as long as one has it. `output` is required, `contexts` and `tool_calls`
   are optional arrays. A missing key or a null output is a per-attempt error that names what was
   expected and quotes the start of the body. A missing `contexts` or `tool_calls` path is no error,
   since many systems leave the field out when there is nothing to report; "Test connection" names it.
+  It counts as unknown, so step rules fail as `steps_not_recorded`. If your system leaves the field out
+  whenever it used nothing, set `missing_is_empty: true`: then it counts as an empty list.
+- A streamed reply (`data:` lines, or one JSON per line) is read to its end as a list of events, so its
+  paths start with `[*]`, and the pieces of the answer are joined as they came. For a Dify agent:
+  `output: "[*].answer"`, `tool_calls: "[*].tool"`.
 - `auth` names env vars, never values: `{type: bearer, token_env: X}`,
   `{type: api_key, header: X-API-Key, token_env: X}` or
   `{type: basic, username_env: U, password_env: P}`. The secret is read at job creation and at
@@ -468,8 +475,8 @@ example in `docs/llmrel.example.yaml`.
   `client_key` (absolute paths, unencrypted key) enable mutual TLS. Python 3.13+ verifies strictly:
   a private CA needs `keyUsage: keyCertSign` and the server certificate an
   `authorityKeyIdentifier`.
-- `tool_calls` entries can be a bare name, `{name, args}` (`arguments`, `input` and `parameters` are
-  also read) or the OpenAI `function` shape; `contexts` entries can be text or objects. Step rules
+- `tool_calls` entries can be a bare name, `{name, args}` (`arguments`, `input`, `parameters`
+  and `toolInput` are also read) or the OpenAI `function` shape; `contexts` entries can be text or objects. Step rules
   (README, "Grade the steps") read both. An object names a source when one of its fields equals the
   name or is a path ending in it; a text entry only has to mention the name.
 - Each attempt stores the response body (cut at 65,536 characters), contexts and tool calls in

@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 import duckdb
 from pydantic import BaseModel
 
-from llm_reliability_analytics.analytics.comparison import sources_changed
+from llm_reliability_analytics.analytics.comparison import changed_cases
 from llm_reliability_analytics.analytics.reliability import ReliabilityReport
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.i18n import DEFAULT_LOCALE
@@ -594,7 +594,7 @@ def get_run_evidence(run_id: str) -> tuple[dict[str, Any], list[TestResult]]:
 
 
 def compare_run_sources(baseline_run_id: str, candidate_run_id: str) -> dict[str, int] | None:
-    return sources_changed(fetch_sources(baseline_run_id), fetch_sources(candidate_run_id))
+    return changed_cases(fetch_sources(baseline_run_id), fetch_sources(candidate_run_id))
 
 
 def _execution_target(provider: str) -> tuple[str, Literal["mock", "real_local", "real_api"]]:

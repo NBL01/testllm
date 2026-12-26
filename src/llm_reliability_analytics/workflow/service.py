@@ -262,9 +262,9 @@ def score_results_with_oracles(test_cases: list[TestCase], results: list[TestRes
             metadata.setdefault("forbidden_keywords", [])
             metadata.setdefault("regex_constraints", [])
         # Provenance: raise when a grader changes what passes, so runs graded differently never compare as equal.
-        metadata["grading_rules"] = 4
+        metadata["grading_rules"] = 5
         if metadata.keys() & set(STEP_RULES):
-            metadata["step_rules"] = 1
+            metadata["step_rules"] = 2
 
         # If generation failed, keep that failure trace and skip oracle execution.
         if result.error_type is not None and not (result.actual_answer or "").strip():

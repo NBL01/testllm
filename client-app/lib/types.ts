@@ -340,6 +340,8 @@ export type RunComparison = {
   differences: { name: string; baseline: unknown; candidate: unknown }[];
   /** Cases whose replies list other sources or other source text; null when the replies list none. */
   sources_changed?: { cases: number; of: number } | null;
+  /** Cases with at least one other answer; 0 means the runs answered word for word the same. */
+  answers_changed?: { cases: number; of: number } | null;
   case_changes: { regressions: CaseChange[]; improvements: CaseChange[] };
   statistical_significance?: StatisticalSignificance;
   paired_difference?: PairedDifference | null;

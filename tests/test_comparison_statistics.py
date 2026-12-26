@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from llm_reliability_analytics.analytics.reliability import compute_reliability_report, wilson_interval
-from llm_reliability_analytics.analytics.comparison import compare_runs, sign_test_exact, sources_changed
+from llm_reliability_analytics.analytics.comparison import changed_cases, compare_runs, sign_test_exact
 from llm_reliability_analytics.api.internal import router
 from llm_reliability_analytics.models.domain import TestResult as Result
 from llm_reliability_analytics.storage.duckdb_store import create_test_run, insert_batch_results
@@ -303,15 +303,17 @@ def test_other_sources_are_counted_per_case_and_ids_scores_and_dates_are_not_a_c
         return {"id": f"chunk-{score}", "score": score, "title": "plans.md", "text": text, "publishedAt": f"day {score}", **extra}
     before = [("a", [source("7 900 tenge", 0.7)]), ("b", [source("Refunds: 14 days", 0.5)]), ("c", None), ("d", [])]
     after = [("a", [source("8 900 tenge", 0.7)]), ("b", [source("Refunds: 14 days", 0.4)]), ("c", [source("new", 1)]), ("d", [])]
-    assert sources_changed(before, after) == {"cases": 1, "of": 3}
-    assert sources_changed(before, [("c", None)]) is None
+    assert changed_cases(before, after) == {"cases": 1, "of": 3}
+    assert changed_cases(before, [("c", None)]) is None
 
     for run_id, text in (("old-docs", "7 900"), ("same-docs", "7 900"), ("new-docs", "8 900")):
         _persist_run(run_id, [True, True], "m", {"contexts": [{"text": text}]})
     _persist_run("no-docs", [True, True], "m")
-    def changed(other: str):
-        return compare_client.post("/internal/metrics/compare", json={"run_ids": ["old-docs", other]}).json()["sources_changed"]
+    _persist_run("worse", [True, False], "m")
+    def changed(other: str, what: str = "sources_changed"):
+        return compare_client.post("/internal/metrics/compare", json={"run_ids": ["old-docs", other]}).json()[what]
     assert (changed("new-docs"), changed("same-docs"), changed("no-docs")) == ({"cases": 2, "of": 2}, {"cases": 0, "of": 2}, None)
+    assert (changed("new-docs", "answers_changed"), changed("worse", "answers_changed")) == ({"cases": 0, "of": 2}, {"cases": 1, "of": 2})
 
 
 def test_compare_api_rejects_invalid_min_effect(compare_client) -> None:

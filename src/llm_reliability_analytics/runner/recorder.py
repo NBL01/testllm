@@ -23,7 +23,7 @@ from starlette.types import Receive, Scope, Send
 
 from llm_reliability_analytics.ingestion.config_loader import loaded_config
 from llm_reliability_analytics.ingestion.otlp_json import read_export, read_steps
-from llm_reliability_analytics.runner.llm_client import BaseLLMClient, LLMGeneration, LLMServiceUnavailableError
+from llm_reliability_analytics.runner.llm_client import BaseLLMClient, LLMGeneration, LLMServiceUnavailableError, streamed_documents
 
 CHAT_PATHS = ("/api/chat", "/chat/completions", "/responses")
 MAX_RECORDED_BYTES = 10_000_000
@@ -210,10 +210,7 @@ def _documents(text: str) -> list[dict[str, Any]]:
     try:
         return [json.loads(text)]
     except json.JSONDecodeError:
-        lines = [line.strip() for line in text.splitlines()]
-    if any(line.startswith("data:") for line in lines):
-        lines = [line.removeprefix("data:").strip() for line in lines if line.startswith("data:")]
-    return [json.loads(line) for line in lines if line and line != "[DONE]"]
+        return streamed_documents(text)
 
 
 def _function(call: dict[str, Any]) -> dict[str, Any]:

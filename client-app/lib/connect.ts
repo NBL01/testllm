@@ -6,7 +6,7 @@ export type SystemKind = "api" | "model" | "python";
 
 export type Setup = {
   id: string; kind: SystemKind;
-  url: string; body: string; answer: string; sources: string;
+  url: string; body: string; answer: string; sources: string; tools: string; missingIsEmpty: boolean;
   model: string; callable: string; keyEnv: string;
   keyHeader: string;
   /** Default values of the settings, as typed; the names come from the slots in the request. */
@@ -15,7 +15,7 @@ export type Setup = {
 };
 
 export const EMPTY_SETUP: Setup = {
-  id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "",
+  id: "my-assistant", kind: "api", url: "", body: '{"question": "{{prompt}}"}', answer: "answer", sources: "", tools: "", missingIsEmpty: false,
   model: "", callable: "", keyEnv: "", keyHeader: "", defaults: {}, recorder: false, upstream: "http://127.0.0.1:11434", telemetry: false
 };
 
@@ -83,6 +83,8 @@ export function configText(setup: Setup, wholeFile: boolean): string {
     lines.push("    http:", `      url: ${text(setup.url)}`, `      body: ${JSON.stringify(JSON.parse(setup.body))}`,
       "      response:", `        output: ${text(setup.answer)}`);
     if (setup.sources.trim()) lines.push(`        contexts: ${text(setup.sources)}`);
+    if (setup.tools.trim()) lines.push(`        tool_calls: ${text(setup.tools)}`);
+    if (setup.missingIsEmpty && (setup.sources.trim() || setup.tools.trim())) lines.push("        missing_is_empty: true");
     if (setup.keyEnv) lines.push("      auth:", ...(setup.keyHeader.trim() ? ["        type: api_key", `        header: ${text(setup.keyHeader)}`] : ["        type: bearer"]),
       `        token_env: ${text(setup.keyEnv)}`);
   }

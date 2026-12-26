@@ -72,19 +72,22 @@ def _wanted(rule: str | dict[str, Any]) -> tuple[str, Any]:
 
 
 def _call(item: Any) -> tuple[str, Any] | None:
-    """Name and arguments of a reported call: a bare name, a flat object, or the OpenAI `function` shape."""
+    """Name and arguments of a reported call: a bare name, a flat object, or the OpenAI `function` shape; a lone argument is named input."""
     if isinstance(item, str):
         return (item, {}) if item.strip() else None
     if not isinstance(item, dict):
         return None
     call = item["function"] if isinstance(item.get("function"), dict) else item
     name = next((call[key] for key in ("name", "tool_name", "tool") if isinstance(call.get(key), str) and call[key].strip()), None)
-    args = next((call[key] for key in ("arguments", "args", "input", "parameters") if call.get(key) is not None), {})
+    args = next((call[key] for key in ("arguments", "args", "input", "parameters", "toolInput", "tool_input") if call.get(key) is not None), {})
     if isinstance(args, str):
         try:
             args = json.loads(args or "{}")
         except json.JSONDecodeError:
-            return None
+            if args.lstrip().startswith("{"):
+                return None
+    if not isinstance(args, dict):
+        args = {"input": args}
     return (name, args) if name else None
 
 

@@ -211,6 +211,12 @@
           ],
           "default": null,
           "title": "Tool Calls"
+        },
+        "missing_is_empty": {
+          "default": false,
+          "description": "Your API leaves contexts or tool_calls out when nothing was used; otherwise a missing one is unknown.",
+          "title": "Missing Is Empty",
+          "type": "boolean"
         }
       },
       "required": [

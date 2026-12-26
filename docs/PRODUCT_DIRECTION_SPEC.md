@@ -191,7 +191,7 @@ C: `http` target and the normalized result (done, b64156d). D: fingerprint and E
   listed in `validate_status`; a null output is a per-attempt error; a 1 MiB response limit;
   literal headers with credential-like names are refused; TLS paths are absolute and keys
   unencrypted.
-- Deferred: the concurrency semaphore (one worker), `[*]` in paths, `token_usage`,
+- Deferred: the concurrency semaphore (one worker), `token_usage`,
   `finish_reason`, `session_id`, a `retries` key, `Retry-After`, GET and query parameters,
   auth lists, showing `target_result` in the job page (with slice E), a hash of the target
   definition on the run (with slice D).
@@ -650,7 +650,7 @@ Three things had to exist before a shared server makes sense.
   exists; CI reads files, so a set is downloaded for it; the custom dataset path still reads any `.jsonl` or
   `.csv` the server can read, which must be limited before other people get access.
 
-### WS12: Trials on other services (in progress)
+### WS12: Trials on other services (done)
 
 Until now one outside system was tried (WS9). Before anything else is built, the tool is connected to
 several self-hosted services of different kinds, chosen because people use them and not because they fit.
@@ -678,6 +678,29 @@ What it showed, and what changed (`grading_rules` 4):
 - Smaller: `[*]` in response paths, `extra_body` for model servers, a header for the key and defaults for settings on the Connect page, links from Compare to the answers, sources and the raw reply on the job page, no `datasets` needed for the app.
 - A mixed set of 16 to 18 questions is too small to show a change that touches a few of them. The app says "inconclusive" and how many it needs; it does not guess.
 
+**Round 2 (2026-12-26).** Other services, connected on the Connect page alone. Each got the same 16 mixed
+questions and 16 price questions, twice (Rasa: 18 of its own, three times). No verdict read by hand was wrong.
+
+| Service | Verdicts where promptfoo differs | The change for the worse |
+| --- | --- | --- |
+| LiteLLM 1.115 in front of llama.cpp (model servers) | 2 of 32 (JSON in a code block failed) | Wrong prices in the system prompt: found, 12 of 16 cases |
+| Rasa 3.6 (bot without a model, list of messages) | 11 right answers failed ("4,900", "7 900") | Wrong texts: found, 10 cases; an improved bot too, 6 cases |
+| Flowise 3.1 (chain with memory, agent with tools) | 2 of 32, the same JSON | Wrong prices: found, 12 cases; one conversation for all questions changed 11 of 16 answers |
+| Langflow 1.14 (flow behind a deep path) | 1 garbled answer passed | Wrong prices: found, 12 cases |
+| Letta 0.16 (agents with lasting memory) | 2 of 64, the same JSON | Wrong prices: found, 12 cases |
+| Dify 1.21 (chat, documents, streaming agent) | 2 of 64, the same JSON | Only the documents inside Dify changed: found, 11 cases, and the page says that the sources changed |
+
+What it showed, and what changed (`grading_rules` 5, `step_rules` 2):
+
+- "7 900" and "49 000" were read as their last three digits: digits grouped with spaces are one number.
+- Dify's agents answer only as a stream: a streamed reply is read as a list of events.
+- Agents that used no tool leave the field out, which counted as unknown: `missing_is_empty` says that it means none.
+- Compare says when every answer stayed the same, and shows only the lines of a long prompt that differ.
+- promptfoo connects to all of these too; it needs a line of JavaScript where a reply is a list or a stream.
+
+Known limits: an address with a query string (`?api-version=`) is refused, and a conversation that has to be
+opened by an extra request needs a `python` target.
+
 ## 4. Order of work
 
 | Priority | Work | Depends on |
@@ -700,8 +723,8 @@ What it showed, and what changed (`grading_rules` 4):
 | Done | WS10 part 2: strict exact match, cut-off answers, failed calls, one noise rule (ce39099) | WS3, WS4 |
 | Done | WS10 part 3: a time limit for patterns, a lock file without test tools, unused columns removed | |
 | Done | WS11 groundwork: storage for several people, settings, test sets (c0539e7, d2c1c34, 589cea3) | |
-| Next | WS12 trials on other services, and fixes for what they show | WS11 |
-| Then | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml`; limit which server files a dataset path may read | WS12, open question 8 |
+| Done | WS12 trials on nine other services, and fixes for what they showed | WS11 |
+| Next | Connections saved in the app (a key is never shown again, and a changed address asks for it again); export to `llmrel.yaml`; limit which server files a dataset path may read | WS12, open question 8 |
 | Last | Sign-in with roles; only then one server for a whole team | all of the above |
 | Defer | `exec` target; container image and signing; a declared licence | client demand |
 | Defer | Emitting OTel spans and `gen_ai.evaluation.result`; LLM-judge oracles, red-team generation, logprob metrics; single-file binaries; SSO; Bradley-Terry ranking; SARIF; all-k McNemar | client demand |

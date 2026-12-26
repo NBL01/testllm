@@ -326,7 +326,7 @@ class NumericToleranceOracle(BaseOracle):
                 is_correct=False,
                 score=0.0,
                 error_type="numeric_parse_error",
-                explanation="Could not parse numeric values.",
+                explanation="No number in the answer.",
                 details={
                     "expected_value": expected_values,
                     "actual_value": actual_value,
@@ -631,8 +631,9 @@ def evaluate_with_oracle(
     return oracle.evaluate(expected_answer=expected_answer, actual_answer=actual_answer, metadata=metadata)
 
 
-_NUMBER = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:,\d{3})+(?![\d,])|\d+)(?:\.\d+)?")
+_NUMBER = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:[, \u00a0\u202f]\d{3})+(?!\d|,\d)|\d+)(?:\.\d+)?")
 _NUMBER_DECIMAL_COMMA = re.compile(r"(?:(?<!\w)-)?(?:\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?")
+_DIGIT_GROUP = re.compile(r"(?<=\d)[, \u00a0\u202f](?=\d{3}(?!\d))")
 
 
 # Marks such as [1], [1#4], [1, 2], [^3^], [doc1] and 【1†source】 name a source, not a result.
@@ -659,7 +660,7 @@ def _numbers(text: str, decimal_comma: bool = False) -> list[float]:
     """Numbers in reading order; the hyphen in "10-12" or "ORD-7" is not a sign."""
     text = text.replace("\u2212", "-")
     if not decimal_comma:
-        return [float(match.replace(",", "")) for match in _NUMBER.findall(text)]
+        return [float(_DIGIT_GROUP.sub("", match)) for match in _NUMBER.findall(text)]
     grouping = re.compile(r"[ .\u00a0\u202f](?=\d{3}(?!\d))")
     return [float(grouping.sub("", match).replace(",", ".")) for match in _NUMBER_DECIMAL_COMMA.findall(text)]
 
@@ -686,9 +687,6 @@ def _token_overlap_score(expected: str, actual: str) -> float:
     if not expected_tokens or not actual_tokens:
         return 0.0
     return len(expected_tokens.intersection(actual_tokens)) / len(expected_tokens.union(actual_tokens))
-
-
-_DIGIT_GROUP = re.compile(r"(?<=\d)[, \u00a0\u202f](?=\d{3}(?!\d))")
 
 
 def _has_keyword(keyword: str, answer: str | None) -> bool:

@@ -52,22 +52,22 @@ def run_differences(baseline: dict, candidate: dict) -> list[dict[str, Any]]:
 _PASSING_FIELD = re.compile(r"(?i:id|score|distance|date|time|_at|published)s?$|At$")
 
 
-def _source_texts(node: Any) -> set[str]:
+def _texts(node: Any) -> set[str]:
     if isinstance(node, dict):
-        return {text for key, value in node.items() if not _PASSING_FIELD.search(key) for text in _source_texts(value)}
+        return {text for key, value in node.items() if not _PASSING_FIELD.search(key) for text in _texts(value)}
     if isinstance(node, list):
-        return {text for value in node for text in _source_texts(value)}
+        return {text for value in node for text in _texts(value)}
     return {node.strip()} if isinstance(node, str) else set()
 
 
-def sources_changed(baseline: list[tuple[str, Any]], candidate: list[tuple[str, Any]]) -> dict[str, int] | None:
-    """In how many cases the replies name other sources or other source text; ids, scores and dates do not count."""
+def changed_cases(baseline: list[tuple[str, Any]], candidate: list[tuple[str, Any]]) -> dict[str, int] | None:
+    """In how many cases the answers, or the sources, have other text; ids, scores and dates of sources do not count."""
     seen: list[dict[str, set[str]]] = []
     for attempts in (baseline, candidate):
         cases: dict[str, set[str]] = {}
-        for case, sources in attempts:
-            if sources is not None:
-                cases.setdefault(case, set()).update(_source_texts(sources))
+        for case, content in attempts:
+            if content is not None:
+                cases.setdefault(case, set()).update(_texts(content))
         seen.append(cases)
     both = seen[0].keys() & seen[1].keys()
     return {"cases": sum(seen[0][case] != seen[1][case] for case in both), "of": len(both)} if both else None

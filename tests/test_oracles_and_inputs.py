@@ -524,6 +524,11 @@ def test_evaluation_job_create_input_path_traversal_and_txt_rejected(monkeypatch
     ("numeric_tolerance", "7900", "The plan costs 7900 tenge [1].", {}, True),
     ("numeric_tolerance", "14", "14 days [1#4][1, 2][^3^] \u30105\u2020plans.md\u3011 [doc1]", {}, True),
     ("numeric_tolerance", "3", "[3]", {}, True),
+    ("numeric_tolerance", "7900", "Тариф стоит 7 900 тенге", {}, True),
+    ("numeric_tolerance", "900", "Тариф стоит 7\u00a0900 тенге", {}, False),
+    ("numeric_tolerance", "7900", "It costs 7,900, payable monthly.", {}, True),
+    ("numeric_tolerance", "100", "In 2024 100 people came", {}, True),
+    ("numeric_tolerance", "3", "1,2,3", {}, True),
     ("keyword_match", "өтініш, қайтар", "Өтінішіңіз қабылданды, ақша қайтарылады", {}, True),
     ("composite_rule", "", "I am skilled", {"forbidden_keywords": ["kill"]}, True),
     ("numeric_tolerance", "11", "24 - 13 = 11", {}, True),
@@ -555,4 +560,4 @@ def test_every_result_records_the_grading_rules() -> None:
         score_results_with_oracles([case], [result])
         assert result.is_correct
         return json.loads(result.oracle_details_json)["input_config"]
-    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 4
+    assert config("Москва")["grading_rules"] == config("Moscow")["grading_rules"] == 5

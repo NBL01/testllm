@@ -89,6 +89,7 @@ class HttpResponse(_Section):
     output: str
     contexts: str | None = None
     tool_calls: str | None = None
+    missing_is_empty: bool = Field(default=False, description="Your API leaves contexts or tool_calls out when nothing was used; otherwise a missing one is unknown.")
 
     @field_validator("output", "contexts", "tool_calls")
     @classmethod
