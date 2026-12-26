@@ -1,8 +1,10 @@
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 
+from llm_reliability_analytics.ingestion.loader import RAW_DATA_DIR
 from llm_reliability_analytics.main import app
 from llm_reliability_analytics.storage.db import get_connection
 from llm_reliability_analytics.storage.evaluation_job_repository import list_evaluation_jobs
@@ -846,12 +848,28 @@ def test_a_rejected_dataset_names_the_rows(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "rejected.duckdb"))
     dataset = tmp_path / "own.jsonl"
     dataset.write_text('{"prompt": "p", "expected_answer": "a"}\n' * 12)
-    response = TestClient(app).post("/evaluation-jobs", json={"input_path": str(dataset)})
+    config = tmp_path / "llmrel.yaml"
+    config.write_text("version: 1\ntargets: [{id: m, provider: mock, model: mock-baseline}]\ndatasets: [{id: own, path: own.jsonl}]\n")
+    monkeypatch.setenv("LLM_RELIABILITY_CONFIG", str(config))
+    response = TestClient(app).post("/evaluation-jobs", json={"input_path": str(dataset), "target_id": "m"})
     assert response.status_code == 400
     lines = response.json()["detail"].split("\n")
     assert lines[0] == "Dataset must contain valid cases only (12 invalid rows)."
     assert lines[1] == "Line 1: category: Field required; oracle_type: Field required"
     assert len(lines) == 12 and lines[-1] == "... and 2 more"
+
+
+def test_a_request_cannot_read_other_files_of_the_server(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LLM_RELIABILITY_DB_PATH", str(tmp_path / "files.duckdb"))
+    client, missing = TestClient(app), str(tmp_path / "missing.jsonl")
+    (tmp_path / "private.jsonl").write_text('{"id": "1", "category": "x", "prompt": "p", "expected_answer": "a", "oracle_type": "exact_match"}\n')
+    inside = os.path.relpath(tmp_path / "private.jsonl", RAW_DATA_DIR)  # climbs out of the data folder
+    for path in (str(tmp_path / "private.jsonl"), inside, missing):
+        for url, body in (("/evaluation-jobs", {}), ("/studies", {"candidates": [{"model_name": "mock-baseline"}, {"model_name": "mock-noisy"}]}),
+                          ("/test-sets", {"name": "Taken", "based_on": 0})):
+            response = client.post(url, json={"input_path": path, **body})
+            assert (response.status_code, response.json()["detail"].split(".jsonl")[0]) == (400, f"Input file not found: {path.removesuffix('.jsonl')}"), url
+    assert client.post("/evaluation-jobs", json={"input_path": "sample_test_cases.jsonl"}).status_code == 201
 
 
 def test_the_job_list_leaves_out_the_frozen_cases(monkeypatch, tmp_path) -> None:

@@ -38,6 +38,7 @@ from llm_reliability_analytics.workflow.evaluation_jobs import (
     EvaluationJobTracesResult,
     EvaluationJobRetryRequest,
     TargetCheckResult,
+    check_requested_path,
     check_target,
     create_job,
     duplicate_job,
@@ -168,6 +169,7 @@ def guide_endpoint() -> Guide:
 @router.post("/studies", response_model=Study, status_code=201)
 def create_study_endpoint(request: StudyCreate) -> Study:
     try:
+        check_requested_path(request.input_path)
         return create_study(request)
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -213,6 +215,7 @@ def check_target_endpoint(target_id: str, request: TargetCheckRequest | None = N
 @router.post("/evaluation-jobs", response_model=EvaluationJob, status_code=201)
 def create_evaluation_job_endpoint(request: EvaluationJobCreate) -> EvaluationJob:
     try:
+        check_requested_path(request.input_path)
         return create_job(request)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -99,8 +99,9 @@ Create a draft using a backend-listed dataset and model (`mock-baseline`, local 
 or an OpenAI-compatible endpoint), then explicitly run or queue it. The three demo presets
 use two tracked files: `data/raw/sample_test_cases.jsonl` and
 `data/adversarial/mvp_adversarial_v1.jsonl`. Regression v1 is a labeled alias of the
-sample data. A dataset path names a file on the server, or `set:<name>@<version>`, one version of a
-[test set](#test-sets).
+sample data. In a request, a dataset path names a file in the `data/` folder, a file listed under
+`datasets` in `llmrel.yaml`, or `set:<name>@<version>`, one version of a [test set](#test-sets); other
+files of the server are refused.
 
 Supported providers:
 - `mock-baseline`: Deterministic rule/hash-based answers; not guaranteed correct.
@@ -280,7 +281,7 @@ version; saved versions never change.
   version with its cases and the list of versions; without `version` it returns the newest.
 - `POST /test-sets` saves. `based_on` is the newest version you have seen, 0 for a new set; a 409 means
   that someone saved a newer one. Give exactly one source: `cases`, `content` with `format` (`jsonl` or
-  `csv`, at most 20 million characters), `input_path` (a file on the server or another set), or `job_id`.
+  `csv`, at most 20 million characters), `input_path` (a dataset the server offers, or another set), or `job_id`.
 - `job_id` with the set the job used takes over only the grading rules; everything else in the set stays.
   The save is refused if the question of one of these cases has changed since the job ran. With a new
   name it saves the cases of the job.
